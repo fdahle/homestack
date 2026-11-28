@@ -5,6 +5,7 @@ import express from 'express';
 import { existsSync } from 'node:fs';
 import { hashPassword, LoginLimitError } from './auth.js';
 import { BadRequest } from './errors.js';
+import { homestackApps } from './links.js';
 
 export { BadRequest };
 
@@ -65,7 +66,8 @@ const publicUser = ({ password_hash, session_version, ...u }) => u;
 
 // POST /api/login, POST /api/logout, then the login check for everything under `protect`,
 // then GET/PATCH /api/me. Routes added after this call are behind the login.
-// me(user): extra fields for /api/me (Stapel: is_admin).
+// me(user): extra fields for /api/me (Stapel: is_admin). /api/me also lists the other homestack
+// apps from HOMESTACK_APPS (links.js), for the app switcher and the links between apps.
 export function mountAccount(app, { auth, users, protect = ['/api'], me = () => ({}) }) {
   app.post('/api/login', route(async (req, res) => {
     if (auth.viaProxy) return res.status(400).json({ error: 'login_via_proxy' });
@@ -88,7 +90,7 @@ export function mountAccount(app, { auth, users, protect = ['/api'], me = () => 
 
   app.use(protect, auth.requireLogin);
 
-  app.get('/api/me', (req, res) => res.json({ ...publicUser(req.user), ...me(req.user) }));
+  app.get('/api/me', (req, res) => res.json({ ...publicUser(req.user), ...me(req.user), apps: homestackApps() }));
 
   app.patch('/api/me', route(async (req, res) => {
     const { lang, displayName, currentPassword, newPassword } = req.body;
@@ -105,7 +107,7 @@ export function mountAccount(app, { auth, users, protect = ['/api'], me = () => 
     });
     const user = { ...users.getUser(req.user.id), via_proxy: req.user.via_proxy };
     if (newPassword !== undefined) auth.setSessionCookie(req, res, user); // keep this device logged in
-    res.json({ ...publicUser(user), ...me(user) });
+    res.json({ ...publicUser(user), ...me(user), apps: homestackApps() });
   }));
 }
 

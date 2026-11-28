@@ -7,3 +7,6 @@ data-sample
 
 # Server-only settings next to an app (see deploy/)
 docker-compose.override.yml
+
+# The other apps' addresses, shared by all of them (see homestack.env.example)
+homestack.env

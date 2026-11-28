@@ -220,3 +220,23 @@ test('calendar feed: no bare line breaks or control characters', () => {
   assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(ics));
   assert.ok(ics.split('\r\n').every((l) => !l.includes('\r') && !l.includes('\n')));
 });
+
+test('friends from Stammtisch on a task, and the tasks about one friend', () => {
+  const { store, me, other } = setup();
+  const [a, b, c, d] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const anna = [{ id: 7, name: 'Anna' }];
+  const r = store.tasks.sync(me, { changes: [
+    task(a, { title: 'Geschenk', people: [...anna, { id: 9, name: 'Ben' }, { id: 7, name: 'Anna again' }], due_date: '2026-12-01' }),
+    task(b, { title: 'Anrufen', people: anna, done_at: at }),
+    task(c, { title: 'Ohne' }),
+    task(d, { title: 'Gelöscht', people: anna, deleted_at: at }),
+  ] });
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual(r.items.task.find((x) => x.id === a).people, [{ id: 7, name: 'Anna' }, { id: 9, name: 'Ben' }]);
+  assert.deepEqual(r.items.task.find((x) => x.id === c).people, []);
+  assert.deepEqual(store.tasks.tasksAbout(me, 7).map((x) => x.title), ['Geschenk', 'Anrufen']);
+  assert.deepEqual(store.tasks.tasksAbout(me, 9).map((x) => x.title), ['Geschenk']);
+  assert.deepEqual(store.tasks.tasksAbout(other, 7), []);
+  assert.throws(() => cleanTaskPatch({ people: [{ id: 'x', name: 'Anna' }] }), /bad_people/);
+  assert.throws(() => cleanTaskPatch({ people: 'Anna' }), /bad_people/);
+});

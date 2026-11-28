@@ -78,6 +78,10 @@
 .chip.parsed { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
 .chip.parsed .x { width: 13px; height: 13px; opacity: 0.6; }
 .chip.set { color: var(--accent); border-color: var(--accent); }
+/* The addresses in a task's note, to open (TaskView); another homestack app's in its own words */
+.note-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.note-links .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-links .chip.app-link { color: var(--accent); }
 
 .drop { position: relative; }
 .drop-menu {
@@ -296,3 +300,31 @@ h2.section .section-link { display: inline-flex; align-items: center; gap: 4px; 
   .task-page { padding-top: 16px; }
   .split-detail .task-page { padding-top: 12px; }
 }
+
+/* Friends from Stammtisch: on a task, in a row, and the list to pick from ("@An…", "Person …") */
+.people-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.person-chip { gap: 4px; padding-right: 4px; }
+.person-chip a { color: var(--accent); font-weight: 550; }
+.chip-x { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.chip-x:hover { background: var(--line); color: var(--text); }
+.chip-x .icon { width: 13px; height: 13px; }
+.people-add { position: relative; }
+.people-add input { width: 100%; }
+.people-names { color: var(--muted); }
+.people-menu {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.people-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.people-menu button.active, .people-menu button:hover { background: var(--accent-soft); }
+.people-menu .icon { width: 18px; height: 18px; color: var(--muted); }
+.quick-add { position: relative; }

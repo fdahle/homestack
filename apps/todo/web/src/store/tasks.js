@@ -38,7 +38,7 @@ const now = () => new Date().toISOString();
 
 const TASK_DEFAULTS = {
   list_id: null, title: '', note: '', due_date: null, due_time: null, repeat: null,
-  priority: 0, subtasks: [], remind: true, done_at: null, deleted_at: null,
+  priority: 0, subtasks: [], people: [], remind: true, done_at: null, deleted_at: null,
 };
 
 export function addTask(fields = {}) {

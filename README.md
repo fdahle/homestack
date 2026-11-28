@@ -42,7 +42,7 @@ So that every app runs, deploys and gets maintained the same way:
 
 - **Folders:** `server/` (Express 5, the built-in `node:sqlite`), `web/` (Vue 3 + Vite) with the [design kit](kit/) copied into `web/src/kit` and `server/kit`, `scripts/make-icons.js`, `deploy/<domain>.conf` (nginx), `Dockerfile`, `docker-compose.yml`, `.env.example`, `README.md`.
 - **Commands:** `npm start` (the server, reads `.env`), `npm run dev` (the server with restarts), `npm run dev:web` (Vite with hot reload), `npm run build`, `npm test`, `npm run icons`.
-- **Settings:** `ADMIN_USER` / `ADMIN_PASSWORD` (your account), `AUTH_PROXY_SECRET` (login through Authelia instead), `DATA_DIR` (`/data` in Docker), `PORT` (the table above), `TZ`.
+- **Settings:** `ADMIN_USER` / `ADMIN_PASSWORD` (your account), `AUTH_PROXY_SECRET` (login through Authelia instead), `DATA_DIR` (`/data` in Docker), `PORT` (the table above), `TZ`. Shared by all of them in `homestack.env` (optional, see [homestack.env.example](homestack.env.example)): `HOMESTACK_APPS`, the apps you run and their addresses, so they link to each other ([kit](kit/README.md#the-other-apps)).
 - **Login and look:** from the kit: one account per person, light/dark/automatic, phone and computer layouts, an icon in the shared style.
 - **Server:** `GET /healthz` answers without a login (Docker's health check); `node:24-alpine`, the server runs as the user `node`, data in the volume `/data`, the port only on `127.0.0.1`.
 - **Offline apps** (Notizbuch, To-do) keep everything on the device and sync through the kit (`offline.js`, `sync.js`).

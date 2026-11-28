@@ -46,6 +46,7 @@ const DICTS = {
       logout: 'Abmelden',
       logoutPending: '{n} Änderungen sind noch nicht auf dem Server und gehen beim Abmelden verloren. Trotzdem abmelden?',
     },
+    apps: { title: 'Apps', open: 'Andere Apps', hint: 'Deine anderen Apps auf diesem Server.' },
     shortcuts: { search: 'Suchen', close: 'Schließen' },
     errors: {
       generic: 'Das hat nicht geklappt. Bitte noch einmal versuchen.',
@@ -100,6 +101,7 @@ const DICTS = {
       logout: 'Log out',
       logoutPending: "{n} changes aren't on the server yet and will be lost when you log out. Log out anyway?",
     },
+    apps: { title: 'Apps', open: 'Other apps', hint: 'Your other apps on this server.' },
     shortcuts: { search: 'Search', close: 'Close' },
     errors: {
       generic: "That didn't work. Please try again.",

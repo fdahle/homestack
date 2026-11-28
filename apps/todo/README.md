@@ -16,6 +16,8 @@ Self-hosted tasks that are as quick to write down as a note, and work offline. O
 - **Areas** like "Zuhause" and "Arbeit" group lists (in the settings). Each device picks the area it shows, or all of them: Today, Upcoming and Lists then show only its tasks, and a new task goes to the area's first list. The inbox is in no area.
 - **Reminders** as push notifications at a task's time, and a morning overview of the day (or not, in the settings).
 - **Calendar feed**: a secret address your phone's calendar subscribes to, so open tasks with a date show up next to Stammtisch's plans.
+- **Friends** from [Stammtisch](../stammtisch/): `@Anna` in the quick add (`@` offers your friends) or *Person* on a task's page links a task to them; their name shows in the list and links to them in Stammtisch, whose friend page lists their tasks and starts new ones. Needs both linked (see Stammtisch's README, *To-do*); without it nothing of this shows.
+- **Als Notiz**: with [Notizbuch](../notizbuch/) on the same server (`HOMESTACK_APPS`, see [kit](../../kit/README.md#the-other-apps)), a task becomes a note (date, subtasks as a checklist, the list as a label), and a note from Notizbuch comes the other way as a task with a link back. Web addresses in a task's note show as links under it.
 - **Offline first**, like Notizbuch: all tasks are on the device, changes wait and sync when it's online. On a computer a sidebar with the area switch, the three pages and your lists, and a task opens beside the list. German and English.
 
 ## How the sync works
@@ -42,6 +44,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | Your account, created when there is none |
 | `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of To-do's own account |
 | `TZ` | `Europe/Berlin` | Due dates, times and reminders are in this time zone |
+| `LINK_TOKEN` | – | The token Stammtisch asks for a friend's tasks with (its `TODO_LINK_TOKEN`) |
+| `STAMMTISCH_URL` / `STAMMTISCH_LINK_TOKEN` | – | Stammtisch on the Docker network and a token in its `LINK_TOKEN`, for `@Anna` |
 | `TRASH_DAYS` | 7 | Days a deleted task can come back on other devices before it's gone for good |
 | `VAPID_SUBJECT` | – | A `mailto:` for the push services (optional) |
 | `PORT` | 3073 | |

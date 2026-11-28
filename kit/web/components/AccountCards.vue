@@ -6,6 +6,8 @@ import { t } from '../i18n.js';
 import { errorText, showToast } from '../util.js';
 import { applyTheme, theme, THEMES } from '../theme.js';
 import Icon from './Icon.vue';
+import AppSwitcher from './AppSwitcher.vue';
+import { otherApps } from '../links.js';
 
 // Name, language, password and logout: the part of the settings every app has.
 // Behind a login proxy (session.user.via_proxy) there is no password or logout here.
@@ -62,6 +64,13 @@ async function logout() {
   </section>
 
   <slot />
+
+  <!-- The other homestack apps (on a computer they're in the bar too) -->
+  <section v-if="otherApps.length" class="card form">
+    <h2>{{ t('apps.title') }}</h2>
+    <p class="muted small">{{ t('apps.hint') }}</p>
+    <AppSwitcher />
+  </section>
 
   <p v-if="session.user.via_proxy" class="info">{{ t('account.viaProxy') }}</p>
   <template v-else>

@@ -1,27 +1,20 @@
-// The link API for Fernweh: your friends and where they live, so Fernweh can put them on its map.
-// Server to server (over a shared Docker network, never through the login proxy), so it comes
-// before the login: the shared secret LINK_TOKEN is the key (STAMMTISCH_LINK_TOKEN in Fernweh).
+// The link API for the other homestack apps, server to server (kit/links.js): over a shared
+// Docker network, never through the login proxy, so it comes before the login and the token
+// is the key. LINK_TOKEN holds one token per app that may ask (Fernweh's STAMMTISCH_LINK_TOKEN,
+// To-do's STAMMTISCH_LINK_TOKEN), separated by spaces.
 //
-//   GET /api/link/people   Authorization: Bearer <LINK_TOKEN>
+//   GET /api/link/people   Authorization: Bearer <a token from LINK_TOKEN>
 //   → { people: [{ id, name, nickname, city, address, archived, updated_at }] }
 //
-// Only these fields leave Stammtisch: no phone numbers, e-mail, birthdays or notes.
-// Without LINK_TOKEN the endpoint isn't there (404); a missing or wrong token gets a 401.
+// Fernweh puts them on its map; To-do offers their names for "@Anna". Only these fields leave
+// Stammtisch: no phone numbers, e-mail, birthdays or notes. Without LINK_TOKEN the endpoint
+// isn't there (404); a missing or wrong token gets a 401.
 
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { linkTokens, mountLink, sameSecret } from './kit/links.js';
 
-const digest = (s) => createHash('sha256').update(String(s)).digest();
-// Same length either way, so the comparison takes the same time whatever was sent
-export const sameSecret = (a, b) => timingSafeEqual(digest(a), digest(b));
+export { sameSecret };
 
-// people: () => the list (store.linkPeople)
+// people: () => the list (store.linkPeople). token: one or more, separated by spaces.
 export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', people }) {
-  app.get('/api/link/people', (req, res) => {
-    if (!token) return res.status(404).json({ error: 'not_found' });
-    const [, given] = /^Bearer\s+(\S+)\s*$/i.exec(req.get('authorization') || '') || [];
-    if (!given || !sameSecret(given, token)) {
-      return res.status(401).set('WWW-Authenticate', 'Bearer').json({ error: 'wrong_token' });
-    }
-    res.set('Cache-Control', 'no-store').json({ people: people() });
-  });
+  mountLink(app, '/api/link/people', () => ({ people: people() }), { tokens: linkTokens(token) });
 }

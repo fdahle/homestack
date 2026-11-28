@@ -8,6 +8,7 @@ import ListsView from './views/ListsView.vue';
 import ListView from './views/ListView.vue';
 import TaskView from './views/TaskView.vue';
 import SettingsView from './views/SettingsView.vue';
+import NewTaskView from './views/NewTaskView.vue';
 
 // No lazy loading: every page has to be on the device for offline use (see web/sw.js)
 
@@ -29,6 +30,8 @@ export const router = createRouter({
     withTasks('/upcoming', 'upcoming', UpcomingView),
     withTasks('/lists', 'lists', ListsView),
     withTasks('/list/:listId', 'list', ListView),
+    // A task from what another homestack app handed over (Notizbuch's "Als Aufgabe")
+    { path: '/new', name: 'new', component: NewTaskView },
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

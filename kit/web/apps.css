@@ -1,0 +1,42 @@
+/* The other homestack apps (AppSwitcher.vue imports this, so every app that shows the switcher
+   has it, Fernweh too, which doesn't load base.css): a grid of icons in the settings, behind a
+   button in the bar on a computer. Colours from tokens.css. */
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.app-tile { text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: 12px; color: var(--text); font-size: 0.82rem; font-weight: 550; text-align: center; }
+.app-tile:hover { background: color-mix(in srgb, var(--line) 55%, transparent); }
+.app-tile img, .app-letter { width: 40px; height: 40px; border-radius: 10px; }
+.app-letter { display: grid; place-items: center; color: #fff; font-size: 1.2rem; font-weight: 700; }
+.app-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-switcher.menu { position: relative; }
+.app-switcher.menu .app-grid {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  /* As many columns as apps, up to three (AppSwitcher sets --apps) */
+  grid-template-columns: repeat(min(var(--apps, 3), 3), 96px);
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.apps-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+.apps-btn .icon { color: var(--muted); }
+.apps-btn:hover, .apps-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--line) 55%, transparent); }
+/* Its icon, also where base.css (and its .icon) isn't loaded */
+.apps-btn .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }

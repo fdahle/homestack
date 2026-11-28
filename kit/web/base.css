@@ -378,13 +378,13 @@ main > h2.section:first-child, main > section:first-child > h2.section:first-chi
 .tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--text); border-radius: 12px; }
 .tile-cover { position: relative; }
 .tile .cover { box-shadow: var(--shadow); transition: transform 0.12s, box-shadow 0.12s, filter 0.15s, opacity 0.15s; }
+.tile:hover .cover { transform: translateY(-2px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); }
+.tile.selected .cover { outline: 3px solid var(--accent); outline-offset: 2px; }
 /* What you haven't read, watched or played yet, when the settings say so (FadeSetting): grey and
    see-through, so what's missing stands out. Pointing at it or opening it brings the colour back. */
 .faded .cover { filter: grayscale(0.85); opacity: 0.5; }
 .faded.selected .cover { filter: none; opacity: 1; }
 @media (hover: hover) { .tile.faded:hover .cover { filter: none; opacity: 1; } }
-.tile:hover .cover { transform: translateY(-2px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.14); }
-.tile.selected .cover { outline: 3px solid var(--accent); outline-offset: 2px; }
 .tile-name { font-size: 0.85rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tile small { font-size: 0.78rem; }
 
@@ -573,6 +573,12 @@ a.bar-label:hover { color: var(--accent); }
   .nav-top .split-detail { top: var(--head-h); height: calc(100vh - var(--head-h)); }
   .nav-top .split-detail .top { top: 0; }
   .nav-top .toast { left: 50%; }
+  /* In the bar, the tiles aren't nav links: none of their styles */
+  .app-nav .app-tile { flex: none; flex-direction: column; justify-content: flex-start; gap: 6px; max-width: none; padding: 10px 4px; border-radius: 12px; color: var(--text); font-size: 0.82rem; font-weight: 550; }
+  /* The bar across the top: only the icon, the apps open below it */
+  .nav-top .apps-btn { padding: 7px 10px; }
+  .nav-top .apps-btn span { display: none; }
+  .nav-top .app-switcher.menu .app-grid { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; }
 
   .grid { --tile-min: 138px; gap: 22px 16px; }
   .shelf { --shelf-w: 150px; }

@@ -10,6 +10,7 @@ A self-hosted notebook for your friends: who they are, what you did together, wh
 - **Reminders** as push notifications: birthdays a week before (with your gift ideas) and on the day, plans the day before, and friends you haven't been in touch with for longer than you set.
 - **Calendar feed**: a secret ICS address with plans, the last two years and birthdays for your phone's calendar.
 - **On a computer** the tabs move into a bar across the top, the home page puts plans, birthdays and friends to get in touch with side by side, and a friend or an event opens beside the list (friends, timeline, home) so you keep your place. `/` jumps to the search, `Esc` closes what's open beside it. Copied WhatsApp messages can be pasted anywhere with Ctrl+V.
+- **To-do**: with [To-do](../todo/) set up, a friend's page lists the tasks about them (`@Anna` in To-do) and *In To-do* starts a new one (see below).
 - **Fernweh**: with [Fernweh](../fernweh/) set up, your friends appear on its map, and a friend's page links to them there (see below).
 - German and English interface, JSON export.
 
@@ -67,8 +68,19 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
    ```
 
    Fernweh joins the same network and calls `http://stammtisch:3000`.
-3. Set `FERNWEH_URL` (e.g. `https://places.fdahle.de`) in Stammtisch's `.env`: a friend's page with an address or city then links *Auf der Karte* to `$FERNWEH_URL/?stammtisch=<id>`, which opens them on Fernweh's map.
+3. With Fernweh in `HOMESTACK_APPS` ([kit](../../kit/README.md#the-other-apps)), or `FERNWEH_URL` (e.g. `https://places.fdahle.de`) in Stammtisch's `.env`, a friend's page with an address or city links *Auf der Karte* to `<Fernweh>/?stammtisch=<id>`, which opens them on Fernweh's map.
 4. `docker compose up -d` in both.
+
+## To-do
+
+With [To-do](../todo/) in `HOMESTACK_APPS` ([kit](../../kit/README.md#the-other-apps)), a friend's page gets *Aufgaben* with *In To-do*: it opens To-do with a new task about them. To list their tasks there too, and for To-do's `@Anna`, the two servers ask each other over the shared Docker network (`homestack`, as for Fernweh), each way with its own token:
+
+| | Stammtisch's `.env` | To-do's `.env` |
+|---|---|---|
+| To-do asks for your friends' names | `LINK_TOKEN=<token A>` (next to Fernweh's, separated by a space) | `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN=<token A>` |
+| Stammtisch asks for a friend's tasks | `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<token B>` | `LINK_TOKEN=<token B>` |
+
+Stammtisch asks for the tasks of the To-do account with the same name as yours here (behind Authelia that's so by itself), or `TODO_USER`. To-do uses the same people API as Fernweh (below: names, nicknames, city and address) and keeps only the names and nicknames.
 
 ## Configuration
 
@@ -81,8 +93,9 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `DATA_DIR` | `/data` | Where `stammtisch.db` and `photos/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is |
 | `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Stammtisch's own account (see the [design kit](../../kit/README.md#login)) |
-| `LINK_TOKEN` | – | Shared secret for Fernweh's link API (`STAMMTISCH_LINK_TOKEN` there); unset = no API |
-| `FERNWEH_URL` | – | Fernweh's address, for the *Auf der Karte* link on a friend's page; unset = no link |
+| `LINK_TOKEN` | – | The secrets of the apps that may ask for your friends (Fernweh, To-do: `STAMMTISCH_LINK_TOKEN` there), separated by spaces; unset = no API |
+| `TODO_URL` / `TODO_LINK_TOKEN` / `TODO_USER` | – | To-do on the Docker network and a token in its `LINK_TOKEN`, for a friend's tasks; the To-do account (default: your name here) |
+| `FERNWEH_URL` | – | Fernweh's address, for the *Auf der Karte* link on a friend's page; unset = its address in `HOMESTACK_APPS`, or no link |
 
 ## Developing
 

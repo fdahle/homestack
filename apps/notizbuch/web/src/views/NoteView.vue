@@ -14,6 +14,8 @@ import NoteEditor from '../components/NoteEditor.vue';
 import LabelEditor from '../components/LabelEditor.vue';
 import Attachments from '../components/Attachments.vue';
 import ColorPicker from '../components/ColorPicker.vue';
+import { handOff, hasApp } from '../kit/links.js';
+import { noteToHandoff } from '../lib/handoff.js';
 
 // One note, to read and write. What you type is kept as a draft and saved to the device a
 // moment after you stop (and when you leave); the sync takes it from there.
@@ -102,6 +104,19 @@ function toggleArchive() {
   const archived = !note.value.archived_at;
   archiveNote(props.id, archived);
   showToast(t(archived ? 'note.archived' : 'note.unarchived'), { label: t('note.undo'), run: () => archiveNote(props.id, !archived) });
+  back();
+}
+
+// With To-do there (HOMESTACK_APPS): the note becomes a task, its checklist the subtasks, with
+// a link back here. The note goes to the archive, so nothing is lost; its files stay with it.
+const canTask = computed(() => hasApp('todo'));
+function toTask() {
+  flush();
+  const id = props.id;
+  const wasArchived = Boolean(note.value.archived_at);
+  if (!handOff('todo', '/new', noteToHandoff(note.value, `${window.location.origin}/note/${id}`))) return;
+  if (!wasArchived) archiveNote(id, true);
+  showToast(t('note.toTaskDone'), wasArchived ? null : { label: t('note.undo'), run: () => archiveNote(id, false) });
   back();
 }
 
@@ -207,6 +222,7 @@ const showCreated = ref(false);
       <button class="icon-btn" :class="{ active: tools === 'on' }" :aria-label="t('note.format')" :aria-pressed="tools === 'on'" :title="t('note.format')" @click="toggleTools"><Icon name="format" /></button>
       <button class="icon-btn" :class="{ on: note.pinned }" :aria-label="note.pinned ? t('note.unpin') : t('note.pin')" :aria-pressed="note.pinned" :title="note.pinned ? t('note.unpin') : t('note.pin')" @click="togglePin"><Icon name="pin" /></button>
       <ColorPicker :model-value="color" @update:model-value="setColor" />
+      <button v-if="canTask" class="icon-btn" :aria-label="t('note.toTask')" :title="t('note.toTask')" @click="toTask"><Icon name="task" /></button>
       <button class="icon-btn" :aria-label="note.archived_at ? t('note.unarchive') : t('note.archive')" :title="note.archived_at ? t('note.unarchive') : t('note.archive')" @click="toggleArchive"><Icon :name="note.archived_at ? 'unarchive' : 'archive'" /></button>
     </template>
     <template v-else-if="note">
@@ -261,6 +277,7 @@ const showCreated = ref(false);
             <button class="icon-btn" :aria-label="t('note.attach')" :title="t('note.attach')" @click="fileInput.click()"><Icon name="paperclip" /></button>
             <button class="icon-btn" :class="{ active: tools === 'on' }" :aria-label="t('note.format')" :aria-pressed="tools === 'on'" :title="t('note.format')" @click="toggleTools"><Icon name="format" /></button>
             <ColorPicker :model-value="color" @update:model-value="setColor" />
+            <button v-if="canTask" class="icon-btn" :aria-label="t('note.toTask')" :title="t('note.toTask')" @click="toTask"><Icon name="task" /></button>
             <button class="icon-btn" :aria-label="note.archived_at ? t('note.unarchive') : t('note.archive')" :title="note.archived_at ? t('note.unarchive') : t('note.archive')" @click="toggleArchive"><Icon :name="note.archived_at ? 'unarchive' : 'archive'" /></button>
             <button class="icon-btn" :aria-label="t('note.trash')" :title="t('note.trash')" @click="toTrash"><Icon name="trash" /></button>
           </template>

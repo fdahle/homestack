@@ -242,3 +242,16 @@
     grid-template-rows: auto;
   }
 }
+
+/* A friend's tasks in To-do (FriendView), each opening there; the dot is the priority */
+.task-list .task-link { display: flex; align-items: center; gap: 10px; padding: 8px 2px; color: var(--text); }
+.task-list .task-link:hover .grow { text-decoration: underline; }
+.task-list .done .grow { text-decoration: line-through; }
+.task-list .icon { width: 16px; height: 16px; }
+.task-dot { flex: none; width: 14px; height: 14px; margin: 1px; border: 2px solid var(--muted); border-radius: 50%; }
+.task-list .p1 .task-dot { border-color: #3b82c4; }
+.task-list .p2 .task-dot { border-color: #d98a1c; }
+.task-list .p3 .task-dot { border-color: #c4343a; }
+.task-list .overdue { color: var(--danger); }
+.section-link.link-btn { display: inline-flex; align-items: center; gap: 4px; }
+.section-link .icon { width: 15px; height: 15px; }

@@ -16,6 +16,10 @@
 // --sample uses data-sample/ instead, filled by the app's scripts/sample.js (if it has one yet),
 // on the port + 1000 (To-do: 4073). The other port keeps the browser's copy of the sample data,
 // its login and its service worker apart from your own local data. Same account as without it.
+// The apps started together know of each other (HOMESTACK_APPS), so the app switcher and the
+// links between them (Notizbuch ↔ To-do) work here too, unless an app's .env sets its own list.
+// Apps that read each other's data (To-do ↔ Stammtisch: "@Anna", a friend's tasks) get their
+// addresses and fresh tokens for this run.
 // Ctrl+C stops everything.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -113,6 +117,26 @@ function readEnv(file) {
   return env;
 }
 
+// The apps started together link to each other, on this run's ports
+const portOf = (n) => APPS[n].port + (sample ? 1000 : 0);
+const together = chosen.map((n) => `${n}=http://localhost:${portOf(n)}`).join(' ');
+
+// Server-to-server links (kit/server/links.js): who asks whom, and the asked app's prefix
+const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'] };
+const PREFIX = { todo: 'TODO', stammtisch: 'STAMMTISCH' };
+const runTokens = Object.fromEntries(chosen.map((n) => [n, randomBytes(24).toString('hex')]));
+function linkEnv(name) {
+  const env = {};
+  const asked = chosen.some((other) => ASKS[other]?.includes(name));
+  if (asked) env.LINK_TOKEN = runTokens[name];
+  for (const target of ASKS[name] || []) {
+    if (!chosen.includes(target)) continue;
+    env[`${PREFIX[target]}_URL`] = `http://localhost:${portOf(target)}`;
+    env[`${PREFIX[target]}_LINK_TOKEN`] = runTokens[target];
+  }
+  return env;
+}
+
 const children = [];
 const summary = [];
 
@@ -172,6 +196,8 @@ for (const name of chosen) {
   const env = {
     ...process.env,
     DATA_DIR: './data',
+    HOMESTACK_APPS: together,
+    ...linkEnv(name),
     ...(typeof app.env === 'object' ? app.env : {}),
     ...readEnv(envFile),
     ...(sample ? (app.dataEnv || ((d) => ({ DATA_DIR: d })))(data) : {}),

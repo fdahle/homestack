@@ -3,6 +3,8 @@ import { addIcons } from './kit/icons.js';
 // Notizbuch's symbols, in the kit's style (24×24, 2px round stroke)
 addIcons({
   note: '<path d="M5 4.5h14v10.5l-5 5H5z"/><path d="M14 20v-5h5"/><path d="M8.5 9h7M8.5 12.5h4"/>',
+  // To-do's symbol, for "Als Aufgabe": a tick swinging out of a box
+  task: '<path d="M15 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h12a1.5 1.5 0 0 0 1.5-1.5v-6"/><path d="M8.5 11.5l3.5 3.5 8-9"/>',
   pin: '<path d="M9 3.5h6l-1 5.5 3 3V14H7v-2l3-3z"/><path d="M12 14v6.5"/>',
   archive: '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5 9v9.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/>',
   unarchive: '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5 9v9.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M12 17.5v-5M9.5 15 12 12.5l2.5 2.5"/>',

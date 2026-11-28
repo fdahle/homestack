@@ -6,10 +6,12 @@
 //   "Zahnarzt Fr 14:30 !!"        → Friday 14:30, medium priority (! low, !! medium, !!! high)
 //   "Müll rausbringen jeden Montag #Haushalt" → repeats weekly on Monday, in the list Haushalt
 //   "Report 24.12. um 9"          → 24 December 09:00
+//   "Geschenk für @Anna"          → about Anna (a friend from Stammtisch); the title keeps "Anna"
 //
 // Everything else is the title.
 
 import { addDays, addMonths, nextWeekday, weekday } from './dates.js';
+import { findPerson, mentions } from './people.js';
 
 const L = '\\p{L}\\p{N}';
 const B = `(?<![${L}])`; // a word starts here
@@ -142,9 +144,9 @@ function time(h, min) {
   return { due_time: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}` };
 }
 
-// text → { title, fields: { due_date?, due_time?, priority?, list_id?, repeat? }, chips: [{ kind, text, ...value }] }
-// skip: kinds to leave as text (chips the person tapped away)
-export function parseQuick(text, { today, lists = [], skip = [] } = {}) {
+// text → { title, fields: { due_date?, due_time?, priority?, list_id?, repeat?, people? }, chips: [{ kind, text, ...value }] }
+// skip: kinds to leave as text (chips the person tapped away). people: friends from Stammtisch.
+export function parseQuick(text, { today, lists = [], skip = [], people = [] } = {}) {
   const ctx = { today, lists };
   const taken = []; // [start, end] of the words used
   const chips = [];
@@ -169,13 +171,29 @@ export function parseQuick(text, { today, lists = [], skip = [] } = {}) {
   if (fields.repeat && !fields.due_date) fields.due_date = today;
   if (fields.due_time && !fields.due_date) fields.due_date = today;
 
+  // "@Anna": a friend each (one chip per friend); the name stays in the title, without the @
+  const named = new Map();
+  if (!skip.includes('person') && people.length) {
+    for (const m of mentions(text)) {
+      if (overlaps(m.index, m.index + m.length)) continue;
+      const person = findPerson(m.word, people);
+      if (!person) continue;
+      named.set(m.index, m.word);
+      if (chips.some((c) => c.kind === 'person' && c.person.id === person.id)) continue;
+      chips.push({ kind: 'person', text: `@${m.word}`, person: { id: person.id, name: person.name } });
+    }
+    const found = chips.filter((c) => c.kind === 'person').map((c) => c.person);
+    if (found.length) fields.people = found;
+  }
+  const withoutAt = (part, offset) => part.replace(/(?<!\S)@([\p{L}\p{N}_.-]+)/gu, (all, word, i) => (named.has(offset + i) ? word : all));
+
   let title = '';
   let pos = 0;
   for (const [s, e] of taken.sort((a, b) => a[0] - b[0])) {
-    title += `${text.slice(pos, s)} `;
+    title += `${withoutAt(text.slice(pos, s), pos)} `;
     pos = e;
   }
-  title += text.slice(pos);
+  title += withoutAt(text.slice(pos), pos);
   title = title.replace(/\s+/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim();
   return { title, fields, chips };
 }

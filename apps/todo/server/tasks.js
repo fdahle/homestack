@@ -38,6 +38,8 @@ export function createTaskStore(db) {
     --   Ticking off a repeating task moves it to its next date (and keeps a done copy).
     -- priority: 0 none, 1 low, 2 medium, 3 high. subtasks: JSON [{ id, title, done }].
     -- remind: 1 = a push at due_time. done_at / deleted_at: when (NULL: not).
+    -- people: JSON [{ id, name }], friends from Stammtisch ("@Anna"); the name is kept so it
+    --   still shows without Stammtisch.
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -60,6 +62,9 @@ export function createTaskStore(db) {
     CREATE INDEX IF NOT EXISTS tasks_user_seq ON tasks (user_id, seq);
     CREATE INDEX IF NOT EXISTS tasks_open ON tasks (user_id, done_at, due_date);
   `);
+  if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'people')) {
+    db.exec("ALTER TABLE tasks ADD COLUMN people TEXT NOT NULL DEFAULT '[]'");
+  }
 
   // A task may name a list the server hasn't seen yet: it can come in the same sync, or later
   // (made offline). Only another account's list is refused.
@@ -74,7 +79,7 @@ export function createTaskStore(db) {
 
   const engine = createSync(db, {
     kinds: {
-      task: { table: 'tasks', clean: cleanTaskPatch, json: ['repeat', 'subtasks'], bool: ['remind'], out: taskOut, apply: applyTask },
+      task: { table: 'tasks', clean: cleanTaskPatch, json: ['repeat', 'subtasks', 'people'], bool: ['remind'], out: taskOut, apply: applyTask },
       list: { table: 'lists', clean: cleanListPatch, out: listOut },
       area: areaKind(db, { member: listId }),
     },
@@ -88,7 +93,7 @@ export function createTaskStore(db) {
     const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
     engine.transaction(() => {
       for (const row of db.prepare('SELECT id FROM tasks WHERE purged = 0 AND deleted_at IS NOT NULL AND deleted_at < ?').all(cutoff)) {
-        db.prepare("UPDATE tasks SET title = '', note = '', subtasks = '[]', repeat = NULL, purged = 1, seq = ? WHERE id = ?").run(engine.nextSeq(), row.id);
+        db.prepare("UPDATE tasks SET title = '', note = '', subtasks = '[]', people = '[]', repeat = NULL, purged = 1, seq = ? WHERE id = ?").run(engine.nextSeq(), row.id);
       }
       for (const row of db.prepare('SELECT id FROM lists WHERE purged = 0 AND deleted_at IS NOT NULL AND deleted_at < ?').all(cutoff)) {
         db.prepare("UPDATE lists SET name = '', purged = 1, seq = ? WHERE id = ?").run(engine.nextSeq(), row.id);
@@ -108,9 +113,19 @@ export function createTaskStore(db) {
                 AND due_time IS NOT NULL AND (due_date || 'T' || due_time) > ? AND (due_date || 'T' || due_time) <= ?`)
       .all(from, to).map((r) => ({ ...taskOut(r), user_id: r.user_id }));
 
+  // For Stammtisch (server.js, /api/link/tasks): a friend's tasks, open ones first, then the
+  // last few done
+  function tasksAbout(userId, personId) {
+    const about = `user_id = ? AND deleted_at IS NULL AND purged = 0
+      AND EXISTS (SELECT 1 FROM json_each(tasks.people) WHERE json_extract(value, '$.id') = ?)`;
+    const open = db.prepare(`SELECT * FROM tasks WHERE ${about} AND done_at IS NULL ORDER BY due_date IS NULL, due_date, due_time, priority DESC`).all(userId, personId);
+    const done = db.prepare(`SELECT * FROM tasks WHERE ${about} AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT 5`).all(userId, personId);
+    return [...open, ...done].map(taskOut);
+  }
+
   const listNames = (userId) => new Map(db.prepare('SELECT id, name FROM lists WHERE user_id = ? AND purged = 0').all(userId).map((l) => [l.id, l.name]));
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames };
+  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout };
 }
 
 // --- checking what devices send ---
@@ -145,6 +160,18 @@ function cleanSubtasks(subtasks) {
   });
 }
 
+// Friends from Stammtisch: their id there and their name
+function cleanPeople(people) {
+  if (!Array.isArray(people) || people.length > 20) throw new BadRequest('bad_people');
+  const seen = new Set();
+  return people.flatMap((p) => {
+    if (!p || typeof p !== 'object' || !Number.isInteger(p.id) || p.id < 1) throw new BadRequest('bad_people');
+    if (seen.has(p.id)) return [];
+    seen.add(p.id);
+    return [{ id: p.id, name: text(p.name ?? '', 'people', 200) }];
+  });
+}
+
 export function cleanTaskPatch(patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new BadRequest('bad_patch');
   const out = {};
@@ -168,6 +195,7 @@ export function cleanTaskPatch(patch) {
     out.priority = patch.priority;
   }
   if ('subtasks' in patch) out.subtasks = cleanSubtasks(patch.subtasks);
+  if ('people' in patch) out.people = cleanPeople(patch.people);
   if ('remind' in patch) out.remind = Boolean(patch.remind);
   if ('done_at' in patch) out.done_at = isoOrNull(patch.done_at, 'done_at');
   return cleanStamps(patch, out);
@@ -203,6 +231,7 @@ export function taskOut(row) {
     repeat: row.repeat ? JSON.parse(row.repeat) : null,
     priority: row.priority,
     subtasks: JSON.parse(row.subtasks),
+    people: JSON.parse(row.people || '[]'),
     remind: Boolean(row.remind),
     done_at: row.done_at,
     created_at: row.created_at,

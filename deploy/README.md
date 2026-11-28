@@ -96,7 +96,7 @@ nginx -t && systemctl reload nginx
 cd /srv/docker/homestack/apps/stammtisch && docker compose up -d
 ```
 
-The app then has no login page of its own: it takes the user from Authelia and makes an account for them the first time. The apps are for one person and their data doesn't belong to an account, so nothing is lost when you switch; only the language setting starts again at German. Fernweh simply treats whoever Authelia lets in as its one user. That's why the apps with one shared library (Watchlist, Checkpoint, Regal, Backlog, Fernweh) need an Authelia rule for you alone, plus `AUTH_PROXY_USERS=felix` in their `.env` (names separated by commas): with it the app lets nobody else in, even if a rule is too wide. [authelia.yml](authelia.yml) has the rules ready. When the Authelia login runs out, the app reloads itself and lands on Authelia's login page.
+The app then has no login page of its own: it takes the user from Authelia and makes an account for them the first time. The apps are for one person and their data doesn't belong to an account, so nothing is lost when you switch; only the language setting starts again at German. Fernweh too, like the apps with one library. That's why the apps with one shared library (Watchlist, Checkpoint, Regal, Backlog, Fernweh) need an Authelia rule for you alone, plus `AUTH_PROXY_USERS=felix` in their `.env` (names separated by commas): with it the app lets nobody else in, even if a rule is too wide. [authelia.yml](authelia.yml) has the rules ready. When the Authelia login runs out, the app reloads itself and lands on Authelia's login page.
 
 **Where each app stands:**
 
@@ -110,6 +110,17 @@ The app then has no login page of its own: it takes the user from Authelia and m
 | Backlog | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above. The Android share target and the bookmarklet go through the login like everything else |
 | Notizbuch | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above. Opens offline with the account it last saw |
 | To-do | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above, with a bypass for `/ics/` like Stammtisch's. Opens offline with the account it last saw |
+
+## Which apps you run
+
+Each app links only to the apps it knows of: an app switcher in the settings, Notizbuch's *Als Aufgabe* and To-do's *Als Notiz* ([kit](../kit/README.md#the-other-apps)). List them once, for all apps, in `homestack.env` at the top of the checkout (ignored by git):
+
+```sh
+cp /srv/docker/homestack/homestack.env.example /srv/docker/homestack/homestack.env
+nano /srv/docker/homestack/homestack.env      # your apps and their addresses; leave out what you don't run
+```
+
+Every app's `docker-compose.yml` reads it, if it's there. After changing it, `homestack-deploy --all` (or `docker compose up -d` in each app) so the containers get the new list. Nothing here needs a token or the shared network: the browser opens the other app, and that app's own login applies.
 
 ## Apps that talk to each other
 
@@ -130,8 +141,9 @@ networks:
     external: true
 ```
 
-The apps then reach each other by container name, e.g. `http://stammtisch:3000`. Each link has its own secret token on both sides.
+The apps then reach each other by container name, e.g. `http://stammtisch:3000`. Each app that asks has its own token, which the asked app lists in its `LINK_TOKEN` (several separated by spaces), so one can be replaced without the others ([kit](../kit/README.md#the-other-apps)). `node try.mjs todo stammtisch` links them locally with fresh tokens.
 
 | Link | Settings |
 |---|---|
-| Fernweh places your friends' addresses from Stammtisch on the map (collection "Freunde"); "Auf der Karte" in Stammtisch, "Open in Stammtisch" in Fernweh | Stammtisch: `LINK_TOKEN`, `FERNWEH_URL=https://places.fdahle.de`. Fernweh: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN` (the same token), `STAMMTISCH_PUBLIC_URL=https://friends.fdahle.de` |
+| To-do offers your friends from Stammtisch for `@Anna`; a friend's page in Stammtisch lists their tasks | To-do: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN=<A>`, `LINK_TOKEN=<B>`. Stammtisch: `LINK_TOKEN=<Fernweh's> <A>`, `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<B>` ([Stammtisch's README](../apps/stammtisch/README.md#to-do)) |
+| Fernweh places your friends' addresses from Stammtisch on the map (collection "Freunde"); "Auf der Karte" in Stammtisch, "Open in Stammtisch" in Fernweh | Stammtisch: `LINK_TOKEN`. Fernweh: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN` (the same token). The links between them take the addresses from `homestack.env` (or `FERNWEH_URL` / `STAMMTISCH_PUBLIC_URL`) |

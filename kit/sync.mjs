@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Where each part of the kit goes; Fernweh keeps its own layout (client/, api/)
+// Where each part of the kit goes
 const LAYOUT = { web: 'web/src/kit', server: 'server/kit', scripts: 'scripts/kit' };
 const APPS = {
   checkpoint: LAYOUT,

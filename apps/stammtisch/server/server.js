@@ -9,6 +9,7 @@ import { BadRequest, createApp, errorHandler, mountAccount, route, serveFrontend
 import { overdueFriends, upcomingBirthdays } from './friends.js';
 import { buildCalendar } from './ics.js';
 import { mountLinkApi, sameSecret } from './link.js';
+import { askLink, homestackApps, linkTarget } from './kit/links.js';
 import {
   dueReminders, isValidPushEndpoint, pushPublicKey, reminderSettings, sendPush, setupPush, startReminders, text as pushText,
 } from './reminders.js';
@@ -29,7 +30,13 @@ function webAddress(value) {
   console.warn(`FERNWEH_URL "${value}" is not an http(s) address; the map link stays off.`);
   return null;
 }
-const FERNWEH_URL = webAddress(process.env.FERNWEH_URL);
+// FERNWEH_URL, else Fernweh's address in HOMESTACK_APPS (kit/links.js)
+const FERNWEH_URL = webAddress(process.env.FERNWEH_URL) || homestackApps().find((a) => a.id === 'fernweh')?.url || null;
+
+// To-do, for the tasks about a friend (TODO_URL, TODO_LINK_TOKEN; kit/links.js). Your account
+// there has the same name as here (behind Authelia it does by itself), or TODO_USER.
+const TODO = linkTarget('TODO', 'To-do');
+const TODO_USER = (process.env.TODO_USER || '').trim();
 
 // Optional text: trimmed, cut to max, '' → null. undefined stays undefined (= not changed).
 const text = (v, max = 500) => (v === undefined ? undefined : String(v ?? '').trim().slice(0, max) || null);
@@ -131,8 +138,25 @@ app.get('/api/friends/:id', (req, res) => {
     events: store.eventsOfFriend(friend.id),
     // Where "on the map" links to (Fernweh), null when not set up
     fernwehUrl: FERNWEH_URL,
+    // Whether their tasks can be asked from To-do (GET /api/friends/:id/tasks)
+    todoLinked: TODO.enabled,
   });
 });
+
+// Their tasks in To-do: open ones, then the last few done → { tasks: [{ id, title, due_date, due_time, priority, done_at, list }] }
+app.get('/api/friends/:id/tasks', route(async (req, res) => {
+  const friend = friendOr404(req, res);
+  if (!friend) return;
+  if (!TODO.enabled) return res.status(404).json({ error: 'not_found' });
+  const user = TODO_USER || req.user.username;
+  try {
+    const data = await askLink(TODO, `/api/link/tasks?person=${friend.id}&user=${encodeURIComponent(user)}`);
+    res.json({ tasks: Array.isArray(data.tasks) ? data.tasks : [] });
+  } catch (err) {
+    console.warn(`Tasks from To-do: ${err.message}`);
+    res.status(502).json({ error: 'link_failed' });
+  }
+}));
 
 app.patch('/api/friends/:id', (req, res) => {
   const friend = friendOr404(req, res);

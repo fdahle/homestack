@@ -1,13 +1,18 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { t } from '../i18n.js';
-import { relativeDay } from '../util.js';
+import { lang, t } from '../i18n.js';
+import { relativeDay, showToast } from '../util.js';
 import { addDays, nextWeekday } from '../lib/dates.js';
 import { firstDue } from '../lib/repeat.js';
 import {
-  addSubtask, lists, remove, removeSubtask, reopenTask, store, tick, today, updateSubtask, updateTask,
+  addSubtask, deleteTask, lists, remove, removeSubtask, reopenTask, store, tick, today, updateSubtask, updateTask,
 } from '../store/tasks.js';
+import { APPS, appOf, handOff, hasApp } from '../kit/links.js';
+import { linksIn, taskToHandoff } from '../lib/handoff.js';
+import { suggestPeople } from '../lib/people.js';
+import { friendList, friendUrl } from '../store/people.js';
+import PeopleMenu from '../components/PeopleMenu.vue';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import RepeatPicker from '../components/RepeatPicker.vue';
@@ -77,6 +82,46 @@ function onSubKey(event, sub, index) {
   }
 }
 
+// --- friends from Stammtisch on the task ---
+
+const taskPeople = computed(() => (task.value?.people || []).map((p) => ({ ...p, name: friendList.value.find((f) => f.id === p.id)?.name || p.name })));
+const showPeople = computed(() => friendList.value.length > 0 || taskPeople.value.length > 0);
+const personQuery = ref('');
+const personFocus = ref(false);
+const personActive = ref(0);
+const personSuggestions = computed(() => (personFocus.value
+  ? suggestPeople(personQuery.value, friendList.value.filter((f) => !taskPeople.value.some((p) => p.id === f.id)))
+  : []));
+watch(personQuery, () => (personActive.value = 0));
+
+function addPerson(person) {
+  updateTask(props.id, { people: [...(task.value.people || []), { id: person.id, name: person.name }] });
+  personQuery.value = '';
+}
+function removePerson(id) {
+  updateTask(props.id, { people: (task.value.people || []).filter((p) => p.id !== id) });
+}
+function onPersonKey(event) {
+  const n = personSuggestions.value.length;
+  if (!n) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    personActive.value = (personActive.value + (event.key === 'ArrowDown' ? 1 : n - 1)) % n;
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    addPerson(personSuggestions.value[personActive.value]);
+  }
+}
+
+// A task from another app without a title (Stammtisch's "Aufgabe hinzufügen") starts in its title
+const titleInput = ref(null);
+onMounted(async () => {
+  if (route.query.new === undefined) return;
+  router.replace({ query: {} });
+  await nextTick();
+  if (!task.value?.title) titleInput.value?.focus();
+});
+
 // --- date, time, repeat ---
 
 function setDate(value) {
@@ -123,6 +168,38 @@ function del() {
   close();
 }
 
+// With Notizbuch there (HOMESTACK_APPS): the task becomes a note (the date as a line, the
+// subtasks as a checklist, the list as a label) and goes from here, with an undo.
+const canNote = computed(() => hasApp('notizbuch'));
+function toNote() {
+  flush();
+  const x = task.value;
+  let dueText = '';
+  if (x.due_date) {
+    const day = new Date(`${x.due_date}T12:00`).toLocaleDateString(lang.value, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+    dueText = t('task.due', { when: x.due_time ? `${day}, ${x.due_time}` : day });
+  }
+  const listName = x.list_id ? store.lists.get(x.list_id)?.name || '' : '';
+  if (taskPeople.value.length) dueText = [dueText, t('people.with', { names: taskPeople.value.map((p) => p.name).join(', ') })].filter(Boolean).join('\n');
+  if (!handOff('notizbuch', '/new', taskToHandoff(x, { listName, dueText, appNames: Object.values(APPS).map((a) => a.name) }))) return;
+  const undo = deleteTask(x.id);
+  showToast(t('task.toNoteDone'), { label: t('undo'), run: undo });
+  close();
+}
+
+// The addresses in the note, to open with a tap (the note itself is plain text). One of
+// another homestack app is named after it: "In Notizbuch öffnen".
+const noteLinks = computed(() => linksIn(draft.note).map((url) => {
+  const app = appOf(url);
+  let label = url;
+  try {
+    label = app ? t('task.openIn', { app: app.name }) : new URL(url).host;
+  } catch {
+    // keep the address
+  }
+  return { url, label, app: Boolean(app) };
+}));
+
 function close() {
   const previous = window.history.state?.back;
   if (previous && previous === listPath.value) router.back();
@@ -137,6 +214,7 @@ const stamp = (iso) => {
 
 <template>
   <TopBar :title="''" :back="listPath">
+    <button v-if="task && !gone && canNote" class="icon-btn" :aria-label="t('task.toNote')" :title="t('task.toNote')" @click="toNote"><Icon name="note-slip" /></button>
     <button v-if="task && !gone" class="icon-btn danger" :aria-label="t('task.delete')" :title="t('task.delete')" @click="del"><Icon name="trash" /></button>
   </TopBar>
 
@@ -151,6 +229,7 @@ const stamp = (iso) => {
       <div class="task-head" :class="[`p${task.priority}`, { done }]">
         <button class="check big" role="checkbox" :aria-checked="done" :aria-label="done ? t('task.reopen') : t('task.complete')" @click="toggleDone"><Icon name="check" /></button>
         <textarea
+          ref="titleInput"
           v-model="draft.title"
           class="task-title-input"
           rows="1"
@@ -230,10 +309,39 @@ const stamp = (iso) => {
           </div>
         </div>
 
+        <div v-if="showPeople" class="field">
+          <Icon name="person" />
+          <div class="field-body">
+            <div v-if="taskPeople.length" class="people-chips">
+              <span v-for="p in taskPeople" :key="p.id" class="chip person-chip">
+                <a v-if="friendUrl(p.id)" :href="friendUrl(p.id)" target="_blank" rel="noopener" :title="t('people.open')">{{ p.name }}</a>
+                <span v-else>{{ p.name }}</span>
+                <button type="button" class="chip-x" :aria-label="t('people.remove', { name: p.name })" :title="t('people.remove', { name: p.name })" @click="removePerson(p.id)"><Icon name="close" /></button>
+              </span>
+            </div>
+            <div v-if="friendList.length" class="people-add">
+              <input
+                v-model="personQuery"
+                :placeholder="t('people.add')"
+                :aria-label="t('people.add')"
+                autocomplete="off"
+                maxlength="100"
+                @focus="personFocus = true"
+                @blur="personFocus = false"
+                @keydown="onPersonKey"
+              />
+              <PeopleMenu :people="personSuggestions" :active="personActive" @pick="addPerson" />
+            </div>
+          </div>
+        </div>
+
         <div class="field">
           <Icon name="note" />
           <div class="field-body">
             <textarea v-model="draft.note" class="note-input" rows="3" :placeholder="t('task.notePlaceholder')" :aria-label="t('task.note')" @input="changed" @blur="flush"></textarea>
+            <div v-if="noteLinks.length" class="note-links" :aria-label="t('task.links')">
+              <a v-for="l in noteLinks" :key="l.url" :href="l.url" target="_blank" rel="noopener" class="chip" :class="{ 'app-link': l.app }" :title="l.url"><Icon name="external" />{{ l.label }}</a>
+            </div>
           </div>
         </div>
       </div>

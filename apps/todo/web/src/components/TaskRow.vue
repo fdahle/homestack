@@ -19,6 +19,8 @@ const done = computed(() => Boolean(props.task.done_at));
 const subtasksDone = computed(() => props.task.subtasks.filter((s) => s.done).length);
 const overdue = computed(() => !done.value && props.task.due_date && props.task.due_date < today.value);
 const list = computed(() => (props.showList && props.task.list_id ? store.lists.get(props.task.list_id) : null));
+// Friends from Stammtisch: their first names
+const people = computed(() => (props.task.people || []).map((p) => p.name.split(/\s+/)[0]).join(', '));
 const open = ref(false);
 
 function toggle() {
@@ -41,11 +43,12 @@ function toggle() {
     </button>
     <RouterLink :to="to" class="task-main" :aria-current="selected ? 'page' : undefined">
       <span class="task-title">{{ task.title || '…' }}</span>
-      <span v-if="(showDate && task.due_date) || task.due_time || task.repeat || task.note || list" class="task-meta">
+      <span v-if="(showDate && task.due_date) || task.due_time || task.repeat || task.note || list || people" class="task-meta">
         <span v-if="showDate && task.due_date" :class="{ overdue }"><Icon name="calendar" />{{ dayLabel(task.due_date, today) }}</span>
         <span v-if="task.due_time" :class="{ overdue: overdue && !showDate }"><Icon name="clock" />{{ timeLabel(task.due_time) }}</span>
         <span v-if="task.repeat" :title="repeatLabel(task.repeat)"><Icon name="repeat" /><span class="desktop-only">{{ repeatLabel(task.repeat) }}</span></span>
         <span v-if="task.note" :title="t('task.hasNote')"><Icon name="note" /></span>
+        <span v-if="people" class="people-names"><Icon name="person" />{{ people }}</span>
         <span v-if="list" class="list-name" :class="list.color && `c-${list.color}`"><i class="dot"></i>{{ list.name }}</span>
       </span>
     </RouterLink>

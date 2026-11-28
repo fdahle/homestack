@@ -11,6 +11,11 @@ services:
     # A runaway scan stops here, not at the machine's memory. Parsing a sitemap of the
     # allowed 50 MB takes about 1.1 GB, so this leaves room for that and little more.
     mem_limit: 1536m
+    # The other homestack apps (HOMESTACK_APPS), listed once for all of them in homestack.env at
+    # the top of the repository; without it the app simply doesn't link to others (deploy/README.md)
+    env_file:
+      - path: ../../homestack.env
+        required: false
     environment:
       # Your account. APP_PASSWORD (the old name) still works instead of ADMIN_PASSWORD.
       ADMIN_USER: ${ADMIN_USER:-admin}

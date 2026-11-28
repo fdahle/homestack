@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, provide, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import {
@@ -10,6 +10,7 @@ import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import Avatar from '../components/Avatar.vue';
 import TimelineList from '../components/TimelineList.vue';
+import { appUrl, handOff, hasApp } from '../kit/links.js';
 
 const props = defineProps({ id: { type: String, required: true } });
 const data = ref(null);
@@ -28,7 +29,33 @@ onMounted(async () => {
     return;
   }
   labels.value = await api('/fact-labels').catch(() => []);
+  loadTasks();
 });
+
+// --- their tasks in To-do (when it's in HOMESTACK_APPS; the list only when TODO_URL is set up) ---
+
+const tasks = ref(null); // null: not loaded (or not linked)
+const tasksFailed = ref(false);
+async function loadTasks() {
+  if (!data.value?.todoLinked || !hasApp('todo')) return;
+  try {
+    tasks.value = (await api(`/friends/${props.id}/tasks`)).tasks;
+    tasksFailed.value = false;
+  } catch {
+    tasksFailed.value = true;
+  }
+}
+// "In To-do" opens To-do in another tab: coming back here shows the new task
+const onVisible = () => document.visibilityState === 'visible' && loadTasks();
+onMounted(() => document.addEventListener('visibilitychange', onVisible));
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible));
+
+const openTasks = computed(() => (tasks.value || []).filter((x) => !x.done_at));
+const doneTasks = computed(() => (tasks.value || []).filter((x) => x.done_at));
+const taskUrl = (x) => `${appUrl('todo')}/task/${x.id}`;
+function addTask() {
+  handOff('todo', '/new', { title: '', people: [{ id: friend.value.id, name: friend.value.name }] });
+}
 
 const friend = computed(() => data.value?.friend);
 const address = computed(() => fullAddress(friend.value));
@@ -246,6 +273,24 @@ async function deleteGift(gift) {
     <h2 class="section">{{ t('friend.ideas') }} <RouterLink :to="`/event/new?friend=${id}&status=idea`" class="section-link">{{ t('add') }}</RouterLink></h2>
     <TimelineList v-if="ideas.length" :events="ideas" :hide-friend="friend.id" />
     <p v-else class="muted small">{{ t('friend.noIdeas') }}</p>
+
+    <template v-if="hasApp('todo')">
+      <h2 class="section">{{ t('friend.tasks') }} <button type="button" class="link-btn section-link" @click="addTask"><Icon name="plus" />{{ t('friend.addTask') }}</button></h2>
+      <p v-if="tasksFailed" class="muted small">{{ t('friend.tasksFailed') }}</p>
+      <ul v-else-if="tasks && tasks.length" class="plain-list task-list">
+        <li v-for="x in openTasks" :key="x.id" :class="`p${x.priority}`">
+          <a :href="taskUrl(x)" target="_blank" rel="noopener" class="task-link">
+            <span class="task-dot" aria-hidden="true"></span>
+            <span class="grow">{{ x.title || '…' }}</span>
+            <small v-if="x.due_date" class="muted" :class="{ overdue: x.due_date < today }">{{ relativeDay(x.due_date) }}<template v-if="x.due_time">, {{ x.due_time }}</template></small>
+          </a>
+        </li>
+        <li v-for="x in doneTasks" :key="x.id" class="muted done">
+          <a :href="taskUrl(x)" target="_blank" rel="noopener" class="task-link"><Icon name="check" /><span class="grow">{{ x.title || '…' }}</span></a>
+        </li>
+      </ul>
+      <p v-else-if="tasks" class="muted small">{{ t('friend.noTasks') }}</p>
+    </template>
 
     <h2 class="section">{{ t('friend.gifts') }}</h2>
     <div class="card">

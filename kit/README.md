@@ -9,8 +9,8 @@ node kit/sync.mjs --check   # does every app match the kit?
 
 | Kit | Copied to | What it is |
 |---|---|---|
-| `web/` | `apps/<app>/web/src/kit/` | `tokens.css` (colours, sizes, light and dark), `base.css` (layout and components), `theme.js` (light, dark or automatic), `i18n.js`, `api.js`, `util.js`, `icons.js`, `components/` |
-| `server/` | `apps/<app>/server/kit/` | `users.js` (accounts table), `auth.js` (login: own accounts or a login proxy), `http.js` (Express setup, `/healthz`, account routes, frontend, errors), `errors.js`, `auth.test.js` |
+| `web/` | `apps/<app>/web/src/kit/` | `tokens.css` (colours, sizes, light and dark), `base.css` (layout and components), `theme.js` (light, dark or automatic), `i18n.js`, `api.js`, `util.js`, `icons.js`, `links.js` (the other apps), `components/` |
+| `server/` | `apps/<app>/server/kit/` | `users.js` (accounts table), `auth.js` (login: own accounts or a login proxy), `http.js` (Express setup, `/healthz`, account routes, frontend, errors), `links.js` (`HOMESTACK_APPS`), `errors.js`, tests |
 | `scripts/` | `apps/<app>/scripts/kit/` | `icons.js`: draws the app icon (white symbol on a rounded square in the app's colour) |
 
 Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do; Fernweh for its colours, icon and login, and Stammbaum for its colours, icon, light/dark switch and the look of its tabs and sidebar (the list is at the top of `sync.mjs`; Fernweh's copies go to `client/src/kit` and `api/kit`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
@@ -50,7 +50,7 @@ An app with two modes (Watchlist: films and series) gives the second mode its ow
 
 and `LibraryView` wraps its content in `<SplitView>`.
 
-**Components**: `AppShell` (the whole frame: pages, navigation, toast; `App.vue` is just `<AppShell name="…" :tabs :extras>`), `TopBar`, `SplitView`, `Cover`, `StarRating` (1–10 as half stars), `PartialDate` (a year, a month or a day), `BarList`, `Icon`, `LoginPage`, `AccountCards` (profile, language, password, logout; put the app's own setting cards in its slot). `FadeSetting`: a settings card for which covers a list shows faded (`.faded` on a tile: grey and see-through, coloured again when pointed at), so what's still missing stands out; the app keeps the choice per device in a `rememberedRef` (Regal, Checkpoint, Watchlist: what you haven't read, played to the end or watched, in the library under "All"; Stapel: the issues of a series you don't own or haven't read).
+**Components**: `AppShell` (the whole frame: pages, navigation, toast; `App.vue` is just `<AppShell name="…" :tabs :extras>`), `TopBar`, `SplitView`, `Cover`, `StarRating` (1–10 as half stars), `PartialDate` (a year, a month or a day), `BarList`, `Icon`, `LoginPage`, `AccountCards` (profile, language, password, logout, the other apps; put the app's own setting cards in its slot), `AppSwitcher` (see [The other apps](#the-other-apps)). `FadeSetting`: a settings card for which covers a list shows faded (`.faded` on a tile: grey and see-through, coloured again when pointed at), so what's still missing stands out; the app keeps the choice per device in a `rememberedRef` (Regal, Checkpoint, Watchlist: what you haven't read, played to the end or watched, in the library under "All"; Stapel: the issues of a series you don't own or haven't read).
 
 **Server**:
 
@@ -71,6 +71,30 @@ await auth.ensureAdmin();
 ```
 
 Throw `new BadRequest('code')` (from `kit/errors.js`) for a 400 the frontend shows as `t('errors.code')`.
+
+## The other apps
+
+Not everyone runs every app, so an app only links to the others it's told about: `HOMESTACK_APPS`, the names and public addresses of the apps you run, written once in `homestack.env` at the top of the repository (see [homestack.env.example](../homestack.env.example); every app's `docker-compose.yml` and `npm start` read it, an app's own `.env` can override it). `server/links.js` reads it and `GET /api/me` passes it on as `apps`. Without it, nothing below shows and each app looks as it does on its own. `node try.mjs` sets it for the apps it starts together.
+
+- **App switcher** (`AppSwitcher`): a card with the other apps' icons in the settings (`AccountCards`), and on a computer an *Apps* button before the settings in the bar or sidebar (Fernweh: beside *Stats* and *Settings*, and in Settings → Account). Each opens in a new tab. It brings its own styles (`web/apps.css`), so it also works where `base.css` isn't loaded.
+- **Handing something over** (`web/links.js`): `hasApp('todo')` decides whether a button shows; `handOff('todo', '/new', data)` opens that page of the other app with `data` after the `#` (`#hs=<base64url JSON>`), so no server, proxy or log sees it, and it needs no token: the other app makes the item for whoever is logged in there. The receiving page reads it with `readHandoff(route.hash)`. The data: `{ title, text, items: [{ text, done }], labels, from: { app, url } }`; each app takes what it can use and checks the rest like anything typed.
+
+| From | To | What happens |
+|---|---|---|
+| Notizbuch, *Als Aufgabe* | To-do `/new` | The note becomes a task: the checklist its subtasks, a label names the list (if one is called that), a link back to the note at the end of the task's note. The note goes to the archive (with undo); its files stay there |
+| To-do, *Als Notiz* | Notizbuch `/new` | The task becomes a note: the date as a line, the subtasks as a checklist, the list as a label. The task is deleted (with undo) |
+
+A task's note shows its web addresses as links underneath; one of another homestack app is called *In Notizbuch öffnen*.
+
+**Reading another app's data** goes server to server instead, container to container with a token (`server/links.js`; setup in [deploy/](../deploy/README.md#apps-that-talk-to-each-other)): the asked app answers `mountLink(app, '/api/link/…', handler)` before the login, for any token in its `LINK_TOKEN`; the asking app reads `linkTarget('STAMMTISCH', 'Stammtisch')` (`STAMMTISCH_URL`, `STAMMTISCH_LINK_TOKEN`) and calls `askLink(target, path)`, which throws an error that says what's wrong. Without the settings, the route answers 404 and the asking side shows nothing.
+
+| Link | What it's for |
+|---|---|
+| To-do → Stammtisch `/api/link/people` | Your friends' names for `@Anna` in To-do (kept on the device for offline) |
+| Stammtisch → To-do `/api/link/tasks` | A friend's tasks on their page in Stammtisch (the To-do account with your name) |
+| Fernweh → Stammtisch `/api/link/people` | Your friends' addresses on Fernweh's map |
+
+A handoff can carry friends too (`people: [{ id, name }]`): Stammtisch's *In To-do* starts a task about them.
 
 ## Login
 

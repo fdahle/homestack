@@ -8,6 +8,11 @@ services:
       - "127.0.0.1:${PORT:-3069}:3000"
     # A small init as PID 1, so `docker stop` shuts the server down cleanly
     init: true
+    # The other homestack apps (HOMESTACK_APPS), listed once for all of them in homestack.env at
+    # the top of the repository; without it the app simply doesn't link to others (deploy/README.md)
+    env_file:
+      - path: ../../homestack.env
+        required: false
     environment:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

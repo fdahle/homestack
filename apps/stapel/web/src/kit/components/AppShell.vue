@@ -7,11 +7,14 @@ import { lang, t } from '../i18n.js';
 import { toast } from '../util.js';
 import '../theme.js'; // light, dark or auto, and the status bar's colour
 import Icon from './Icon.vue';
+import AppSwitcher from './AppSwitcher.vue';
 
 // The frame of every app: the pages, the navigation (tabs at the bottom on the phone,
 // a bar across the top on a computer) and the toast.
 // tabs: [{ to, name, icon, label, also: [other route names that light this tab up] }]
 // extras: like tabs, only on a computer, at the right end of the bar (on the phone they live in a page's top bar).
+// Before them, on a computer, the other homestack apps when the server lists some (AppSwitcher;
+// on the phone they're a card in the settings, AccountCards).
 // Slot "sidebar": shown next to the app's name on a computer (a mode switch, for example).
 // Slot "after": after the tabs on a computer (Notizbuch's labels, To-do's lists in the sidebar).
 // nav: 'top' (a bar across the top on a computer) or 'side' (a sidebar instead).
@@ -67,6 +70,7 @@ function runToastAction() {
       </RouterLink>
       <div class="nav-after"><slot name="after" /></div>
       <span class="nav-spacer"></span>
+      <AppSwitcher menu class="nav-extra" />
       <RouterLink v-for="tab in extras" :key="tab.name" :to="tab.to" class="nav-extra" :class="{ active: isActive(tab) }">
         <Icon :name="tab.icon" />
         <span>{{ tab.label }}</span>
