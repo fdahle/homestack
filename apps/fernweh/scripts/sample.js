@@ -17,22 +17,16 @@ const appDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 // Run by hand (without try.mjs), it still stays out of your real data
 process.env.MAPPER_DB_PATH ||= join(appDir, 'data-sample', 'mapper.db')
 
-const { default: db } = await import('../api/db.js')
-const { saveMarker } = await import('../api/utils/markers.js')
-const { saveTrip } = await import('../api/utils/trips.js')
-const { trashMarker } = await import('../api/utils/trash.js')
-const { transaction } = await import('../api/utils/transaction.js')
-const { normalizeShareFilter, validateCollection, validateColor, validateShare } = await import('../api/utils/validation.js')
-const bcrypt = createRequire(join(appDir, 'api', 'index.js'))('bcryptjs')
+const { default: db } = await import('../server/db.js')
+const { saveMarker } = await import('../server/utils/markers.js')
+const { saveTrip } = await import('../server/utils/trips.js')
+const { trashMarker } = await import('../server/utils/trash.js')
+const { transaction } = await import('../server/utils/transaction.js')
+const { normalizeShareFilter, validateCollection, validateColor, validateShare } = await import('../server/utils/validation.js')
+const bcrypt = createRequire(join(appDir, 'server', 'server.js'))('bcryptjs')
 
-const PASSWORD = 'fernweh-sample'
-
-// The account, as POST /api/auth/setup makes it (unless one was set up already)
-let madeAccount = false
-if (!db.prepare('SELECT id FROM users LIMIT 1').get()) {
-  db.prepare('INSERT INTO users (password_hash, session_version) VALUES (?, ?)').run(await bcrypt.hash(PASSWORD, 12), randomBytes(32).toString('hex'))
-  madeAccount = true
-}
+// The account comes from ADMIN_USER / ADMIN_PASSWORD in .env when the server starts, as in every
+// homestack app (server/accounts.js)
 const filled = db.prepare('SELECT (SELECT COUNT(*) FROM markers) + (SELECT COUNT(*) FROM categories) + (SELECT COUNT(*) FROM collections) + (SELECT COUNT(*) FROM persons) AS n').get().n
 if (filled) {
   console.log('Sample data is there already (--fresh starts it over)')
@@ -263,5 +257,5 @@ await shareLink({ name: 'Museums (expired)', filter: { categories: [ids.museum] 
 
 const n = (table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n
 console.log(`Sample data: ${counts.markers} markers, ${n('categories')} categories, ${n('collections')} collections (3 trips, ${counts.legs} route legs), `
-  + `${n('persons')} persons, ${n('share_links')} share links, ${n('deleted_markers')} in the trash${madeAccount ? `; password ${PASSWORD}` : ''}`)
+  + `${n('persons')} persons, ${n('share_links')} share links, ${n('deleted_markers')} in the trash`)
 db.close()

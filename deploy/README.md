@@ -105,7 +105,7 @@ The app then has no login page of its own: it takes the user from Authelia and m
 | Stammtisch | Behind Authelia with a second factor (only you, group `admin`) |
 | Stammbaum | Behind Authelia, with its own `STAMMBAUM_PROXY_SECRET` |
 | Checkpoint, Watchlist, Regal | Their own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above whenever you want |
-| Fernweh | Its own password; ready for Authelia too (`AUTH_PROXY_SECRET`, conf in its `deploy/`) |
+| Fernweh | Its own account (`ADMIN_USER` / `ADMIN_PASSWORD`, the kit's login; an older install's password goes with `ADMIN_USER`); ready for Authelia with the steps above (conf in its `deploy/`) |
 | Stapel | Its own password; ready for Authelia with the steps above (the first account is the admin who can add people; behind Authelia everyone gets an account by logging in there) |
 | Backlog | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above. The Android share target and the bookmarklet go through the login like everything else |
 | Notizbuch | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above. Opens offline with the account it last saw |

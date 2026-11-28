@@ -44,17 +44,7 @@ const APPS = {
     sampleEnv: { SCAN_INTERVAL_HOURS: 'Infinity', DISCOVER_INTERVAL_DAYS: 'Infinity' },
   },
   checkpoint: KIT(3069),
-  fernweh: {
-    port: 3063,
-    install: ['.', 'api', 'client'],
-    build: ['run', 'build'],
-    start: ['api/index.js'],
-    // Fernweh has its own login: the first visitor chooses the password
-    env: () => ({ SESSION_SECRET: randomBytes(32).toString('hex') }),
-    dataEnv: (data) => ({ MAPPER_DB_PATH: join(data, 'mapper.db') }),
-    noAccount: 'choose a password on the first visit',
-    sampleLogin: 'password fernweh-sample',
-  },
+  fernweh: KIT(3063),
   todo: KIT(3073),
   stammtisch: KIT(3068),
   // The sample's own small Calibre library (never the one in .env: the sample script rewrites it)

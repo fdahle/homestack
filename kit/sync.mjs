@@ -6,8 +6,8 @@
 //   node kit/sync.mjs --check   only report apps whose copy differs (exit code 1)
 //   node kit/sync.mjs checkpoint   only these apps
 //
-// kit/web     → apps/<app>/web/src/kit   (Fernweh: client/src/kit)
-// kit/server  → apps/<app>/server/kit    (Fernweh: api/kit)
+// kit/web     → apps/<app>/web/src/kit
+// kit/server  → apps/<app>/server/kit
 // kit/scripts → apps/<app>/scripts/kit
 //
 // The copies are committed. Change the kit here, run this, commit both.
@@ -27,9 +27,9 @@ const APPS = {
   todo: LAYOUT,
   stapel: LAYOUT,
   backlog: LAYOUT,
+  fernweh: LAYOUT,
   // Stammbaum keeps its own layout (src/, a TypeScript server): it takes the kit's web part only
   stammbaum: { web: 'src/kit', scripts: 'scripts/kit' },
-  fernweh: { web: 'client/src/kit', server: 'api/kit', scripts: 'scripts/kit' },
 };
 
 const here = dirname(fileURLToPath(import.meta.url));

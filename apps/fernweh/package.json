@@ -1,27 +1,45 @@
 {
   "name": "fernweh",
+  "version": "1.0.0",
   "private": true,
+  "description": "Self-hosted map bookmarks: save places, sort them into collections, plan trips, share views",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "start": "node --no-warnings api/index.js",
-    "dev": "concurrently -n api,client -c blue,green \"npm --prefix api run dev\" \"npm --prefix client run dev\"",
-    "reset": "node scripts/reset.mjs",
-    "reset-password": "node api/reset-password.js",
-    "test": "node --test api/tests/regressions.test.js api/tests/stammtisch.test.js api/tests/proxyAuth.test.js client/tests/regressions.test.js client/tests/location.test.js client/tests/forms.test.js client/tests/import.test.js client/tests/googleMaps.test.js",
-    "lint": "eslint api client/src client/tests shared scripts",
-    "build": "npm --prefix client run build",
+    "start": "node --env-file-if-exists=../../homestack.env --env-file-if-exists=.env --no-warnings server/server.js",
+    "dev": "node --env-file-if-exists=../../homestack.env --env-file-if-exists=.env --no-warnings --watch server/server.js",
+    "dev:web": "vite",
+    "build": "vite build",
+    "test": "node --no-warnings --test \"server/tests/*.test.js\" \"server/kit/*.test.js\" \"web/tests/*.test.js\"",
+    "lint": "eslint server web/src web/tests shared scripts vite.config.js",
     "check": "npm run lint && npm test && npm run build && npm run smoke",
     "smoke": "node scripts/smoke.mjs",
+    "reset": "node scripts/reset.mjs",
+    "reset-password": "node --env-file-if-exists=../../homestack.env --env-file-if-exists=.env --no-warnings server/reset-password.js",
     "icons": "node scripts/make-icons.js"
+  },
+  "overrides": {
+    "qs": "^6.16.0"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^5.3.0",
+    "express-rate-limit": "^7.5.1",
+    "helmet": "^7.2.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "concurrently": "^9.0.0",
+    "@vitejs/plugin-vue": "^6.0.8",
     "eslint": "^10.10.0",
     "eslint-plugin-vue": "^10.11.0",
-    "globals": "^17.12.0"
-  },
-  "engines": {
-    "node": ">=24"
+    "globals": "^17.12.0",
+    "leaflet": "^1.9.4",
+    "leaflet.markercluster": "^1.5.3",
+    "pinia": "^2.3.1",
+    "vite": "^7.3.6",
+    "vue": "^3.5.35",
+    "vue-router": "^4.6.4"
   }
 }

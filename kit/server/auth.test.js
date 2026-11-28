@@ -120,3 +120,42 @@ test('changes only from the app itself, not from another site or subdomain', asy
     s.close();
   }
 });
+
+test('an old hash of the app’s own (verifyLegacy) works once, then is stored the kit’s way', async () => {
+  const users = createUserStore(new DatabaseSync(':memory:'));
+  users.createUser({ username: 'owner', displayName: 'Owner', passwordHash: 'legacy:old secret' });
+  const verifyLegacy = async (password, stored) => stored === `legacy:${password}`;
+  const auth = createAuth({ users, cookie: 'test_session', verifyLegacy });
+  assert.equal(await auth.login('owner', 'wrong', '1.1.1.1'), null);
+  const user = await auth.login('owner', 'old secret', '1.1.1.1');
+  assert.ok(user.password_hash.startsWith('scrypt$'));
+  assert.ok(await auth.checkPassword(user, 'old secret'));
+  // Without verifyLegacy, a hash that isn't the kit's never matches
+  const strict = createAuth({ users, cookie: 'test_session' });
+  users.updateUser(user.id, { passwordHash: 'legacy:x' });
+  assert.equal(await strict.login('owner', 'x', '1.1.1.1'), null);
+});
+
+test('proxy settings given as functions are read on every request', async () => {
+  const users = createUserStore(new DatabaseSync(':memory:'));
+  let secret = '';
+  const auth = createAuth({ users, cookie: 'test_session', proxySecret: () => secret, proxyUsers: () => 'felix' });
+  const app = createApp();
+  mountAccount(app, { auth, users });
+  app.get('/api/thing', (req, res) => res.json({ user: req.user.username }));
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/api/thing`;
+    const headers = { 'remote-user': 'felix', 'x-auth-proxy-secret': 'abc' };
+    assert.equal((await fetch(url, { headers })).status, 401);
+    assert.equal(auth.viaProxy, false);
+    secret = 'abc';
+    assert.equal(auth.viaProxy, true);
+    assert.equal((await fetch(url, { headers })).status, 200);
+    assert.equal((await fetch(url, { headers: { ...headers, 'remote-user': 'oma' } })).status, 403);
+  } finally {
+    server.close();
+  }
+});

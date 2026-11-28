@@ -13,7 +13,7 @@ node kit/sync.mjs --check   # does every app match the kit?
 | `server/` | `apps/<app>/server/kit/` | `users.js` (accounts table), `auth.js` (login: own accounts or a login proxy), `http.js` (Express setup, `/healthz`, account routes, frontend, errors), `links.js` (`HOMESTACK_APPS`), `errors.js`, tests |
 | `scripts/` | `apps/<app>/scripts/kit/` | `icons.js`: draws the app icon (white symbol on a rounded square in the app's colour) |
 
-Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do; Fernweh for its colours, icon and login, and Stammbaum for its colours, icon, light/dark switch and the look of its tabs and sidebar (the list is at the top of `sync.mjs`; Fernweh's copies go to `client/src/kit` and `api/kit`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
+Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do; Fernweh for its colours, icon, login and accounts (`server/accounts.js`, with `verifyLegacy` for its passwords from before) and the app switcher, and Stammbaum for its colours, icon, light/dark switch and the look of its tabs and sidebar (the list is at the top of `sync.mjs`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
 
 ## Phone and computer
 

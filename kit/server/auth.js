@@ -50,8 +50,15 @@ export class LoginLimitError extends Error {
 // users: from createUserStore(). cookie: the session cookie's name, e.g. 'checkpoint_session'.
 // proxyUsers: who may come in through the proxy (AUTH_PROXY_USERS, names separated by commas).
 // Empty: whoever the proxy lets through. Set it for apps whose data everyone with an account shares.
-export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY_SECRET || '', proxyUsers = process.env.AUTH_PROXY_USERS || '' }) {
-  const allowed = new Set(String(proxyUsers).split(',').map((n) => n.trim().toLowerCase()).filter(Boolean));
+// proxySecret and proxyUsers may be functions, read on every request (tests switch them).
+// verifyLegacy(password, storedHash) → bool: for an app that had its own password hashes before
+// (Fernweh: bcrypt). A hash that isn't the kit's own is checked with it, and after a login that
+// passes, stored again the kit's way.
+export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY_SECRET || '', proxyUsers = process.env.AUTH_PROXY_USERS || '', verifyLegacy = null }) {
+  const secretNow = () => String((typeof proxySecret === 'function' ? proxySecret() : proxySecret) || '');
+  const allowedNow = () => new Set(String((typeof proxyUsers === 'function' ? proxyUsers() : proxyUsers) || '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean));
+  const passwordMatches = async (password, stored) =>
+    (String(stored).startsWith('scrypt$') ? verifyPassword(password, stored) : Boolean(verifyLegacy && (await verifyLegacy(String(password ?? ''), String(stored)))));
   // The token includes the session version (bumped on logout) and the password hash,
   // so logging out or changing the password ends that user's sessions on all devices.
   const sign = (user) =>
@@ -59,7 +66,7 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
 
   async function ensureAdmin() {
     if (users.countUsers()) return;
-    if (proxySecret) return; // accounts appear with the first login through the proxy
+    if (secretNow()) return; // accounts appear with the first login through the proxy
     const password = process.env.ADMIN_PASSWORD;
     if (!password) {
       console.warn('No users yet. Set ADMIN_PASSWORD (and optionally ADMIN_USER) to create your account.');
@@ -107,15 +114,19 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
     const keys = attemptKeys(name, ip);
     checkAttempts(keys);
     const user = users.getUserByName(name);
-    if (user && (await verifyPassword(password, user.password_hash))) {
+    if (user && (await passwordMatches(password, user.password_hash))) {
       forgiveAttempt(keys);
+      if (!user.password_hash.startsWith('scrypt$')) {
+        users.updateUser(user.id, { passwordHash: await hashPassword(password) });
+        return users.getUserByName(name);
+      }
       return user;
     }
     await new Promise((r) => setTimeout(r, 1000)); // slow down guessing
     return null;
   }
 
-  const checkPassword = (user, password) => verifyPassword(password, user.password_hash);
+  const checkPassword = (user, password) => passwordMatches(password, user.password_hash);
 
   function setSessionCookie(req, res, user) {
     res.cookie(cookie, `${user.id}.${sign(user)}`, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: MAX_AGE_MS });
@@ -130,7 +141,8 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
   async function proxyUser(req) {
     const secret = req.get('x-auth-proxy-secret');
     const name = String(req.get('remote-user') || '').trim().slice(0, 100);
-    if (!secret || !sameString(secret, proxySecret) || !name) return null;
+    if (!secret || !sameString(secret, secretNow()) || !name) return null;
+    const allowed = allowedNow();
     if (allowed.size && !allowed.has(name.toLowerCase())) return null;
     let user = users.getUserByName(name);
     if (!user) {
@@ -151,8 +163,9 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
 
   async function requireLogin(req, res, next) {
     try {
-      const user = proxySecret ? await proxyUser(req) : cookieUser(req);
-      if (!user) return res.status(proxySecret ? 403 : 401).json({ error: 'not_logged_in' });
+      const viaProxy = Boolean(secretNow());
+      const user = viaProxy ? await proxyUser(req) : cookieUser(req);
+      if (!user) return res.status(viaProxy ? 403 : 401).json({ error: 'not_logged_in' });
       req.user = user;
       next();
     } catch (err) {
@@ -160,5 +173,5 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
     }
   }
 
-  return { viaProxy: !!proxySecret, ensureAdmin, login, checkPassword, setSessionCookie, logout, requireLogin };
+  return { get viaProxy() { return Boolean(secretNow()); }, ensureAdmin, login, checkPassword, setSessionCookie, logout, requireLogin };
 }

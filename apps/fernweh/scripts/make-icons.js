@@ -1,5 +1,5 @@
 // Fernweh's icon: a map pin standing on the map, white on plum (the homestack icon style, drawn
-// by scripts/kit/icons.js). Run with `npm run icons`; the output is committed in client/public/.
+// by scripts/kit/icons.js). Run with `npm run icons`; the output is committed in web/public/.
 
 import { mix, WHITE, writeIcons } from './kit/icons.js'
 
@@ -36,4 +36,4 @@ const svg = `<ellipse cx="${n(SPOT.cx)}" cy="${n(SPOT.cy)}" rx="${n(SPOT.rx)}" r
   + `<path fill="#fff" fill-rule="evenodd" d="M${n(TIP.x - touchDx)} ${n(touchY)}A${n(HEAD.r)} ${n(HEAD.r)} 0 1 1 ${n(TIP.x + touchDx)} ${n(touchY)}L${n(TIP.x)} ${n(TIP.y)}Z`
   + `M${n(HEAD.cx - HOLE)} ${n(HEAD.cy)}a${n(HOLE)} ${n(HOLE)} 0 1 0 ${n(2 * HOLE)} 0a${n(HOLE)} ${n(HOLE)} 0 1 0 ${n(-2 * HOLE)} 0Z"/>`
 
-writeIcons({ accent: ACCENT, glyph, svg, out: new URL('../client/public/', import.meta.url) })
+writeIcons({ accent: ACCENT, glyph, svg, out: new URL('../web/public/', import.meta.url) })

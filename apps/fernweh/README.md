@@ -21,14 +21,15 @@ Built for my own use — but feel free to use it, fork it, or adapt it however y
 - **Trash** — deleted markers can be undone or restored for 30 days
 - Import places from Google Maps (saved-list CSV, Takeout "Saved Places.json"), Google My Maps / Google Earth (KML, KMZ; folders can become collections or categories), GPX waypoints and GeoJSON, or from a Fernweh JSON export; export/backup to JSON or download the full database
 - Installable on phones (PWA); "locate me"; sign out of all devices; light and dark follow the system (or pick one in Settings → Appearance)
-- Single-user, self-hosted, no external accounts required; optionally behind the homestack login (Authelia)
+- Self-hosted, one map: the homestack login (an account per person, from the [design kit](../../kit/README.md#login)), its own accounts or behind Authelia
 
 ## Tech stack
 
 - **Backend:** Node.js 24, Express 5, SQLite (built-in `node:sqlite`)
-- **Frontend:** Vue 3, Pinia, Leaflet; colours and sizes from the homestack kit (`client/src/kit/tokens.css`, Fernweh's own in `client/src/theme.css`)
-- **Auth:** bcrypt + JWT in HttpOnly cookies, or the homestack login proxy (`AUTH_PROXY_SECRET`)
-- **Build:** Vite (client), Docker (deployment)
+- **Frontend:** Vue 3, Pinia, Leaflet; colours and sizes from the homestack kit (`web/src/kit/tokens.css`, Fernweh's own in `web/src/theme.css`)
+- **Auth:** the homestack design kit's accounts (`server/accounts.js`: scrypt, a signed HttpOnly cookie), or the homestack login proxy (`AUTH_PROXY_SECRET`)
+- **Build:** Vite (`web/` → `dist/`), Docker (deployment)
+- **Folders**, as in every homestack app: `server/` (the API, which also sends the built frontend), `web/` (Vue), `shared/` (what both use: dates, marker fields), `scripts/`, one `package.json`
 
 ---
 
@@ -45,8 +46,8 @@ Built for my own use — but feel free to use it, fork it, or adapt it however y
 git clone https://github.com/your-username/mapMarker.git
 cd mapMarker
 
-# Generate a strong secret
-echo "SESSION_SECRET=$(openssl rand -base64 32)" > .env
+# Your account
+cp .env.example .env    # set ADMIN_USER and ADMIN_PASSWORD
 
 # The container runs as uid 1000 and needs to write the database here
 mkdir -p data && sudo chown 1000:1000 data
@@ -55,7 +56,9 @@ mkdir -p data && sudo chown 1000:1000 data
 docker compose up -d
 ```
 
-Then open the app through your proxy and choose the password. The first visit also asks for a set-up code, so a stranger who finds the fresh instance first cannot claim it: the app prints it to its log on start (`docker compose logs app`, the line `Set-up code for the first visit: …`). It is kept in memory only, a restart makes a new one, and once a password is set there is none. To set the password from the shell instead (before exposing the app), run the password command from [Forgotten password](#forgotten-password).
+Then open the app through your proxy and sign in with `ADMIN_USER` and `ADMIN_PASSWORD`: the first start makes that account, like in every homestack app. Without `ADMIN_PASSWORD` there is no account and nobody can sign in (the log says so); [the password command](#forgotten-password) makes one from the shell too.
+
+**From a Fernweh before the homestack login** (one password, chosen on the first visit): your password stays, and now goes with a user name, `ADMIN_USER` (default `admin`). The first sign-in checks it the old way (bcrypt) and stores it the kit's way. Everyone is signed out once by the update, and `SESSION_SECRET` is no longer needed.
 
 If the log says `Cannot open the database`, the `data` directory is not writable by uid 1000 (Docker creates a missing one as root): run `sudo chown -R 1000:1000 data` and start again.
 
@@ -100,7 +103,7 @@ nginx -t && systemctl reload nginx
 cd /srv/docker/homestack/fernweh && docker compose up -d
 ```
 
-With `AUTH_PROXY_SECRET` set, the API trusts `Remote-User` only together with the right secret (compared in constant time) and then treats the request as Fernweh's one owner. Fernweh has a single owner, so everyone Authelia lets through shares the same map; to narrow that down, list the logins that may use it in `AUTH_PROXY_USERS` (for example `AUTH_PROXY_USERS=felix`, comma-separated, any case), and others get a 403. Every other request to the API gets a 403, a session cookie alone included. The login page, signing out and the password change disappear (Settings → Account says you're signed in through the server's login). When the Authelia login runs out, the app reloads itself (at most once a minute) and lands on Authelia's login page. Shared map views stay public: Authelia must let `/share/…`, `/api/public/share/…`, the built files under `/assets/`, and the icons, `manifest.webmanifest` and `sw.js` through without a login (a bypass rule for places.fdahle.de in [deploy/authelia.yml](../../deploy/authelia.yml)). Your places and the password set before stay; leave `AUTH_PROXY_SECRET` empty again and Fernweh asks for that password as before.
+With `AUTH_PROXY_SECRET` set, the API trusts `Remote-User` only together with the right secret (compared in constant time) and makes an account for each person the first time (the design kit's login). Fernweh keeps one map, so everyone Authelia lets through shares it; to narrow that down, list the logins that may use it in `AUTH_PROXY_USERS` (for example `AUTH_PROXY_USERS=felix`, comma-separated, any case), and others get a 403. Every other request to the API gets a 403, a session cookie alone included. The login page, signing out and the password change disappear (Settings → Account says you're signed in through the server's login). When the Authelia login runs out, the app reloads itself (at most once a minute) and lands on Authelia's login page. Shared map views stay public: Authelia must let `/share/…`, `/api/public/share/…`, the built files under `/assets/`, and the icons, `manifest.webmanifest` and `sw.js` through without a login (a bypass rule for places.fdahle.de in [deploy/authelia.yml](../../deploy/authelia.yml)). Your places and the accounts stay; leave `AUTH_PROXY_SECRET` empty again and Fernweh asks for a user name and password as before.
 
 ### Friends from Stammtisch
 
@@ -118,7 +121,7 @@ With [Stammtisch](../stammtisch/README.md#fernweh) on the same server, Fernweh i
        external: true
    ```
 
-3. In Fernweh's `.env`: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN=…`, and `STAMMTISCH_PUBLIC_URL=https://friends.fdahle.de` for the links to Stammtisch. Then `docker compose up -d`.
+3. In Fernweh's `.env`: `STAMMTISCH_URL=http://stammtisch:3000` and `STAMMTISCH_LINK_TOKEN=…`. The links to Stammtisch take its address from `HOMESTACK_APPS` ([kit](../../kit/README.md#the-other-apps)), or from `STAMMTISCH_PUBLIC_URL=https://friends.fdahle.de`. Then `docker compose up -d`.
 
 Without `STAMMTISCH_URL` and `STAMMTISCH_LINK_TOKEN` none of this is there. With them, the sync runs at start, every `STAMMTISCH_SYNC_HOURS` (6), and from **Settings → Data → Sync now**, which also shows the last result (added, linked, moved, unchanged, gone, addresses not found, errors). The rules:
 
@@ -137,11 +140,11 @@ For a complete database backup including the account and share links, use Settin
 ### Forgotten password
 
 ```bash
-docker compose exec app node api/reset-password.js
+docker compose exec app node server/reset-password.js [user name]
 ```
 
-It asks for a new password (typed input is hidden), stores it and signs out every device. Markers and all other data stay. To script it: `printf '%s
-' 'new password' | docker compose exec -T app node api/reset-password.js`.
+It asks for a new password (typed input is hidden), stores it and signs out every device of that account; an account that isn't there yet is made. Without a name it takes the only account, else `ADMIN_USER`. Markers and all other data stay. To script it: `printf '%s
+' 'new password' | docker compose exec -T app node server/reset-password.js felix`.
 
 ### Updates
 
@@ -156,20 +159,22 @@ docker compose up -d --build
 
 | Variable | Required | Description |
 |---|---|---|
-| `SESSION_SECRET` | Yes | Random string ≥ 32 characters, used to sign JWT tokens (the app refuses the example value from `.env.example`) |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Yes, without Authelia | Your account, made on the first start when there is none (`ADMIN_USER` default: `admin`; it also names the account an older Fernweh's password goes to) |
 | `PORT` | No | Port the app listens on without Docker, and the host port docker-compose publishes (default: `3063`; inside the container always 3000) |
-| `NODE_ENV` | No | Set to `production` in production (Secure cookie, so HTTPS is required) |
+| `NODE_ENV` | No | Set to `production` in production (HSTS, shorter error logs). The session cookie is Secure whenever the request came over HTTPS (nginx's `X-Forwarded-Proto`) |
 | `BIND_ADDRESS` | No | Host address docker-compose publishes the port on (default: `127.0.0.1`) |
 | `TRUST_PROXY` | No | Number of reverse proxies in front of the app, `false` when there is none, or a list of proxy addresses such as `loopback, 10.0.0.0/8` (default: `false`; docker-compose sets `1`) |
-| `MAPPER_DB_PATH` | No | SQLite file when running without Docker (default: `data/mapper.db`) |
+| `DATA_DIR` | No | Folder of the database, `mapper.db` (default: `data/` next to `server/`; in Docker `/app/data`, which is `./data` on the host) |
+| `MAPPER_DB_PATH` | No | The SQLite file itself, instead of `DATA_DIR` (named after Fernweh's earlier name) |
 | `AUTH_PROXY_SECRET` | No | Sign in through the homestack login (Authelia) instead of the password: the secret nginx sends in `X-Auth-Proxy-Secret` ([above](#sign-in-through-the-homestack-login)) |
 | `AUTH_PROXY_USERS` | No | With `AUTH_PROXY_SECRET`: the logins that may use Fernweh, comma-separated, any case (default: everyone Authelia lets through) |
 | `STAMMTISCH_URL` | No | Stammtisch's address server to server, normally `http://stammtisch:3000` over the `homestack` network ([above](#friends-from-stammtisch)) |
 | `STAMMTISCH_LINK_TOKEN` | No | The secret Stammtisch's link API expects (`LINK_TOKEN` there) |
-| `STAMMTISCH_PUBLIC_URL` | No | Stammtisch's address in the browser, e.g. `https://friends.fdahle.de`, for "Open in Stammtisch" |
+| `STAMMTISCH_PUBLIC_URL` | No | Stammtisch's address in the browser, e.g. `https://friends.fdahle.de`, for "Open in Stammtisch" (default: its address in `HOMESTACK_APPS`) |
 | `STAMMTISCH_SYNC_HOURS` | No | Hours between syncs with Stammtisch (default: `6`) |
+| `HOMESTACK_APPS` | No | The other homestack apps and their addresses, normally in `homestack.env` at the top of the repository ([kit](../../kit/README.md#the-other-apps)) |
 
-Sessions last 30 days and are renewed while you use the app; "Sign out of all devices" and password changes end every session.
+Sessions last as long as browsers allow (400 days); signing out ends the sessions on every device, and so does a password change (except on the device that changed it).
 
 ---
 
@@ -179,10 +184,10 @@ Do whatever you want with it.
 
 ## Development checks
 
-Use Node.js 24. Install dependencies with `npm ci`, `npm ci --prefix api`, and `npm ci --prefix client`. Run `npm run check` for linting, regression tests (including the Stammtisch sync against a fake Stammtisch and geocoder, and the login through the proxy), a production build and an isolated HTTP smoke test. Tests use an in-memory database and never open `data/mapper.db`.
+Use Node.js 24. `npm ci` installs everything; `npm run dev` starts the API (on :3063, with restarts, reading `.env`) and `npm run dev:web` the frontend with hot reload (on :5163), like every homestack app; or `node try.mjs fernweh` from the repository root. Run `npm run check` for linting, regression tests (including the Stammtisch sync against a fake Stammtisch and geocoder, and the login through the proxy), a production build and an isolated HTTP smoke test. Tests use an in-memory database and never open `data/mapper.db`.
 
-The homestack design kit is copied in by `node kit/sync.mjs fernweh` (from the repository root) to `client/src/kit`, `api/kit` and `scripts/kit`; don't edit those copies. Fernweh, a full-screen map, takes the kit's tokens (`kit/tokens.css`, mapped to Fernweh's own variable names in `client/src/theme.css`) and icon style, not its page layout. `npm run icons` redraws the app icon (a white map pin on plum, `scripts/make-icons.js`) into `client/public/`.
+The homestack design kit is copied in by `node kit/sync.mjs fernweh` (from the repository root) to `web/src/kit`, `server/kit` and `scripts/kit`; don't edit those copies. Fernweh, a full-screen map, takes the kit's tokens (`kit/tokens.css`, mapped to Fernweh's own variable names in `web/src/theme.css`), icon style, login and accounts, light/dark (`kit/theme.js`, kept per device under the kit's key; `web/public/theme-init.js` sets it before the first paint, as a file because the Content-Security-Policy allows no inline scripts) and the app switcher (`AppSwitcher`, beside *Stats* and *Settings* and in Settings → Account), not its page layout: one full-screen page has no use for the kit's tabs. The auth store keeps the kit's `session` in step, so kit components know who is signed in; they speak English here. The other apps may show Fernweh's icon (`Cross-Origin-Resource-Policy: same-site`). `npm run icons` redraws the app icon (a white map pin on plum, `scripts/make-icons.js`) into `web/public/`.
 
-Stop the app before running `npm run reset`; this deletes the local database. Database upgrades run transactionally and are recorded in `schema_migrations`. Existing sessions are invalidated once on this upgrade and whenever the password is changed or reset.
+Stop the app before running `npm run reset`; this deletes the local database. Database upgrades run transactionally and are recorded in `schema_migrations`. Sessions end whenever the password is changed or reset.
 
 Shared maps include the selected markers with their descriptions, images, addresses, links and visited dates, but not ratings, favorites or planned dates. Only the categories, collections and persons the link selects are shown (a link to all markers shows all categories and collections, but no persons); trip routes appear for shared trips only. Person address references are excluded. Treat everything shown as public to anyone holding the link.
