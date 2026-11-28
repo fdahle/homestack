@@ -177,6 +177,8 @@ const de = {
     networks: 'Sender',
   },
   settings: {
+    fadeHint: 'Filme, die du noch nicht gesehen hast, und Serien, die du noch nicht bis zur letzten Folge geschaut hast, sind in der Bibliothek (bei „Alle“) grau und blass: so siehst du gleich, was dir noch fehlt.',
+    fades: { off: 'Nichts', undone: 'Ungesehene' },
     tmdb: 'Film- und Seriendaten',
     tmdbOn: 'Mit TMDB verbunden ({language})',
     region: 'Wo du schaust',
@@ -379,6 +381,8 @@ const en = {
     networks: 'Networks',
   },
   settings: {
+    fadeHint: "Films you haven't seen yet and series you haven't watched up to the latest episode are grey and pale in the library (under “All”), so you see at a glance what's still missing.",
+    fades: { off: 'Nothing', undone: 'Unwatched' },
     tmdb: 'Film and series data',
     tmdbOn: 'Connected to TMDB ({language})',
     region: 'Where you watch',

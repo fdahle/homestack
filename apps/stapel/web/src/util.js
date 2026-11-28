@@ -1,8 +1,13 @@
 import { lang, t } from './i18n.js';
-import { errorText as kitErrorText } from './kit/util.js';
+import { errorText as kitErrorText, rememberedRef } from './kit/util.js';
 
 // The kit's helpers (toasts, dates, shortcuts, …); errorText below is Stapel's own
 export * from './kit/util.js';
+
+// Which issues a series shows faded (settings, this device): the ones you don't own, the ones
+// you haven't read, or none
+export const FADES = ['owned', 'read', 'off'];
+export const fade = rememberedRef('stapel.fade', 'owned', { allowed: FADES });
 
 // Only covers stored on the server are shown. GCD's scans can't be used: GCD doesn't
 // allow servers to download them, and its image server sends

@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { byDailyRandom, byTitle, compareText, countBy, countryName, errorText, itemChange, PATHS, rememberedRef, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
+import { byDailyRandom, byTitle, compareText, countBy, countryName, errorText, fade, isDone, itemChange, PATHS, rememberedRef, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -109,6 +109,8 @@ const shown = computed(() => {
     .sort(SORTS.value[sort.value] || SORTS.value.recent);
 });
 
+// Faded covers (settings) only where they tell something apart: under "All"
+const fading = computed(() => fade.value === 'undone' && status.value === 'all');
 const filtered = computed(() => status.value !== 'all' || filterCount.value > 0 || q.value.trim());
 const selected = (x) => String(x.id) === route.params.id;
 
@@ -193,7 +195,7 @@ function resetFilters() {
         <div v-if="shown.length" class="grid">
           <TitleTile
             v-for="x in shown" :key="x.id" :item="x" :mode="mode" :hide-status="status !== 'all'" :selected="selected(x)"
-            :show-progress="isSeries && ['watching', 'paused'].includes(x.status)"
+            :show-progress="isSeries && ['watching', 'paused'].includes(x.status)" :class="{ faded: fading && !isDone(x, mode) }"
           />
         </div>
         <div v-else class="empty">

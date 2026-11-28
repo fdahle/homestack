@@ -2,9 +2,10 @@
 import { onMounted, ref } from 'vue';
 import { api, session } from '../api.js';
 import { t } from '../i18n.js';
-import { errorText, showToast } from '../util.js';
+import { errorText, fade, FADES, showToast } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import AccountCards from '../kit/components/AccountCards.vue';
+import FadeSetting from '../kit/components/FadeSetting.vue';
 
 const system = ref(null);
 const users = ref([]);
@@ -37,6 +38,7 @@ const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString(session.user.la
   <TopBar :title="t('nav.settings')" sidebar-page back="/" />
   <main class="settings">
     <AccountCards>
+    <FadeSetting v-model="fade" :options="FADES.map((value) => ({ value, label: t(`settings.fades.${value}`) }))" :hint="t('settings.fadeHint')" />
     <!-- Behind a login proxy, people get their account by logging in there -->
     <section v-if="session.user.is_admin && !session.user.via_proxy" class="card form">
       <h2>{{ t('settings.users') }}</h2>

@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { compareText, formatNumber } from './kit/util.js';
+import { compareText, formatNumber, rememberedRef } from './kit/util.js';
 import { lang } from './i18n.js';
 
 export * from './kit/util.js';
@@ -10,6 +10,11 @@ export * from './kit/util.js';
 export const STATUSES = ['want', 'unread', 'reading', 'read', 'dropped'];
 export const STATUS_ICONS = { want: 'bookmark', unread: 'book', reading: 'book-open', read: 'check', dropped: 'stop' };
 export const NOT_STARTED = ['want', 'unread'];
+// Read: anything else is faded in the library
+export const isDone = (book) => book.status === 'read';
+// What the library shows faded (settings, this device): 'off' or 'undone'
+export const FADES = ['off', 'undone'];
+export const fade = rememberedRef('regal.fade', 'off', { allowed: FADES });
 
 // --- covers ---
 

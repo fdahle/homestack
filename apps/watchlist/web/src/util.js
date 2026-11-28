@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { compareText, formatNumber, toDate } from './kit/util.js';
+import { compareText, formatNumber, rememberedRef, toDate } from './kit/util.js';
 import { hasText, lang, t } from './i18n.js';
 import { api } from './api.js';
 
@@ -49,6 +49,11 @@ export const STATUSES = { films: FILM_STATUSES, series: SERIES_STATUSES };
 export const STATUS_ICONS = { watchlist: 'bookmark', watched: 'eye', watching: 'play', paused: 'pause', finished: 'check', dropped: 'stop' };
 // What you watched (at least some of), not just meant to
 export const SEEN = { films: ['watched', 'dropped'], series: ['watching', 'paused', 'finished', 'dropped'] };
+// Seen: a film you watched, a series you finished or are up to date with; anything else is faded in the library
+export const isDone = (item, mode) => (mode === 'films' ? item.status === 'watched' : item.status === 'finished' || (item.total > 0 && item.watched >= item.total));
+// What the library shows faded (settings, this device): 'off' or 'undone'
+export const FADES = ['off', 'undone'];
+export const fade = rememberedRef('watchlist.fade', 'off', { allowed: FADES });
 
 // --- posters ---
 

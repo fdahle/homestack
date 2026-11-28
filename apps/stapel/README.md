@@ -3,6 +3,7 @@
 A self-hosted tracker for a comic collection: which comics you own, which you've read, and what's missing from a series. Made for German comics (albums, Taschenbücher, Hefte), and it works for American ones too. There is no reader; it only keeps track.
 
 - **Add a series, see the gaps.** Search the [Grand Comics Database](https://www.comics.org) (GCD), add a series, and get its full issue list. Tap through the grid to mark what you own or have read, and the app shows what's missing ("Es fehlen 12: 3, 7–9, 21–28").
+- **What's missing stands out:** in a series, the issues you don't own are grey and pale; in the settings (per device) that can be the ones you haven't read instead, or none.
 - **Bulk entry for big collections.** Select by number range ("1-150, 152") and mark everything at once. A list view has one-tap toggles per issue.
 - **Barcode scanner.** Scan with the phone camera: from the top of *Hinzufügen*, or on the phone from the scan icon at the top of *Start* and *Sammlung*. Known issues are found directly. For an unknown ISBN, the German National Library (DNB) or Open Library supplies title, volume and cover; you pick the matching GCD series once, and the code is remembered. Continuous mode marks known issues as owned and moves straight on to the next scan.
 - **Several people, one catalog.** Everyone shares the catalog but has their own owned/read/wanted marks. An issue page shows when the other person owns it too.

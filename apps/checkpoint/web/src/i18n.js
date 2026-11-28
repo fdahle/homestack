@@ -142,6 +142,8 @@ const de = {
     allIn: 'Alle Steam-Spiele sind hier.',
   },
   settings: {
+    fadeHint: 'Spiele, die du noch nicht durchgespielt hast, sind in der Bibliothek (bei „Alle“) grau und blass: so siehst du gleich, was dir noch fehlt.',
+    fades: { off: 'Nichts', undone: 'Nicht durchgespielte' },
     igdb: 'Spieledaten',
     igdbOn: 'Mit IGDB verbunden',
     igdbOff: 'Nicht mit IGDB verbunden: IGDB_CLIENT_ID und IGDB_CLIENT_SECRET in der .env setzen (siehe README).',
@@ -305,6 +307,8 @@ const en = {
     allIn: 'All your Steam games are here.',
   },
   settings: {
+    fadeHint: "Games you haven't finished yet are grey and pale in the library (under “All”), so you see at a glance what's still missing.",
+    fades: { off: 'Nothing', undone: 'Not finished' },
     igdb: 'Game data',
     igdbOn: 'Connected to IGDB',
     igdbOff: 'Not connected to IGDB: set IGDB_CLIENT_ID and IGDB_CLIENT_SECRET in .env (see the README).',

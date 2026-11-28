@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { compareText, formatNumber } from './kit/util.js';
+import { compareText, formatNumber, rememberedRef } from './kit/util.js';
 import { t } from './i18n.js';
 
 export * from './kit/util.js';
@@ -11,6 +11,11 @@ export const STATUS_ICONS = { wishlist: 'heart', backlog: 'stack', playing: 'gam
 // What you were or are doing with a game (not just wishing for or stacking it)
 export const PLAYED = ['playing', 'finished', 'completed', 'dropped'];
 export const BEATEN = ['finished', 'completed'];
+// Beaten: anything else is faded in the library
+export const isDone = (game) => BEATEN.includes(game.status);
+// What the library shows faded (settings, this device): 'off' or 'undone'
+export const FADES = ['off', 'undone'];
+export const fade = rememberedRef('checkpoint.fade', 'off', { allowed: FADES });
 
 export const formatHours = (h) => (h == null ? '' : t('hours', { n: formatNumber(h, 1) }));
 

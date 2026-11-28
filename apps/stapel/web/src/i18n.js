@@ -218,6 +218,8 @@ const de = {
     missingEmpty: 'Keine Lücken. 🎉',
   },
   settings: {
+    fadeHint: 'Welche Hefte einer Serie grau und blass sind, damit du gleich siehst, was dir noch fehlt.',
+    fades: { owned: 'Nicht im Besitz', read: 'Ungelesene', off: 'Nichts' },
     profile: 'Profil',
     displayName: 'Anzeigename',
     language: 'Sprache',
@@ -491,6 +493,8 @@ const en = {
     missingEmpty: 'No gaps. 🎉',
   },
   settings: {
+    fadeHint: "Which issues of a series are grey and pale, so you see at a glance what's still missing.",
+    fades: { owned: 'Not owned', read: 'Unread', off: 'Nothing' },
     profile: 'Profile',
     displayName: 'Display name',
     language: 'Language',

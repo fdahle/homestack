@@ -3,10 +3,11 @@ import { computed, onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { hasText } from '../kit/i18n.js';
-import { errorText, relativeDay, showToast, STATUSES } from '../util.js';
+import { errorText, fade, FADES, relativeDay, showToast, STATUSES } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import AccountCards from '../kit/components/AccountCards.vue';
+import FadeSetting from '../kit/components/FadeSetting.vue';
 
 const settings = ref(null);
 const syncing = ref(false);
@@ -69,6 +70,7 @@ const lastError = computed(() => {
   <TopBar :title="t('nav.settings')" sidebar-page back="/" />
   <main>
     <AccountCards>
+      <FadeSetting v-model="fade" :options="FADES.map((value) => ({ value, label: t(`settings.fades.${value}`) }))" :hint="t('settings.fadeHint')" />
       <template v-if="settings">
         <section class="card form">
           <h2><Icon name="sync" />{{ t('settings.calibre') }}</h2>

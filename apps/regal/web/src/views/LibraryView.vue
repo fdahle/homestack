@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { bookChange, byAuthor, byDailyRandom, byTitle, compareText, countBy, errorText, formatNumber, lastName, rememberedRef, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
+import { bookChange, byAuthor, byDailyRandom, byTitle, compareText, countBy, errorText, fade, formatNumber, isDone, lastName, rememberedRef, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -103,6 +103,8 @@ const SORTS = {
 };
 // One series is shown in its order, whatever the sort
 const sortBy = computed(() => (series.value ? SORTS.series : SORTS[sort.value] || SORTS.recent));
+// Faded covers (settings) only where they tell something apart: under "All"
+const fading = computed(() => fade.value === 'undone' && status.value === 'all');
 const showNumbers = computed(() => !!series.value || sort.value === 'series');
 
 const shown = computed(() => {
@@ -212,7 +214,7 @@ function resetFilters() {
         <div v-if="shown.length" class="grid">
           <BookTile
             v-for="b in shown" :key="b.id" :book="b" :hide-status="status !== 'all'" :show-number="showNumbers"
-            :selected="String(b.id) === route.params.id"
+            :selected="String(b.id) === route.params.id" :class="{ faded: fading && !isDone(b) }"
           />
         </div>
         <div v-else class="empty">

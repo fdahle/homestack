@@ -127,6 +127,8 @@ const de = {
     favourites: 'Am besten bewertet',
   },
   settings: {
+    fadeHint: 'Bücher, die du noch nicht gelesen hast, sind in der Bibliothek (bei „Alle“) grau und blass: so siehst du gleich, was dir noch fehlt.',
+    fades: { off: 'Nichts', undone: 'Ungelesene' },
     calibre: 'Calibre',
     calibreOff: 'Kein Calibre verbunden: CALIBRE_LIBRARY setzen (mit Docker: docker-compose.override.yml, siehe README).',
     calibreHow: 'Regal liest deine Calibre-Bibliothek alle {hours} Stunden und bei jedem Start, ändert dort aber nichts. Bücher, die aus Calibre verschwinden, bleiben hier.',
@@ -296,6 +298,8 @@ const en = {
     favourites: 'Top rated',
   },
   settings: {
+    fadeHint: "Books you haven't read yet are grey and pale in the library (under “All”), so you see at a glance what's still missing.",
+    fades: { off: 'Nothing', undone: 'Unread' },
     calibre: 'Calibre',
     calibreOff: 'No Calibre connected: set CALIBRE_LIBRARY (with Docker: docker-compose.override.yml, see the README).',
     calibreHow: 'Regal reads your Calibre library every {hours} hours and at every start, but never changes it. Books that disappear from Calibre stay here.',

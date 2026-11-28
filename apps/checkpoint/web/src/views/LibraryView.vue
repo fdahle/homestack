@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { byName, countBy, errorText, gamePlatforms, STATUS_ICONS, STATUSES, gameChange, useShortcut } from '../util.js';
+import { byName, countBy, errorText, fade, gameChange, gamePlatforms, isDone, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -94,6 +94,8 @@ const shown = computed(() => {
     .sort(SORTS[sort.value] || SORTS.recent);
 });
 
+// Faded covers (settings) only where they tell something apart: under "All"
+const fading = computed(() => fade.value === 'undone' && status.value === 'all');
 const filtered = computed(() => status.value !== 'all' || filterCount.value > 0 || q.value.trim());
 
 function clearFilters() {
@@ -174,7 +176,7 @@ function resetFilters() {
         </div>
 
         <div v-if="shown.length" class="grid">
-          <GameTile v-for="g in shown" :key="g.id" :game="g" :hide-status="status !== 'all'" :selected="String(g.id) === route.params.id" />
+          <GameTile v-for="g in shown" :key="g.id" :game="g" :hide-status="status !== 'all'" :selected="String(g.id) === route.params.id" :class="{ faded: fading && !isDone(g) }" />
         </div>
         <div v-else class="empty">
           <p>{{ t('library.noMatch') }}</p>

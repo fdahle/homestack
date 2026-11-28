@@ -175,7 +175,6 @@ h3.section { margin: 22px 0 8px; font-size: 0.95rem; }
   cursor: pointer;
 }
 .tile .cover { transition: filter 0.15s, opacity 0.15s; box-shadow: var(--shadow); }
-.tile:not(.owned) .cover { filter: grayscale(0.85); opacity: 0.5; }
 .tile.owned .cover { outline: 2px solid var(--owned); outline-offset: 1px; }
 .tile.selected .cover { outline: 3px solid var(--accent); outline-offset: 2px; filter: none; opacity: 1; }
 .tile-num { font-size: 0.8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -195,7 +194,7 @@ h3.section { margin: 22px 0 8px; font-size: 0.95rem; }
 .issue-line .num, .pick-list .num { flex: none; min-width: 2.6em; font-weight: 650; font-variant-numeric: tabular-nums; }
 .issue-line .title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .issue-line small, .pick-list small { color: var(--muted); }
-.issue-list li:not(.owned) .issue-line { color: var(--muted); }
+.issue-list li.faded .issue-line { color: var(--muted); }
 
 .flag-buttons { display: flex; gap: 2px; }
 .flag-buttons button, .check-box {

@@ -50,7 +50,7 @@ An app with two modes (Watchlist: films and series) gives the second mode its ow
 
 and `LibraryView` wraps its content in `<SplitView>`.
 
-**Components**: `AppShell` (the whole frame: pages, navigation, toast; `App.vue` is just `<AppShell name="…" :tabs :extras>`), `TopBar`, `SplitView`, `Cover`, `StarRating` (1–10 as half stars), `PartialDate` (a year, a month or a day), `BarList`, `Icon`, `LoginPage`, `AccountCards` (profile, language, password, logout; put the app's own setting cards in its slot).
+**Components**: `AppShell` (the whole frame: pages, navigation, toast; `App.vue` is just `<AppShell name="…" :tabs :extras>`), `TopBar`, `SplitView`, `Cover`, `StarRating` (1–10 as half stars), `PartialDate` (a year, a month or a day), `BarList`, `Icon`, `LoginPage`, `AccountCards` (profile, language, password, logout; put the app's own setting cards in its slot). `FadeSetting`: a settings card for which covers a list shows faded (`.faded` on a tile: grey and see-through, coloured again when pointed at), so what's still missing stands out; the app keeps the choice per device in a `rememberedRef` (Regal, Checkpoint, Watchlist: what you haven't read, played to the end or watched, in the library under "All"; Stapel: the issues of a series you don't own or haven't read).
 
 **Server**:
 

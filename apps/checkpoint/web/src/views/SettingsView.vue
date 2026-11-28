@@ -2,10 +2,11 @@
 import { onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { hasText, relativeDay } from '../util.js';
+import { fade, FADES, hasText, relativeDay } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import AccountCards from '../kit/components/AccountCards.vue';
+import FadeSetting from '../kit/components/FadeSetting.vue';
 
 const igdb = ref(null);
 const steam = ref(null);
@@ -25,6 +26,7 @@ onMounted(async () => {
   <TopBar :title="t('nav.settings')" sidebar-page back="/" />
   <main>
     <AccountCards>
+      <FadeSetting v-model="fade" :options="FADES.map((value) => ({ value, label: t(`settings.fades.${value}`) }))" :hint="t('settings.fadeHint')" />
       <section class="card form">
         <h2>{{ t('settings.igdb') }}</h2>
         <p v-if="igdb" class="ok"><Icon name="check" />{{ t('settings.igdbOn') }}</p>

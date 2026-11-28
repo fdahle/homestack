@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, setStatus } from '../api.js';
 import { t } from '../i18n.js';
 import { refreshActivity } from '../activity.js';
-import { compressNumbers, detailsWaiting, errorText, issueLabel, languageTag, parseNumberList, showToast, yearRange } from '../util.js';
+import { compressNumbers, detailsWaiting, errorText, fade, issueLabel, languageTag, parseNumberList, showToast, yearRange } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import CoverImage from '../components/CoverImage.vue';
@@ -124,6 +124,9 @@ const tiles = computed(() => {
   if (filter.value === 'unread') return list.filter((x) => x.owned && !x.read);
   return list;
 });
+
+// Faded (settings): what you don't own, or haven't read
+const faded = (tile) => fade.value !== 'off' && !tile[fade.value];
 
 const pendingCovers = computed(() => (data.value?.issues || []).filter((i) => detailsWaiting(i) && !i.is_variant).length);
 
@@ -444,7 +447,7 @@ const MODE_ICONS = { view: 'eye',owned: 'check', read: 'book', wanted: 'heart' }
         v-for="tile in tiles"
         :key="tile.key"
         class="tile"
-        :class="{ owned: tile.owned, read: tile.read, wanted: tile.wanted, selected: selected.has(tile.key) }"
+        :class="{ owned: tile.owned, read: tile.read, wanted: tile.wanted, faded: faded(tile), selected: selected.has(tile.key) }"
         :aria-pressed="selecting ? selected.has(tile.key) : mode !== 'view' ? tile[mode] : undefined"
         @click="onTile(tile)"
       >
@@ -460,7 +463,7 @@ const MODE_ICONS = { view: 'eye',owned: 'check', read: 'book', wanted: 'heart' }
     </div>
 
     <ul v-else class="issue-list">
-      <li v-for="tile in tiles" :key="tile.key" :class="{ owned: tile.owned, selected: selected.has(tile.key) }">
+      <li v-for="tile in tiles" :key="tile.key" :class="{ owned: tile.owned, faded: faded(tile), selected: selected.has(tile.key) }">
         <button v-if="selecting" class="check-box" :aria-pressed="selected.has(tile.key)" @click="toggleSelect(tile)"><Icon name="check" /></button>
         <RouterLink :to="`/issue/${tile.issue.id}`" class="issue-line">
           <span class="num">{{ tile.issue.number || '–' }}</span>
