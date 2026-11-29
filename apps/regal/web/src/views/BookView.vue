@@ -242,7 +242,8 @@ async function remove() {
             <span v-if="book.language && book.language !== 'de'">{{ languageName(book.language) }}</span>
           </p>
           <div v-if="book.in_calibre || book.calibre_id" class="tags">
-            <span v-if="book.in_calibre" class="tag ebook"><Icon name="tablet" />{{ t('book.ebook') }}<template v-if="book.formats.length"> · {{ book.formats.join(', ') }}</template></span>
+            <span v-if="book.in_calibre && book.formats.length" class="tag ebook"><Icon name="tablet" />{{ t('book.ebook') }} · {{ book.formats.join(', ') }}</span>
+            <span v-else-if="book.in_calibre" class="tag" :title="t('book.noFileHint')">{{ t('book.noFile') }}</span>
             <span v-else class="tag gone">{{ t('book.goneFromCalibre') }}</span>
           </div>
         </div>
@@ -337,7 +338,7 @@ async function remove() {
             <RouterLink :to="`/book/${s.id}`" :aria-current="s.id === book.id ? 'page' : undefined">
               <span class="series-no">{{ s.series_index != null ? formatNumber(s.series_index, 2) : '–' }}</span>
               <span class="series-title">{{ s.title }}</span>
-              <Icon v-if="s.in_calibre" name="tablet" class="series-ebook" :title="t('book.ebook')" />
+              <Icon v-if="s.in_calibre && s.formats.length" name="tablet" class="series-ebook" :title="t('book.ebook')" />
               <span class="series-status" :title="t(`status.${s.status}`)"><Icon :name="STATUS_ICONS[s.status]" /></span>
             </RouterLink>
           </li>

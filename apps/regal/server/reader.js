@@ -88,8 +88,10 @@ async function loadBook(book) {
   let buffer;
   try {
     buffer = await readFile(file);
-  } catch {
-    throw new BadRequest('no_epub');
+  } catch (err) {
+    // Calibre lists an EPUB, but the file isn't in the library folder Regal reads
+    console.warn(`Lesehilfe: ${file}: ${err.code || err.message}`);
+    throw new BadRequest(err.code === 'ENOENT' ? 'epub_missing' : 'epub_unreadable');
   }
   return parseEpub(buffer);
 }

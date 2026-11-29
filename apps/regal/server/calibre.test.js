@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { calibreAuthor, calibreChanges, calibreYear, planSync, readLibrary } from './calibre.js';
@@ -67,6 +67,24 @@ test('reads a Calibre library from a copy of metadata.db', async (t) => {
 
 test('no library, no books', async () => {
   await assert.rejects(readLibrary(join(tmpdir(), 'regal-no-such-library'), tmpdir()), { code: 'calibre_not_found' });
+});
+
+test('a metadata.db cut off halfway (a sync tool still uploading it) is not read', async (t) => {
+  const lib = mkdtempSync(join(tmpdir(), 'regal-calibre-'));
+  const work = mkdtempSync(join(tmpdir(), 'regal-work-'));
+  t.after(() => {
+    rmSync(lib, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  });
+  makeCalibreLibrary(lib, Array.from({ length: 300 }, (_, i) => ({ id: i + 1, title: `Buch ${i + 1}`, comments: 'x'.repeat(2000) })));
+  const file = join(lib, 'metadata.db');
+  const whole = readFileSync(file);
+  writeFileSync(file, whole.subarray(0, Math.floor(whole.length / 2)));
+  await assert.rejects(readLibrary(lib, work, { tries: 2, wait: 0 }), { code: 'calibre_unreadable' });
+  assert.deepEqual(readdirSync(work), []);
+  // Once the upload is through, it reads again
+  writeFileSync(file, whole);
+  assert.equal((await readLibrary(lib, work)).length, 300);
 });
 
 // --- the sync rules, without a database ---

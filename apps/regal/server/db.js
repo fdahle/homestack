@@ -196,8 +196,8 @@ const LIST_COLUMNS = `id, source, title, subtitle, authors, series, series_index
 export const listBooks = () => db.prepare(`SELECT ${LIST_COLUMNS} FROM books ORDER BY title COLLATE NOCASE`).all().map(fromRow);
 // The books of a series in their order (for the book page)
 export const seriesBooks = (series) => (series
-  ? db.prepare(`SELECT id, title, series_index, status, cover_file, in_calibre FROM books WHERE series = ? COLLATE NOCASE
-      ORDER BY series_index IS NULL, series_index, title COLLATE NOCASE`).all(series)
+  ? db.prepare(`SELECT id, title, series_index, status, cover_file, in_calibre, formats FROM books WHERE series = ? COLLATE NOCASE
+      ORDER BY series_index IS NULL, series_index, title COLLATE NOCASE`).all(series).map(fromRow)
   : []);
 export const getBook = (id) => fromRow(db.prepare('SELECT * FROM books WHERE id = ?').get(id));
 export const allBooks = () => db.prepare('SELECT * FROM books').all().map(fromRow);

@@ -33,6 +33,8 @@ makeCalibreLibrary(lib, [
   { id: 501, title: 'Sternensand', authors: ['Ada Autorin'], uuid: 'u-501', formats: ['EPUB'], files: { EPUB: BOOK } },
   { id: 502, title: 'Sternenstaub', authors: ['Ada Autorin'], uuid: 'u-502', formats: ['EPUB'], files: { EPUB: SEQUEL } },
   { id: 503, title: 'Nur Papier', authors: ['Ada Autorin'], uuid: 'u-503', formats: ['PDF'] },
+  // Listed with an EPUB, but no file in the folder (like a library copied without its books)
+  { id: 504, title: 'Verschollen', authors: ['Ada Autorin'], uuid: 'u-504', formats: ['EPUB'] },
 ]);
 
 // A search vector from the words in a text, so passages sharing words with a question come close
@@ -111,6 +113,12 @@ test('who can have a Lesehilfe: an EPUB in Calibre and a Gemini key', () => {
   // Only a Kindle format: converting it in Calibre would help
   assert.deepEqual(reader.readerReasons({ in_calibre: 1, calibre_id: 9, formats: ['AZW3', 'MOBI'] }), ['mobi_only']);
   assert.deepEqual(reader.readerReasons({ in_calibre: 0, calibre_id: 9, formats: ['MOBI'] }), ['no_epub']);
+});
+
+test('Calibre lists an EPUB, but the file is not in the folder', async () => {
+  const lost = addBook(504, { title: 'Verschollen' });
+  await assert.rejects(reader.estimate(book(lost)), { code: 'epub_missing' });
+  store.deleteBook(lost);
 });
 
 test('the estimate before setting up', async () => {

@@ -3,7 +3,7 @@
 A self-hosted list of your books, with covers: what you're reading, what you've read, what's on your shelf unread, what you want to get and read, and what you gave up on. It reads your Calibre library on its own, so the e-books are there without typing them in. For one person; nobody else sees it.
 
 - **Look a book up, add it in two taps.** Search [Open Library](https://openlibrary.org) and [Google Books](https://books.google.com) by title, author or ISBN, or scan the barcode on the back with the phone's camera. Tap a result and pick *Will ich lesen*, *Ungelesen*, *Lese ich* or *Gelesen*. Title, authors, series, year, publisher, pages, ISBN, language, description and the cover come along. Books neither catalog knows can be entered by hand.
-- **Your Calibre library, kept in step.** Regal reads the library every few hours and shows which books are *E-Book in Calibre*, with a link to Calibre-Web. It never writes to the library (details below).
+- **Your Calibre library, kept in step.** Regal reads the library every few hours and shows which books are *E-Book in Calibre* and in which formats (*In Calibre, ohne Datei* for an entry without a file). It never writes to the library (details below).
 - **Your entries per book.** Status (*Will ich lesen*: you don't have it yet; *Ungelesen*: you have it and haven't read it; *Lese ich*, *Gelesen*, *Abgebrochen*), a rating in half stars, when you started and finished (a year or month is enough for old books), the page you're on while reading, notes and your own cover photo. Everything saves as you change it. Starting a book fills in today as the start date, finishing one you were reading (*Fertig gelesen* under where you are) fills in the end date.
 - **Library** as a cover grid, with what you're reading now (and how far) at the top, status chips, search (`/` jumps to it) and several sort orders; author, series and Calibre are behind the filter button. A series shows in its order with the numbers on the covers, and a book's page lists the other books of its series. On a computer a book opens beside the list.
 - **What's still unread at a glance** (optional, in the settings, per device): under *Alle* the books you haven't read yet are grey and pale until you point at them.
@@ -13,13 +13,13 @@ A self-hosted list of your books, with covers: what you're reading, what you've 
 
 ## Calibre
 
-Regal and Calibre-Web run on the same server and use the same library folder (the one with `metadata.db` in it). The sync goes one way, Calibre → Regal:
+Regal reads the Calibre library folder (the one with `metadata.db` in it), for example one your desktop Calibre syncs to the server or a storage box mounted there. The sync goes one way, Calibre → Regal:
 
-- Calibre-Web also writes to `metadata.db`, so Regal never opens it: it copies `metadata.db` into its data folder, reads the copy and deletes it again. The library is mounted read-only into the container.
+- Calibre, or the tool syncing its library, may be writing `metadata.db` at that very moment, so Regal never opens it: it copies `metadata.db` into its data folder, checks the copy (SQLite's `quick_check`), reads it and deletes it again. A copy that isn't sound (a file still being uploaded) is tried again twice, 5 and 10 seconds later; if it still fails, the sync reports it and nothing in Regal changes. The library is mounted read-only into the container.
 - Books are matched by Calibre's uuid. A Calibre book that isn't in Regal yet is first matched against books you added yourself, by ISBN (or by title and first author when neither has an ISBN), and linked to that one instead of added twice. Otherwise it's added with the status set in the settings (*Ungelesen* unless you change it: a book in Calibre is one you have).
-- Author names come as Calibre-Web shows them: Calibre keeps a comma in a name as `|`, and a name written last name first (`Camilleri, Andrea`) becomes `Andrea Camilleri`, so it matches your other books by the same author.
+- Author names come the way people write them: Calibre keeps a comma in a name as `|`, and a name written last name first (`Camilleri, Andrea`) becomes `Andrea Camilleri`, so it matches your other books by the same author.
 - Later syncs update what Calibre knows (title, authors, series and number, year, publisher, ISBNs, language, description, tags, formats, the cover). A field Calibre leaves empty keeps what Regal has. Your own entries (status, rating, dates, page, notes, your cover photo) are never touched. A page count comes from a custom column labelled `pages` (the *Count Pages* plugin's) if there is one.
-- **Read in Calibre:** a yes/no column labelled `read` (or `gelesen`), the one Calibre-Web keeps its read status in, counts too. A book Calibre has as read comes in as *Gelesen*, and a book still on *Ungelesen* or *Will ich lesen* becomes *Gelesen* when it's marked read in Calibre. It never goes the other way, and a book you're reading or dropped keeps its status.
+- **Read in Calibre:** a yes/no column labelled `read` (or `gelesen`), the one Calibre-Web keeps its read status in if you use it, counts too. A book Calibre has as read comes in as *Gelesen*, and a book still on *Ungelesen* or *Will ich lesen* becomes *Gelesen* when it's marked read in Calibre. It never goes the other way, and a book you're reading or dropped keeps its status.
 - Books that disappear from Calibre stay in Regal, marked *Nicht mehr in Calibre*. If they come back, the mark goes away.
 - A Calibre book you delete in Regal stays out of later syncs; *Wieder aufnehmen* in the settings undoes that.
 
@@ -33,10 +33,12 @@ services:
     environment:
       CALIBRE_LIBRARY: /calibre
     volumes:
-      - /srv/docker/calibre-web/books:/calibre:ro
+      - /mnt/storagebox/sync/calibre/Books:/calibre:ro
 ```
 
-The container runs as user `node` (uid 1000), which needs read access to the library. Set `CALIBRE_WEB_URL` in `.env` to get an *In Calibre-Web öffnen* link on each book (`<url>/book/<calibre id>`).
+The container runs as user `node` (uid 1000), which needs read access to the library: `metadata.db`, the covers and, for the Lesehilfe, the book files themselves. A library on a network mount (sshfs, a storage box) works, since Regal only reads. If the mount isn't there yet when the container starts, the sync reports *Keine metadata.db gefunden* and your books stay as they are; `docker compose restart` once the mount is back.
+
+If you run Calibre-Web, `CALIBRE_WEB_URL` in `.env` adds an *In Calibre-Web öffnen* link to each book (`<url>/book/<calibre id>`).
 
 ## Lesehilfe
 
@@ -75,7 +77,7 @@ The ISBN scanner needs HTTPS and camera access for the site (the nginx config in
 ## Deploy
 
 ```sh
-cp .env.example .env        # set ADMIN_PASSWORD, PORT, maybe GOOGLE_BOOKS_API_KEY and CALIBRE_WEB_URL
+cp .env.example .env        # set ADMIN_PASSWORD, PORT, maybe GOOGLE_BOOKS_API_KEY and GEMINI_API_KEY
 # for Calibre: docker-compose.override.yml as above
 docker compose up -d --build
 ```
@@ -95,7 +97,9 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `GOOGLE_BOOKS_API_KEY` | – | Your own Google Books quota (see above) |
 | `CALIBRE_LIBRARY` | – | The Calibre library folder; `/calibre` with the override above. Empty: no sync |
 | `CALIBRE_SYNC_HOURS` | 6 | How often the library is read (0: only at start and by hand) |
-| `CALIBRE_WEB_URL` | – | Your Calibre-Web, for the link on each book |
+| `CALIBRE_WEB_URL` | – | Your Calibre-Web if you have one, for a link on each book |
+| `GEMINI_API_KEY` | – | For the Lesehilfe (see above). Empty: the Lesehilfe stays greyed out |
+| `GEMINI_MODEL` / `GEMINI_EMBED_MODEL` | `gemini-3.8-flash` / `gemini-embedding-2` | The models it uses |
 | `PORT` | 3072 | |
 | `DATA_DIR` | `/data` | Where `regal.db` and `covers/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is for start and finish dates |

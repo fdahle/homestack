@@ -121,8 +121,9 @@ export function readBooks(db, libraryDir) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Copies metadata.db (and its WAL file, if Calibre left one) into workDir and hands the open
-// copy to fn. A copy taken in the middle of a write may be broken; then it tries again a little later.
-async function withLibraryCopy(libraryDir, workDir, fn, { tries = 3 } = {}) {
+// copy to fn. A copy taken in the middle of a write, or while a sync tool is still uploading the
+// file, may be broken: SQLite checks it first, and if it isn't sound it tries again a little later.
+async function withLibraryCopy(libraryDir, workDir, fn, { tries = 3, wait = 5000 } = {}) {
   const source = join(libraryDir, 'metadata.db');
   if (!existsSync(source)) throw new CalibreError('calibre_not_found', `No metadata.db in ${libraryDir}`);
   // Its own name, so the sync and the Lesehilfe can read at the same time
@@ -134,13 +135,15 @@ async function withLibraryCopy(libraryDir, workDir, fn, { tries = 3 } = {}) {
       if (existsSync(`${source}-wal`)) await copyFile(`${source}-wal`, `${copy}-wal`);
       const db = new DatabaseSync(copy, { readOnly: true });
       try {
+        const check = Object.values(db.prepare('PRAGMA quick_check').get() || {})[0];
+        if (check !== 'ok') throw new Error(`the copy is damaged (${check})`);
         return fn(db);
       } finally {
         db.close();
       }
     } catch (err) {
       lastError = err;
-      if (attempt < tries) await sleep(1500 * attempt);
+      if (attempt < tries) await sleep(wait * attempt);
     } finally {
       for (const f of [copy, `${copy}-wal`, `${copy}-shm`]) await rm(f, { force: true });
     }
