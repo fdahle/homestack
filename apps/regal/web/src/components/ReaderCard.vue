@@ -14,7 +14,11 @@ const estimate = ref(null);
 const busy = ref(false);
 
 const reasons = computed(() => info.value?.reasons || []);
-const reasonTexts = computed(() => reasons.value.map((r) => t(r === 'no_key' ? 'reader.noKey' : 'reader.noEpub')));
+const KINDLE_FORMATS = ['MOBI', 'AZW3', 'AZW', 'KF8'];
+const REASON_TEXTS = { no_key: 'reader.noKey', no_epub: 'reader.noEpub', mobi_only: 'reader.mobiOnly' };
+const reasonTexts = computed(() => reasons.value.map((r) => t(REASON_TEXTS[r] || 'reader.noEpub', {
+  formats: (props.book.formats || []).filter((f) => KINDLE_FORMATS.includes(f)).join(', '),
+})));
 const setup = computed(() => info.value?.setup || null);
 const working = computed(() => !!setup.value && setup.value.state !== 'ready' && !setup.value.error);
 const progress = computed(() => (setup.value?.steps ? Math.round((100 * setup.value.step) / setup.value.steps) : null));

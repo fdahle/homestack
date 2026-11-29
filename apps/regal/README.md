@@ -40,7 +40,7 @@ The container runs as user `node` (uid 1000), which needs read access to the lib
 
 ## Lesehilfe
 
-A help while reading, for books you set it up for. A book's page has a *Lesehilfe* card. It's greyed out when the book has no EPUB in Calibre or no `GEMINI_API_KEY` is set, and says why. *Einrichten* first shows what it would send to Gemini (chapters, words, about how many tokens), and only *Jetzt einrichten* starts it.
+A help while reading, for books you set it up for. A book's page has a *Lesehilfe* card. It's greyed out when the book has no EPUB in Calibre or no `GEMINI_API_KEY` is set, and says why. A book Calibre only has as MOBI or AZW3 gets the hint to convert it there (*Convert books* → EPUB): Calibre keeps the original and adds the EPUB, and the next sync brings it to Regal. *Einrichten* first shows what it would send to Gemini (chapters, words, about how many tokens), and only *Jetzt einrichten* starts it.
 
 **Setting up** runs in the background, one book at a time, and picks up after a restart where it stopped:
 

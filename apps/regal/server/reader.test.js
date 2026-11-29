@@ -108,6 +108,9 @@ test('who can have a Lesehilfe: an EPUB in Calibre and a Gemini key', () => {
   reader.useServices({ gemini: fake });
   assert.throws(() => reader.startSetup(book(paper)), { code: 'no_epub' });
   store.deleteBook(paper);
+  // Only a Kindle format: converting it in Calibre would help
+  assert.deepEqual(reader.readerReasons({ in_calibre: 1, calibre_id: 9, formats: ['AZW3', 'MOBI'] }), ['mobi_only']);
+  assert.deepEqual(reader.readerReasons({ in_calibre: 0, calibre_id: 9, formats: ['MOBI'] }), ['no_epub']);
 });
 
 test('the estimate before setting up', async () => {

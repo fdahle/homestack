@@ -58,11 +58,17 @@ function publicSetup(r) {
   };
 }
 
-// Why a book can't get a Lesehilfe: 'no_key' (no GEMINI_API_KEY), 'no_epub' (no EPUB in Calibre)
+// Kindle formats Calibre can turn into an EPUB
+const KINDLE_FORMATS = ['MOBI', 'AZW3', 'AZW', 'KF8'];
+
+// Why a book can't get a Lesehilfe: 'no_key' (no GEMINI_API_KEY), 'no_epub' (no EPUB in Calibre),
+// 'mobi_only' (in Calibre only in a Kindle format: converting it there to EPUB helps)
 export function readerReasons(book) {
   const reasons = [];
   if (!gemini.configured) reasons.push('no_key');
-  if (!library || !book.in_calibre || !book.calibre_id || !(book.formats || []).includes('EPUB')) reasons.push('no_epub');
+  const formats = book.formats || [];
+  if (!library || !book.in_calibre || !book.calibre_id) reasons.push('no_epub');
+  else if (!formats.includes('EPUB')) reasons.push(formats.some((f) => KINDLE_FORMATS.includes(f)) ? 'mobi_only' : 'no_epub');
   return reasons;
 }
 
@@ -75,7 +81,8 @@ export const readerBooks = () => db.prepare(`SELECT r.*, b.title FROM reader_boo
 // --- reading the EPUB ---
 
 async function loadBook(book) {
-  if (readerReasons(book).includes('no_epub')) throw new BadRequest('no_epub');
+  const missing = readerReasons(book).find((r) => r !== 'no_key');
+  if (missing) throw new BadRequest(missing);
   const file = await findBookFile(library, store.DATA_DIR, book.calibre_id, 'EPUB');
   if (!file) throw new BadRequest('no_epub');
   let buffer;
