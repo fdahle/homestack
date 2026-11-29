@@ -2,7 +2,8 @@
 // Calibre's own table layout, and a cover.jpg in each book's folder that has one.
 //
 //   makeCalibreLibrary(dir, [{ title, authors, series, seriesIndex, pubdate, isbn, uuid, comments,
-//                              publisher, lang, tags, formats, pages, read, google, cover: Buffer }])
+//                              publisher, lang, tags, formats, pages, read, google, cover: Buffer,
+//                              files: { EPUB: Buffer } }])
 
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
@@ -91,6 +92,11 @@ export function makeCalibreLibrary(dir, books) {
     if (b.cover) {
       mkdirSync(join(dir, path), { recursive: true });
       writeFileSync(join(dir, path, 'cover.jpg'), b.cover);
+    }
+    // The book's files themselves ({ EPUB: Buffer }), named as the data table says
+    for (const [format, content] of Object.entries(b.files || {})) {
+      mkdirSync(join(dir, path), { recursive: true });
+      writeFileSync(join(dir, path, `${b.title}.${format.toLowerCase()}`), content);
     }
   }
   db.exec('COMMIT');

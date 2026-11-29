@@ -61,6 +61,74 @@ db.exec(`
     synced_at TEXT
   );
   CREATE INDEX IF NOT EXISTS books_status ON books (status);
+
+  -- The Lesehilfe of a book you set it up for (reader.js). Deleting the book deletes all of it.
+  -- state: how far the setup is: 'reading' (the EPUB), 'embedding' (search vectors), 'chapters'
+  --   (Gemini's pass through the chapters), 'ready'. error: why the last step failed, else null.
+  -- step / steps: progress within the state. words: the book's length; positions are counted in words.
+  -- position: where you said you are in the Lesehilfe, in words; null = the page on the book counts.
+  -- lang: the language summaries and answers are written in. tokens_*: what went to and came from Gemini.
+  CREATE TABLE IF NOT EXISTS reader_books (
+    book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    state TEXT NOT NULL,
+    error TEXT,
+    step INTEGER NOT NULL DEFAULT 0,
+    steps INTEGER NOT NULL DEFAULT 0,
+    words INTEGER NOT NULL DEFAULT 0,
+    position INTEGER,
+    lang TEXT NOT NULL DEFAULT 'de',
+    model TEXT,
+    embed_model TEXT,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  -- start / words: where the chapter begins in the book and how long it is, in words.
+  -- summary, notes: from Gemini's pass; notes is JSON { characters: [{ name, otherNames, note,
+  --   relations: [{ to, relation }] }], terms: [{ name, kind, note }] }, what this chapter tells.
+  CREATE TABLE IF NOT EXISTS reader_chapters (
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    title TEXT,
+    start INTEGER NOT NULL,
+    words INTEGER NOT NULL,
+    summary TEXT,
+    notes TEXT,
+    PRIMARY KEY (book_id, idx)
+  );
+  -- About 300 words of the book each, never across a chapter. vector: the search vector (float32s).
+  CREATE TABLE IF NOT EXISTS reader_passages (
+    id INTEGER PRIMARY KEY,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter INTEGER NOT NULL,
+    start INTEGER NOT NULL,
+    words INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    vector BLOB
+  );
+  CREATE INDEX IF NOT EXISTS reader_passages_book ON reader_passages (book_id, start);
+  -- Full-text search over the passages, kept in step by the triggers
+  CREATE VIRTUAL TABLE IF NOT EXISTS reader_fts USING fts5(text, content='reader_passages', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+  CREATE TRIGGER IF NOT EXISTS reader_passages_ai AFTER INSERT ON reader_passages BEGIN
+    INSERT INTO reader_fts (rowid, text) VALUES (new.id, new.text);
+  END;
+  CREATE TRIGGER IF NOT EXISTS reader_passages_ad AFTER DELETE ON reader_passages BEGIN
+    INSERT INTO reader_fts (reader_fts, rowid, text) VALUES ('delete', old.id, old.text);
+  END;
+  -- Your questions and Gemini's answers. answer: JSON { sentences: [{ text, sources, check }],
+  --   sources: [{ n, kind, bookId, bookTitle, chapter, chapterTitle, text }], answerable, books }.
+  -- position: how far it was allowed to look, in words.
+  CREATE TABLE IF NOT EXISTS reader_questions (
+    id INTEGER PRIMARY KEY,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    position INTEGER,
+    detailed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS reader_questions_book ON reader_questions (book_id, id);
 `);
 
 export const now = () => new Date().toISOString();

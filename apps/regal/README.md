@@ -8,6 +8,7 @@ A self-hosted list of your books, with covers: what you're reading, what you've 
 - **Library** as a cover grid, with what you're reading now (and how far) at the top, status chips, search (`/` jumps to it) and several sort orders; author, series and Calibre are behind the filter button. A series shows in its order with the numbers on the covers, and a book's page lists the other books of its series. On a computer a book opens beside the list.
 - **What's still unread at a glance** (optional, in the settings, per device): under *Alle* the books you haven't read yet are grey and pale until you point at them.
 - **Stats:** books and pages read, per year, your most-read authors, your rating distribution, top-rated books and, if you set one, how your yearly reading goal is going.
+- **Lesehilfe** for the books you choose (needs an EPUB in Calibre and a Gemini key): ask questions about the book, read what happened so far, look up who's who and what a term means, search the text. It never shows or says anything past where you are (details below).
 - German and English interface, JSON export, installable on the phone's home screen.
 
 ## Calibre
@@ -36,6 +37,32 @@ services:
 ```
 
 The container runs as user `node` (uid 1000), which needs read access to the library. Set `CALIBRE_WEB_URL` in `.env` to get an *In Calibre-Web öffnen* link on each book (`<url>/book/<calibre id>`).
+
+## Lesehilfe
+
+A help while reading, for books you set it up for. A book's page has a *Lesehilfe* card. It's greyed out when the book has no EPUB in Calibre or no `GEMINI_API_KEY` is set, and says why. *Einrichten* first shows what it would send to Gemini (chapters, words, about how many tokens), and only *Jetzt einrichten* starts it.
+
+**Setting up** runs in the background, one book at a time, and picks up after a restart where it stopped:
+
+1. Regal reads the EPUB from Calibre (read-only, like everything else there). It follows the reading order and takes chapter titles from the table of contents. Cover, title page and the like are left out, and a part's title page joins the chapter after it. A chapter of more than 15,000 words is cut into parts.
+2. The text is cut into passages of about 300 words that never cross a chapter. They get a full-text index (SQLite's FTS5) and a search vector each (Gemini's embedding model, 768 numbers).
+3. Gemini goes through the book chapter by chapter, knowing only the names from the chapters before. Each chapter gets a summary, its characters (other names, what you learn about them, relationships) and its terms (places, groups, things and ideas particular to the book).
+
+**Where you are** comes from the page you enter on the book (page ÷ page count, as a position in the text), or from the chapter picker and slider at the top of the Lesehilfe. That position also moves the page on the book, and turns a book you hadn't started into *Lese ich*. Changing the page on the book later makes the page count again. For a book on *Gelesen* the whole book counts.
+
+**What you get**, all of it limited to before that position:
+
+- **Fragen:** Gemini first turns your question into search terms. Full-text and vector search then run side by side, and their results are merged by rank. From the best passages (12, or 24 with *Ausführlich*) and the summaries of the chapters you've read, Gemini answers. Every sentence names the passages it rests on: tap a number to read the passage. A second request then checks each sentence against what it cites. Sentences only partly supported are marked, and unsupported ones are struck through. Questions and answers stay with the book.
+- **Bisher:** the summaries of the chapters you've finished. The chapter you're in shows up once you're past it.
+- **Personen** and **Begriffe:** from the chapters you've finished. Someone appearing under another name is one entry.
+- **Suche:** full-text search in what you've read, in the book's order, without Gemini.
+- **A series:** earlier books of the series that are on *Gelesen* and have a Lesehilfe count in full for questions. The summaries of earlier books are included only with *Ausführlich*.
+
+**Gemini:** a key from [Google AI Studio](https://aistudio.google.com) with billing set up. On the free tier Google may use what it's sent, which here means the text of your books. `GEMINI_MODEL` (default `gemini-3.8-flash`) and `GEMINI_EMBED_MODEL` (default `gemini-embedding-2`) can be changed when Google renames them. A different embedding model only applies to books set up afterwards, so set up the others again (*Neu einrichten*).
+
+**Cost:** setting up sends the text twice, once for the vectors and once for the pass through the chapters. A novel of about 100,000 words is about 300,000 tokens in and some 50,000 out (summaries and notes, plus the model's thinking, which is billed as output). With Gemini Flash's prices of November 2026 that comes to roughly 40 to 50 cents; Google's prices double in January 2027. A question costs one to three cents. The card on the book and the settings show the tokens used per book.
+
+All of it lives in `regal.db` (tables `reader_*`, about 6 to 10 MB per book). Deleting the book, or *Entfernen* on its card, removes it.
 
 ## Book data
 

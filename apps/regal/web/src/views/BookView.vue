@@ -12,12 +12,14 @@ import Icon from '../kit/components/Icon.vue';
 import BookCover from '../components/BookCover.vue';
 import StarRating from '../kit/components/StarRating.vue';
 import PartialDate from '../kit/components/PartialDate.vue';
+import ReaderCard from '../components/ReaderCard.vue';
 
 const props = defineProps({ id: String });
 const router = useRouter();
 const book = ref(null);
 const calibreWebUrl = ref(null);
 const series = ref([]); // the books of its series in Regal, in order
+const reader = ref(null); // its Lesehilfe: whether it can have one, how far it is
 const error = ref('');
 const saveState = ref(''); // '', 'saving', 'saved'
 const busy = ref(false);
@@ -42,6 +44,7 @@ onMounted(async () => {
     setBook(data.book, { changed: false });
     calibreWebUrl.value = data.calibreWebUrl;
     series.value = data.series || [];
+    reader.value = data.reader || null;
   } catch (err) {
     error.value = errorText(err);
   }
@@ -324,6 +327,8 @@ async function remove() {
           <textarea v-model="form.notes" rows="4" :placeholder="t('book.notesHint')" @input="notesInput" @blur="saveNotes"></textarea>
         </label>
       </section>
+
+      <ReaderCard v-if="reader" :book="book" :info="reader" />
 
       <section v-if="series.length > 1" class="card">
         <h2 class="card-title">{{ book.series }} <small class="muted">{{ t('book.seriesBooks', { n: series.length }) }}</small></h2>

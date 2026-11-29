@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { copyFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { htmlToText, normLanguage, NOT_STARTED, titleKey } from './books.js';
 import { isbnList } from './isbn.js';
 
@@ -119,12 +120,13 @@ export function readBooks(db, libraryDir) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Copies metadata.db (and its WAL file, if Calibre left one) into workDir and reads the copy.
-// A copy taken in the middle of a write may be broken; then it tries again a little later.
-export async function readLibrary(libraryDir, workDir, { tries = 3 } = {}) {
+// Copies metadata.db (and its WAL file, if Calibre left one) into workDir and hands the open
+// copy to fn. A copy taken in the middle of a write may be broken; then it tries again a little later.
+async function withLibraryCopy(libraryDir, workDir, fn, { tries = 3 } = {}) {
   const source = join(libraryDir, 'metadata.db');
   if (!existsSync(source)) throw new CalibreError('calibre_not_found', `No metadata.db in ${libraryDir}`);
-  const copy = join(workDir, 'calibre-metadata.copy.db');
+  // Its own name, so the sync and the Lesehilfe can read at the same time
+  const copy = join(workDir, `calibre-metadata.${randomBytes(4).toString('hex')}.copy.db`);
   let lastError;
   for (let attempt = 1; attempt <= tries; attempt++) {
     try {
@@ -132,7 +134,7 @@ export async function readLibrary(libraryDir, workDir, { tries = 3 } = {}) {
       if (existsSync(`${source}-wal`)) await copyFile(`${source}-wal`, `${copy}-wal`);
       const db = new DatabaseSync(copy, { readOnly: true });
       try {
-        return readBooks(db, libraryDir);
+        return fn(db);
       } finally {
         db.close();
       }
@@ -145,6 +147,21 @@ export async function readLibrary(libraryDir, workDir, { tries = 3 } = {}) {
   }
   throw new CalibreError('calibre_unreadable', `metadata.db could not be read: ${lastError.message}`);
 }
+
+export const readLibrary = (libraryDir, workDir, options) => withLibraryCopy(libraryDir, workDir, (db) => readBooks(db, libraryDir), options);
+
+// Where a Calibre book's file in a format ('EPUB') is, or null if it has none.
+// A path that leads out of the library counts as none.
+export function bookFile(db, libraryDir, calibreId, format) {
+  if (!hasTable(db, 'data')) return null;
+  const row = db.prepare('SELECT b.path, d.name FROM books b JOIN data d ON d.book = b.id WHERE b.id = ? AND upper(d.format) = ?').get(calibreId, format.toUpperCase());
+  if (!row?.path || !row?.name) return null;
+  const root = resolve(libraryDir);
+  const file = resolve(root, String(row.path), `${row.name}.${format.toLowerCase()}`);
+  return file.startsWith(root + sep) ? file : null;
+}
+
+export const findBookFile = (libraryDir, workDir, calibreId, format) => withLibraryCopy(libraryDir, workDir, (db) => bookFile(db, libraryDir, calibreId, format));
 
 // --- the sync rules ---
 

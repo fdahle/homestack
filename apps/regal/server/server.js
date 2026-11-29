@@ -9,6 +9,9 @@ import { createApp, errorHandler, mountAccount, route, serveFrontend, servePriva
 import { BadRequest, cleanBookInput, datesForStatusChange, datesInOrder, STATUSES } from './books.js';
 import { bookDetails, CatalogError, fetchImage, GOOGLE_KEY_SET, search, thumbUrl } from './catalog.js';
 import { CALIBRE_LIBRARY, CALIBRE_SYNC_HOURS, CALIBRE_WEB_URL, defaultStatus, lastSync, syncCalibre, syncRunning } from './sync.js';
+import * as reader from './reader.js';
+import { gemini, GeminiError } from './gemini.js';
+import { EpubError } from './epub.js';
 
 const PORT = Number(process.env.PORT || 3072);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
@@ -38,6 +41,12 @@ function settings() {
       ignored: ignoredUuids().length,
       last: lastSync(),
       running: syncRunning(),
+    },
+    reader: {
+      configured: gemini.configured,
+      model: gemini.model,
+      embedModel: gemini.embedModel,
+      books: reader.readerBooks(),
     },
   };
 }
@@ -124,7 +133,7 @@ app.get('/api/books', (req, res) => res.json({ books: store.listBooks(), ...extr
 app.get('/api/books/:id', (req, res) => {
   const book = store.getBook(id(req.params.id));
   if (!book) return res.status(404).json({ error: 'not_found' });
-  res.json({ book, series: store.seriesBooks(book.series), ...extras() });
+  res.json({ book, series: store.seriesBooks(book.series), reader: reader.readerInfo(book), ...extras() });
 });
 
 // From a catalog: { source: 'openlibrary', work, edition, status } or { source: 'google', volume, status }.
@@ -163,6 +172,8 @@ app.patch('/api/books/:id', (req, res) => {
   const finished = changes.finished_on !== undefined ? changes.finished_on : book.finished_on;
   if (!datesInOrder(started, finished)) throw new BadRequest('finished_before_started');
   store.updateBook(book.id, changes);
+  // A page set on the book says where you are, also for the Lesehilfe
+  if (changes.current_page !== undefined && changes.current_page !== book.current_page) reader.pageChanged(book.id);
   res.json({ book: store.getBook(book.id) });
 });
 
@@ -213,6 +224,67 @@ app.delete('/api/books/:id/cover', route(async (req, res) => {
   res.json({ book: store.getBook(book.id) });
 }));
 
+// --- Lesehilfe (reader.js) ---
+
+function bookOr404(req, res) {
+  const book = store.getBook(id(req.params.id));
+  if (!book) res.status(404).json({ error: 'not_found' });
+  return book;
+}
+
+app.get('/api/books/:id/reader', (req, res) => {
+  const book = bookOr404(req, res);
+  if (book) res.json(reader.readerInfo(book));
+});
+
+// What setting up would send to Gemini, before you decide
+app.post('/api/books/:id/reader/estimate', route(async (req, res) => {
+  const book = bookOr404(req, res);
+  if (book) res.json(await reader.estimate(book));
+}));
+
+// Set up, try again after an error, or ({ again: true }) start over
+app.post('/api/books/:id/reader', (req, res) => {
+  const book = bookOr404(req, res);
+  if (book) res.json(reader.startSetup(book, { lang: req.user.lang, again: req.body?.again === true }));
+});
+
+app.delete('/api/books/:id/reader', (req, res) => {
+  const book = bookOr404(req, res);
+  if (!book) return;
+  reader.removeReader(book.id);
+  res.json(reader.readerInfo(book));
+});
+
+app.get('/api/books/:id/reader/overview', (req, res) => {
+  const book = bookOr404(req, res);
+  if (book) res.json(reader.overview(book));
+});
+
+app.put('/api/books/:id/reader/position', (req, res) => {
+  const book = bookOr404(req, res);
+  if (!book) return;
+  reader.setPosition(book, req.body?.position);
+  res.json(reader.overview(store.getBook(book.id)));
+});
+
+app.get('/api/books/:id/reader/search', (req, res) => {
+  const book = bookOr404(req, res);
+  if (book) res.json(reader.searchBook(book, String(req.query.q || '').slice(0, 200)));
+});
+
+app.post('/api/books/:id/reader/ask', route(async (req, res) => {
+  const book = bookOr404(req, res);
+  if (book) res.json(await reader.ask(book, { question: req.body?.question, detailed: req.body?.detailed === true, lang: req.user.lang }));
+}));
+
+app.delete('/api/books/:id/reader/questions/:qid', (req, res) => {
+  const book = bookOr404(req, res);
+  if (!book) return;
+  if (!reader.deleteQuestion(book.id, id(req.params.qid))) return res.status(404).json({ error: 'not_found' });
+  res.json({ ok: true });
+});
+
 app.get('/api/export.json', (req, res) => {
   res.attachment(`regal-${store.localDate()}.json`)
     .json({ app: 'regal', exportedAt: store.now(), ...store.exportAll() });
@@ -224,6 +296,16 @@ servePrivateFiles(app, '/covers', store.COVER_DIR);
 serveFrontend(app, distDir);
 
 app.use(errorHandler((err, req, res) => {
+  if (err instanceof GeminiError) {
+    console.warn(`Gemini: ${err.message}`);
+    res.status(err.code === 'gemini_busy' ? 503 : 502).json({ error: err.code });
+    return true;
+  }
+  if (err instanceof EpubError) {
+    console.warn(`EPUB: ${err.message}`);
+    res.status(422).json({ error: err.code });
+    return true;
+  }
   if (err instanceof CatalogError) {
     if (err.code === 'not_found') res.status(404).json({ error: 'not_found' });
     else {
@@ -250,3 +332,5 @@ if (CALIBRE_LIBRARY) {
 } else {
   console.log('CALIBRE_LIBRARY not set: no Calibre sync.');
 }
+// Lesehilfe setups a restart interrupted carry on
+reader.resumeSetups();

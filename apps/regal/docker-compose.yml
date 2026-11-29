@@ -20,6 +20,10 @@ services:
       # The Calibre library itself is mounted in docker-compose.override.yml (see the README)
       CALIBRE_SYNC_HOURS: ${CALIBRE_SYNC_HOURS:-6}
       CALIBRE_WEB_URL: ${CALIBRE_WEB_URL:-}
+      # The Lesehilfe (see the README); without a key it stays off
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-2}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
       TZ: ${TZ:-Europe/Berlin}

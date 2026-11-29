@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { hasText } from '../kit/i18n.js';
-import { errorText, fade, FADES, relativeDay, showToast, STATUSES } from '../util.js';
+import { errorText, fade, FADES, formatNumber, relativeDay, showToast, STATUSES } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import AccountCards from '../kit/components/AccountCards.vue';
@@ -114,6 +114,24 @@ const lastError = computed(() => {
             <button class="btn">{{ t('save') }}</button>
           </div>
         </form>
+
+        <section class="card form">
+          <h2><Icon name="book-open" />{{ t('reader.title') }}</h2>
+          <p v-if="settings.reader.configured" class="ok"><Icon name="check" />{{ t('reader.settingsOn', { model: settings.reader.model, embed: settings.reader.embedModel }) }}</p>
+          <p v-else class="info warn-box">{{ t('reader.settingsOff') }}</p>
+          <p class="muted small">{{ t('reader.settingsHint') }}</p>
+          <ul v-if="settings.reader.books.length" class="card-list reader-books">
+            <li v-for="b in settings.reader.books" :key="b.id">
+              <RouterLink :to="b.state === 'ready' ? `/book/${b.id}/lesehilfe` : `/book/${b.id}`">{{ b.title }}</RouterLink>
+              <span class="muted small">
+                <template v-if="b.error">{{ t('reader.failed', { error: errorText({ code: b.error }) }) }}</template>
+                <template v-else-if="b.state !== 'ready'">{{ t(`reader.states.${b.state}`, { step: b.step, steps: b.steps }) }}</template>
+                <template v-else>{{ t('reader.wordsN', { n: formatNumber(b.words) }) }} · {{ t('reader.tokensUsed', { in: formatNumber(b.tokensIn), out: formatNumber(b.tokensOut) }) }}</template>
+              </span>
+            </li>
+          </ul>
+          <p v-else class="muted small">{{ t('reader.settingsNone') }}</p>
+        </section>
 
         <section class="card form">
           <h2><Icon name="search" />{{ t('settings.catalogs') }}</h2>

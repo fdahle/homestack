@@ -14,6 +14,8 @@ export const router = createRouter({
       component: () => import('./views/LibraryView.vue'),
       children: [{ path: 'book/:id', name: 'book', component: () => import('./views/BookView.vue'), props: true }],
     },
+    // A book's Lesehilfe: a page of its own, the whole width
+    { path: '/book/:id/lesehilfe', name: 'reader', component: () => import('./views/ReaderView.vue'), props: true },
     { path: '/add', name: 'add', component: () => import('./views/AddView.vue') },
     { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },

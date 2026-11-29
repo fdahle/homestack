@@ -1,0 +1,261 @@
+// The Lesehilfe from start to end: a Calibre library with an EPUB, a fresh Regal database in a
+// temp folder, and a stand-in for Gemini that answers by the shape of what it is asked
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makeCalibreLibrary } from './calibre-fixture.js';
+import { makeEpub, words } from './epub-fixture.js';
+import { GeminiError } from './gemini.js';
+import { normalize } from './passages.js';
+
+const dataDir = mkdtempSync(join(tmpdir(), 'regal-reader-'));
+const lib = mkdtempSync(join(tmpdir(), 'regal-reader-library-'));
+process.env.DATA_DIR = dataDir;
+const store = await import('./db.js');
+const reader = await import('./reader.js');
+
+test.after(() => {
+  store.db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+  rmSync(lib, { recursive: true, force: true });
+});
+
+// Four chapters of 600 words; Kira appears in the first, third and fourth, the fourth is the ending
+const chapter = (title, marker) => ({ title, paragraphs: [words(300, marker), words(300)] });
+const BOOK = makeEpub({
+  title: 'Sternensand',
+  chapters: [chapter('Ankunft', 'Kira ALPHA'), chapter('Die Stadt', 'BETA'), chapter('Verrat', 'Kira GAMMA'), chapter('Das Ende', 'Kira OMEGA')],
+});
+const SEQUEL = makeEpub({ title: 'Sternenstaub', chapters: [chapter('Neubeginn', 'Kira DELTA'), chapter('Zweifel', 'EPSILON')] });
+makeCalibreLibrary(lib, [
+  { id: 501, title: 'Sternensand', authors: ['Ada Autorin'], uuid: 'u-501', formats: ['EPUB'], files: { EPUB: BOOK } },
+  { id: 502, title: 'Sternenstaub', authors: ['Ada Autorin'], uuid: 'u-502', formats: ['EPUB'], files: { EPUB: SEQUEL } },
+  { id: 503, title: 'Nur Papier', authors: ['Ada Autorin'], uuid: 'u-503', formats: ['PDF'] },
+]);
+
+// A search vector from the words in a text, so passages sharing words with a question come close
+function vectorOf(text) {
+  const v = new Array(64).fill(0);
+  for (const w of String(text).toLowerCase().match(/\p{L}+/gu) || []) {
+    let h = 0;
+    for (const ch of w) h = (h * 31 + ch.codePointAt(0)) % 64;
+    v[h] += 1;
+  }
+  return normalize(v);
+}
+
+const calls = [];
+let failNext = null;
+const fake = {
+  configured: true,
+  model: 'fake-flash',
+  embedModel: 'fake-embed',
+  async embed(texts, kind) {
+    calls.push({ type: 'embed', kind, texts });
+    return texts.map(vectorOf);
+  },
+  async generate(req) {
+    calls.push({ type: 'generate', req });
+    if (failNext) {
+      const err = failNext;
+      failNext = null;
+      throw err;
+    }
+    const keys = Object.keys(req.schema?.properties || {});
+    if (keys.includes('summary')) {
+      const n = Number(/Chapter (\d+) of/.exec(req.prompt)[1]);
+      const kira = /Kira/.test(req.prompt.split('<chapter>')[1]);
+      return {
+        data: {
+          summary: `Zusammenfassung ${n}`,
+          characters: kira ? [{ name: 'Kira', otherNames: n === 4 ? ['Die Verräterin'] : [], note: `Kira in Kapitel ${n}.` }] : [],
+          terms: [{ name: `Ort ${n}`, kind: 'place', note: `Ein Ort aus Kapitel ${n}.` }],
+        },
+        tokensIn: 1000,
+        tokensOut: 100,
+      };
+    }
+    if (keys.includes('queries')) return { data: { queries: ['Kira'] }, tokensIn: 50, tokensOut: 5 };
+    if (keys.includes('answerable')) {
+      return {
+        data: { answerable: true, sentences: [{ text: 'Belegt.', sources: [1] }, { text: 'Ohne Quelle.', sources: [] }, { text: 'Halb.', sources: [2, 99] }] },
+        tokensIn: 3000,
+        tokensOut: 200,
+      };
+    }
+    if (keys.includes('verdicts')) return { data: { verdicts: [{ sentence: 1, verdict: 'supported' }, { sentence: 3, verdict: 'partly' }] }, tokensIn: 800, tokensOut: 20 };
+    throw new Error(`Unexpected request: ${keys}`);
+  },
+};
+reader.useServices({ gemini: fake, library: lib });
+
+const addBook = (calibreId, fields = {}) => store.insertBook({
+  source: 'calibre', title: `Buch ${calibreId}`, authors: ['Ada Autorin'], calibre_id: calibreId, calibre_uuid: `u-${calibreId}`,
+  in_calibre: 1, formats: ['EPUB'], status: 'unread', ...fields,
+});
+const book = (id) => store.getBook(id);
+const promptsSent = () => calls.filter((c) => c.type === 'generate').map((c) => c.req.prompt).join('\n');
+
+let sand;
+
+test('who can have a Lesehilfe: an EPUB in Calibre and a Gemini key', () => {
+  const paper = addBook(503, { title: 'Nur Papier', formats: ['PDF'] });
+  assert.deepEqual(reader.readerReasons(book(paper)), ['no_epub']);
+  reader.useServices({ gemini: { ...fake, configured: false } });
+  assert.deepEqual(reader.readerReasons(book(paper)), ['no_key', 'no_epub']);
+  reader.useServices({ gemini: fake });
+  assert.throws(() => reader.startSetup(book(paper)), { code: 'no_epub' });
+  store.deleteBook(paper);
+});
+
+test('the estimate before setting up', async () => {
+  sand = addBook(501, { title: 'Sternensand', pages: 200, series: 'Sterne', series_index: 1 });
+  const e = await reader.estimate(book(sand));
+  assert.equal(e.chapters, 4);
+  assert.ok(e.words >= 2400 && e.words < 2420, String(e.words)); // the chapter headings count too
+  assert.ok(e.tokens > 2000);
+  assert.equal(calls.length, 0, 'the estimate asks Gemini nothing');
+});
+
+test('setting up: passages with vectors, then a summary and notes per chapter', async () => {
+  const info = reader.startSetup(book(sand), { lang: 'de' });
+  assert.equal(info.setup.state, 'reading');
+  await reader.setupsDone();
+  const { setup } = reader.readerInfo(book(sand));
+  assert.equal(setup.state, 'ready');
+  assert.equal(setup.error, null);
+  assert.equal(setup.chapters, 4);
+  assert.ok(setup.words >= 2400 && setup.words < 2420);
+  assert.equal(setup.tokensOut, 400);
+  assert.ok(setup.tokensIn > 4000);
+  const embeds = calls.filter((c) => c.type === 'embed');
+  assert.equal(embeds.length, 1);
+  assert.equal(embeds[0].kind, 'document');
+  assert.equal(embeds[0].texts.length, 8);
+  // Each chapter's request knows who came before, but not what comes after
+  const chapterPrompts = calls.filter((c) => c.type === 'generate').map((c) => c.req.prompt);
+  assert.match(chapterPrompts[0], /Known characters so far: none yet/);
+  assert.match(chapterPrompts[2], /Known characters so far: Kira/);
+  assert.doesNotMatch(chapterPrompts[0], /BETA|GAMMA|OMEGA/);
+});
+
+test('not started: nothing to see yet', () => {
+  const o = reader.overview(book(sand));
+  assert.equal(o.position.limit, 0);
+  assert.equal(o.position.chapter, 0);
+  assert.deepEqual(o.recap, []);
+  assert.deepEqual(o.people, []);
+  assert.deepEqual(reader.searchBook(book(sand), 'Kira').hits, []);
+});
+
+// Where chapter three starts, i.e. right after chapter two
+let afterTwo;
+let total;
+
+test('a position after chapter two: the book becomes "reading", the page follows, nothing from later shows', () => {
+  ({ total } = reader.overview(book(sand)));
+  afterTwo = reader.overview(book(sand)).chapters[2].start;
+  reader.setPosition(book(sand), afterTwo);
+  const b = book(sand);
+  assert.equal(b.status, 'reading');
+  assert.equal(b.started_on, store.localDate());
+  assert.equal(b.current_page, Math.round((200 * afterTwo) / total));
+  const o = reader.overview(b);
+  assert.equal(o.position.limit, afterTwo);
+  assert.equal(o.position.fromPage, false);
+  assert.equal(o.position.chapter, 2);
+  assert.deepEqual(o.recap.map((c) => c.summary), ['Zusammenfassung 1', 'Zusammenfassung 2']);
+  assert.deepEqual(o.people.map((p) => [p.name, p.otherNames, p.notes.length]), [['Kira', [], 1]]);
+  assert.deepEqual(o.terms.map((t) => t.name), ['Ort 1', 'Ort 2']);
+  const hits = reader.searchBook(b, 'kira');
+  assert.deepEqual(hits.hits.map((h) => h.chapterTitle), ['Ankunft']);
+  assert.match(hits.hits[0].snippet, /\u0002Kira\u0003/);
+  assert.throws(() => reader.setPosition(b, -5), { code: 'bad_position' });
+});
+
+test('a question: search terms, both searches, an answer, every sentence checked, nothing past where you are', async () => {
+  calls.length = 0;
+  const q = await reader.ask(book(sand), { question: 'Wer ist Kira?', lang: 'de' });
+  assert.equal(q.question, 'Wer ist Kira?');
+  assert.equal(q.position, afterTwo);
+  assert.deepEqual(q.answer.sentences.map((s) => [s.text, s.sources, s.check]), [
+    ['Belegt.', [1], 'supported'], ['Ohne Quelle.', [], 'unsupported'], ['Halb.', [2], 'partly'],
+  ]);
+  // Only what the answer cites is kept, with its chapter
+  assert.deepEqual(q.answer.sources.map((s) => s.n), [1, 2]);
+  assert.ok(q.answer.sources.every((s) => s.chapter <= 1));
+  const sent = promptsSent();
+  assert.doesNotMatch(sent, /GAMMA|OMEGA|Zusammenfassung 3/);
+  assert.match(sent, /ALPHA/);
+  assert.match(sent, /Zusammenfassung 2/);
+  const embed = calls.find((c) => c.type === 'embed');
+  assert.deepEqual(embed.texts, ['Wer ist Kira?', 'Kira']);
+  assert.equal(embed.kind, 'query');
+  assert.equal(reader.overview(book(sand)).questions.length, 1);
+});
+
+test('the page on the book counts again once you change it there', () => {
+  store.updateBook(sand, { current_page: 150 });
+  reader.pageChanged(sand);
+  const o = reader.overview(book(sand));
+  assert.equal(o.position.fromPage, true);
+  assert.equal(o.position.limit, Math.round(total * 0.75));
+  assert.equal(o.recap.length, o.chapters.filter((c) => c.start + c.words <= o.position.limit).length);
+});
+
+test('read: the whole book', () => {
+  store.updateBook(sand, { status: 'read' });
+  const o = reader.overview(book(sand));
+  assert.equal(o.position.full, true);
+  assert.equal(o.position.limit, total);
+  assert.deepEqual(o.people[0].otherNames, ['Die Verräterin']);
+  assert.equal(reader.searchBook(book(sand), 'Kira').hits.length, 3);
+});
+
+test('a failed step can be tried again and carries on where it stopped', async () => {
+  const dust = addBook(502, { title: 'Sternenstaub', pages: 100, series: 'Sterne', series_index: 2, status: 'reading' });
+  calls.length = 0;
+  failNext = new GeminiError('gemini_busy');
+  reader.startSetup(book(dust));
+  await reader.setupsDone();
+  let { setup } = reader.readerInfo(book(dust));
+  assert.equal(setup.state, 'chapters');
+  assert.equal(setup.error, 'gemini_busy');
+  reader.startSetup(book(dust));
+  await reader.setupsDone();
+  ({ setup } = reader.readerInfo(book(dust)));
+  assert.equal(setup.state, 'ready');
+  assert.equal(setup.error, null);
+  assert.equal(calls.filter((c) => c.type === 'embed').length, 1, 'the vectors were made once');
+});
+
+test('a series: the earlier book you read counts in full, this one up to where you are', async () => {
+  const dust = store.allBooks().find((b) => b.title === 'Sternenstaub');
+  const o = reader.overview(dust);
+  assert.deepEqual(o.seriesBooks.map((s) => s.title), ['Sternensand']);
+  calls.length = 0;
+  const q = await reader.ask(dust, { question: 'Was weiß ich über Kira?', detailed: true, lang: 'de' });
+  assert.deepEqual(q.answer.books, ['Sternensand', 'Sternenstaub']);
+  assert.equal(q.detailed, true);
+  const sent = promptsSent();
+  assert.match(sent, /OMEGA|Zusammenfassung 4/, 'the earlier book whole');
+  assert.doesNotMatch(sent, /DELTA|EPSILON/, 'nothing of this one yet');
+  // Not the earlier book once you haven't finished it
+  store.updateBook(sand, { status: 'reading' });
+  assert.deepEqual(reader.overview(dust).seriesBooks, []);
+  await assert.rejects(reader.ask(dust, { question: 'Wer?' }), { code: 'nothing_read' });
+});
+
+test('removing a Lesehilfe takes its passages and search index with it; deleting the book too', () => {
+  const dust = store.allBooks().find((b) => b.title === 'Sternenstaub');
+  reader.removeReader(dust.id);
+  assert.equal(reader.readerInfo(dust).setup, null);
+  assert.equal(store.db.prepare('SELECT count(*) AS n FROM reader_passages WHERE book_id = ?').get(dust.id).n, 0);
+  store.deleteBook(sand);
+  for (const table of ['reader_books', 'reader_chapters', 'reader_passages', 'reader_questions']) {
+    assert.equal(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0, table);
+  }
+  assert.equal(store.db.prepare("SELECT count(*) AS n FROM reader_fts WHERE reader_fts MATCH 'kira'").get().n, 0);
+});

@@ -139,6 +139,78 @@
 .goal .progress { height: 10px; }
 .goal p { margin: 0; }
 
+/* --- Lesehilfe --- */
+
+.card-title .icon { width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
+.reader-card p { margin: 0 0 10px; }
+.reader-card .progress { margin-top: 2px; }
+.reader-setup { display: inline-block; }
+.reader-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 10px 0 0 !important; }
+/* The reason a greyed-out "Einrichten" can't be used: on a phone as a line, with a mouse on hover */
+.reader-reason { margin: 6px 0 0 !important; }
+@media (hover: hover) and (pointer: fine) {
+  .reader-reason { display: none; }
+}
+
+.reader { max-width: 860px; }
+.reader-book { margin: 0 0 12px; }
+.reader-book a { color: var(--text); }
+.reader-where select { width: 100%; }
+.reader-slider { display: flex; flex-direction: column; gap: 4px; }
+.reader-slider input[type='range'] { width: 100%; accent-color: var(--accent); padding: 0; min-height: 0; border: 0; background: none; }
+.reader-where-line { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0; }
+.reader-where-line > span + span::before { content: '·'; margin-right: 6px; }
+.reader-where .warn-box { margin: 0; }
+.reader-tabs { margin: 4px 0 14px; }
+@media (max-width: 559px) {
+  /* Five tabs on a phone: icons, the label of the open one */
+  .reader-tabs button:not(.active) .tab-label { display: none; }
+}
+
+.reader-ask textarea { resize: vertical; min-height: 3.2em; }
+.qa-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.qa-head h3 { flex: 1; margin: 0; font-size: 1rem; }
+.qa-head .icon-btn { align-self: center; width: 32px; height: 32px; color: var(--muted); }
+.qa-answer { margin: 0; line-height: 1.6; }
+.qa-sentence.check-partly { text-decoration: underline dotted color-mix(in srgb, var(--warn) 70%, transparent); text-underline-offset: 3px; }
+.qa-sentence.check-unsupported { color: var(--muted); text-decoration: line-through color-mix(in srgb, var(--muted) 60%, transparent); }
+.check-tag { margin: 0 2px 0 4px; padding: 0 6px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+.cite {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.45em;
+  height: 1.45em;
+  margin-left: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  vertical-align: 2px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.cite:hover, .cite.active { background: var(--accent-soft); border-color: var(--accent); }
+.cite.static { cursor: default; margin: 0 8px 0 0; }
+.source-box { margin-top: 10px; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
+.source-head { display: flex; align-items: center; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+.source-text { margin: 0; font-size: 0.9rem; white-space: pre-line; }
+
+.recap-list li, .entry-list > li, .hit-list li { padding: 10px 0; border-top: 1px solid var(--line); }
+.recap-list li:first-child, .entry-list > li:first-child, .hit-list li:first-child { border-top: 0; padding-top: 0; }
+.recap-list h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.recap-list p, .hit-list p { margin: 0; font-size: 0.93rem; }
+.entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.relations { margin: 2px 0 0; color: var(--accent); }
+.entry-notes { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 0.9rem; }
+.note-chapter { display: inline-block; min-width: 1.8em; margin-right: 6px; color: var(--muted); font-size: 0.78rem; font-variant-numeric: tabular-nums; text-align: right; }
+.hit-list mark { background: var(--s-reading-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+.reader-books li { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px solid var(--line); }
+.reader-books li:first-child { border-top: 0; }
+
 /* --- settings --- */
 
 .sync-result { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 0.9rem; }
