@@ -90,10 +90,12 @@ export function splitBook(chapters) {
 // --- where you are ---
 
 // How far into the book (in words) the answers may look.
-// book: status, current_page, pages. position: words set in the Lesehilfe, or null (then the page counts).
+// book: status, current_page, pages. position: words set in the Lesehilfe, or null (then the page
+// counts, or the whole book once you've read it). A position set for a book you've read is you
+// reading it again.
 export function readLimit(book, position, total) {
-  if (book.status === 'read') return total;
   if (position != null) return Math.max(0, Math.min(total, position));
+  if (book.status === 'read') return total;
   if (book.current_page > 0 && book.pages > 0) return Math.round(total * Math.min(1, book.current_page / book.pages));
   return 0;
 }

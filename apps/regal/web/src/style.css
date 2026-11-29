@@ -198,14 +198,48 @@
 .source-head { display: flex; align-items: center; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
 .source-text { margin: 0; font-size: 0.9rem; white-space: pre-line; }
 
-.recap-list li, .entry-list > li, .hit-list li { padding: 10px 0; border-top: 1px solid var(--line); }
-.recap-list li:first-child, .entry-list > li:first-child, .hit-list li:first-child { border-top: 0; padding-top: 0; }
+.recap-list li, .hit-list li { padding: 10px 0; border-top: 1px solid var(--line); }
+.recap-list li:first-child, .hit-list li:first-child { border-top: 0; padding-top: 0; }
 .recap-list h3 { margin: 0 0 4px; font-size: 0.95rem; }
 .recap-list p, .hit-list p { margin: 0; font-size: 0.93rem; }
-.entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.relations { margin: 2px 0 0; color: var(--accent); }
-.entry-notes { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 0.9rem; }
-.note-chapter { display: inline-block; min-width: 1.8em; margin-right: 6px; color: var(--muted); font-size: 0.78rem; font-variant-numeric: tabular-nums; text-align: right; }
+/* Characters and terms: a row each, opened a short timeline (ReaderEntry) */
+.entry-card { padding-top: 6px; padding-bottom: 6px; }
+.entry-card .card-title { margin-top: 8px; }
+.entry + .entry { border-top: 1px solid var(--line); }
+.entry-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.entry-row:hover .entry-name { color: var(--accent); }
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: light-dark(hsl(var(--h) 45% 90%), hsl(var(--h) 25% 24%));
+  color: light-dark(hsl(var(--h) 40% 30%), hsl(var(--h) 45% 82%));
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.entry-name { font-weight: 650; }
+.entry-name small { font-weight: 400; }
+.entry-preview { color: var(--muted); font-size: 0.86rem; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.entry-meta { flex: none; color: var(--muted); font-size: 0.78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.entry-chevron { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform 0.15s; }
+.entry.open .entry-chevron { transform: rotate(90deg); }
+.entry-detail { padding: 0 0 14px; }
+.entry.person .entry-detail { padding-left: 48px; }
+.relation-tags { margin: 0 0 10px; }
+.relation-tags .tag { font-weight: 550; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; }
+.timeline li { display: flex; gap: 10px; }
+.timeline-gap { padding: 0; }
+.note-chapter { flex: none; min-width: 3.4em; padding-top: 2px; color: var(--muted); font-size: 0.76rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 559px) {
+  .entry-preview { -webkit-line-clamp: 2; }
+  .entry.person .entry-detail { padding-left: 0; }
+}
 .hit-list mark { background: var(--s-reading-soft); color: inherit; border-radius: 3px; padding: 0 1px; }
 
 .reader-books li { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px solid var(--line); }

@@ -7,7 +7,7 @@ import { createGemini, DIMENSIONS } from './gemini.js';
 function fakeFetch(responses) {
   const requests = [];
   const fetch = async (url, init) => {
-    const request = { url, headers: init.headers, body: JSON.parse(init.body) };
+    const request = { url, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : null };
     requests.push(request);
     let r = responses.shift();
     if (typeof r === 'function') r = r(request);
@@ -110,4 +110,57 @@ test('embed: the older model gets a task type instead of a prefix', async () => 
   await createGemini({ key: 'k', embedModel: 'gemini-embedding-001', fetch }).embed(['Frage'], 'query');
   assert.equal(requests[0].body.requests[0].taskType, 'RETRIEVAL_QUERY');
   assert.equal(requests[0].body.requests[0].content.parts[0].text, 'Frage');
+});
+
+test('a batch: what is sent, its name, and its answers in order once it succeeded', async () => {
+  const done = {
+    status: 200,
+    body: {
+      name: 'batches/abc',
+      metadata: { state: 'BATCH_STATE_SUCCEEDED' },
+      response: { inlinedResponses: { inlinedResponses: [{ response: answer({ n: 1 }).body }, { error: { message: 'kaputt' } }] } },
+    },
+  };
+  const { fetch, requests } = fakeFetch([
+    { status: 200, body: { name: 'batches/abc', metadata: { state: 'BATCH_STATE_PENDING' } } },
+    { status: 200, body: { name: 'batches/abc', metadata: { state: 'BATCH_STATE_RUNNING' } } },
+    done,
+  ]);
+  const g = createGemini({ key: 'k', model: 'gemini-test', fetch });
+  const name = await g.submitBatch([{ system: 'S', prompt: 'eins', schema: { type: 'object' } }, { prompt: 'zwei' }], 'regal-7');
+  assert.equal(name, 'batches/abc');
+  assert.match(requests[0].url, /models\/gemini-test:batchGenerateContent$/);
+  const batch = requests[0].body.batch;
+  assert.equal(batch.display_name, 'regal-7');
+  const inline = batch.input_config.requests.requests;
+  assert.equal(inline.length, 2);
+  assert.deepEqual(inline[0].metadata, { key: '0' });
+  assert.deepEqual(inline[0].request.systemInstruction, { parts: [{ text: 'S' }] });
+  assert.equal(inline[0].request.generationConfig.responseMimeType, 'application/json');
+
+  assert.deepEqual(await g.checkBatch(name), { state: 'RUNNING', done: false, results: null });
+  assert.match(requests[1].url, /\/v1beta\/batches\/abc$/);
+  const finished = await g.checkBatch(name);
+  assert.equal(finished.state, 'SUCCEEDED');
+  assert.deepEqual(finished.results[0], { data: { n: 1 }, tokensIn: 120, tokensOut: 40 });
+  assert.equal(finished.results[1].error.code, 'gemini_failed');
+  await assert.rejects(g.checkBatch('../models'), { code: 'gemini_bad_request' });
+});
+
+test('the state and answers of a batch, wherever the answer puts them', async () => {
+  const { readBatch } = await import('./gemini.js');
+  assert.deepEqual(readBatch({ state: 'JOB_STATE_EXPIRED' }), { state: 'EXPIRED', done: true, items: null });
+  const items = [{ response: {} }];
+  assert.equal(readBatch({ metadata: { state: 'BATCH_STATE_SUCCEEDED', output: { inlinedResponses: { inlinedResponses: items } } } }).items, items);
+  assert.equal(readBatch({ done: true, response: { output: { inlinedResponses: { inlinedResponses: items } } } }).items, items);
+});
+
+test('prices: Flash until the end of 2026, twice that from 2027, overridable; batches at half', async () => {
+  const { costOf, geminiPrices } = await import('./gemini.js');
+  assert.deepEqual(geminiPrices({ env: {}, now: new Date('2026-11-29') }), { in: 0.75, out: 3.75, embed: 0.2 });
+  assert.deepEqual(geminiPrices({ env: {}, now: new Date('2027-01-02') }), { in: 1.5, out: 7.5, embed: 0.2 });
+  assert.equal(geminiPrices({ env: { GEMINI_PRICE_IN: '0.3' }, now: new Date('2027-01-02') }).in, 0.3);
+  const prices = { in: 1, out: 4, embed: 0.2 };
+  assert.equal(costOf({ tokensIn: 1e6, tokensOut: 1e6, embedTokens: 1e6 }, prices), 5.2);
+  assert.equal(costOf({ tokensIn: 1e6, tokensOut: 1e6, embedTokens: 1e6, batch: true }, prices), 2.7);
 });

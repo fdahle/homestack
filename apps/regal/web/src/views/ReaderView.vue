@@ -8,6 +8,7 @@ import { t } from '../i18n.js';
 import { bookChange, errorText, formatNumber, showToast } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
+import ReaderEntry from '../components/ReaderEntry.vue';
 
 const props = defineProps({ id: String });
 const route = useRoute();
@@ -71,9 +72,16 @@ function slide(percent) {
   if (c) pos.value = Math.round(c.start + (c.words * percent) / 100);
 }
 
-async function savePosition() {
+// A book you've read: reading it again starts at its beginning; "Wieder das ganze Buch" ends that
+function readAgain() {
+  pos.value = 0;
+  savePosition();
+}
+const wholeBook = () => savePosition(null);
+
+async function savePosition(position = pos.value) {
   try {
-    data.value = await api(`/books/${props.id}/reader/position`, { method: 'PUT', body: { position: pos.value } });
+    data.value = await api(`/books/${props.id}/reader/position`, { method: 'PUT', body: { position } });
     // The page and maybe the status changed: the list beside shows it
     const { id, status, current_page: page, pages } = data.value.book;
     bookChange.value = { id, book: { status, current_page: page, pages } };
@@ -198,7 +206,10 @@ const snippetParts = (s) => String(s).split(/(\u0002[^\u0003]*\u0003)/).filter(B
 
       <section class="card form reader-where">
         <h2><Icon name="bookmark" />{{ t('reader.where') }}</h2>
-        <p v-if="full" class="ok"><Icon name="check" />{{ t('reader.readWhole') }}</p>
+        <template v-if="full">
+          <p class="ok"><Icon name="check" />{{ t('reader.readWhole') }}</p>
+          <div class="row-buttons"><button type="button" class="btn small" @click="readAgain"><Icon name="refresh" />{{ t('reader.readAgain') }}</button></div>
+        </template>
         <template v-else-if="chapters.length">
           <select :value="posChapter?.idx" :aria-label="t('reader.where')" @change="pickChapter(Number($event.target.value))">
             <option v-for="c in chapters" :key="c.idx" :value="c.idx">{{ chapterLabel(c.idx, c.title) }}</option>
@@ -211,6 +222,10 @@ const snippetParts = (s) => String(s).split(/(\u0002[^\u0003]*\u0003)/).filter(B
             <span>{{ t('reader.percent', { p: percentOf(pos) }) }}</span>
             <span v-if="aboutPage !== null">{{ t('reader.aboutPage', { page: formatNumber(aboutPage), pages: formatNumber(data.book.pages) }) }}</span>
             <span v-if="data.position.fromPage && data.position.limit > 0">{{ t('reader.fromPage') }}</span>
+          </p>
+          <p v-if="data.position.rereading" class="muted small reader-where-line">
+            <span>{{ t('reader.rereading') }}</span>
+            <button type="button" class="link-btn small" @click="wholeBook">{{ t('reader.wholeBook') }}</button>
           </p>
           <p v-if="data.position.limit === 0" class="info warn-box">{{ t('reader.nothingYet') }}</p>
         </template>
@@ -287,37 +302,19 @@ const snippetParts = (s) => String(s).split(/(\u0002[^\u0003]*\u0003)/).filter(B
       <template v-if="tab === 'people'">
         <p v-if="!ready" class="muted small">{{ t('reader.pending') }}</p>
         <p v-if="!data.people.length" class="muted small">{{ t('reader.peopleEmpty') }}</p>
-        <section v-else class="card">
-          <ul class="card-list entry-list">
-            <li v-for="p in people" :key="p.name">
-              <div class="entry-head">
-                <strong>{{ p.name }}</strong>
-                <span v-if="p.otherNames.length" class="muted">{{ p.otherNames.join(', ') }}</span>
-                <span class="muted small">{{ t('reader.since', { n: p.firstChapter + 1 }) }}</span>
-              </div>
-              <p v-if="p.relations.length" class="small relations">{{ p.relations.map((r) => `${r.relation} ${r.to}`).join(' · ') }}</p>
-              <ul class="entry-notes">
-                <li v-for="(n, i) in p.notes" :key="i"><span class="note-chapter">{{ n.chapter + 1 }}</span>{{ n.note }}</li>
-              </ul>
-            </li>
+        <section v-else class="card entry-card">
+          <ul class="card-list">
+            <ReaderEntry v-for="p in people" :key="p.name" :entry="p" person />
           </ul>
         </section>
       </template>
       <template v-if="tab === 'terms'">
         <p v-if="!ready" class="muted small">{{ t('reader.pending') }}</p>
         <p v-if="!data.terms.length" class="muted small">{{ t('reader.termsEmpty') }}</p>
-        <section v-for="g in termGroups" :key="g.kind" class="card">
+        <section v-for="g in termGroups" :key="g.kind" class="card entry-card">
           <h2 class="card-title">{{ t(`reader.kinds.${g.kind}`) }} <small class="muted">{{ g.terms.length }}</small></h2>
-          <ul class="card-list entry-list">
-            <li v-for="x in g.terms" :key="x.name">
-              <div class="entry-head">
-                <strong>{{ x.name }}</strong>
-                <span class="muted small">{{ t('reader.since', { n: x.firstChapter + 1 }) }}</span>
-              </div>
-              <ul class="entry-notes">
-                <li v-for="(n, i) in x.notes" :key="i"><span class="note-chapter">{{ n.chapter + 1 }}</span>{{ n.note }}</li>
-              </ul>
-            </li>
+          <ul class="card-list">
+            <ReaderEntry v-for="x in g.terms" :key="x.name" :entry="x" />
           </ul>
         </section>
       </template>

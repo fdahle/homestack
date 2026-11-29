@@ -29,5 +29,8 @@ test('"unread" next to "want": Calibre books you have move over, books you only 
   const status = Object.fromEntries(store.db.prepare('SELECT id, status FROM books').all().map((r) => [r.id, r.status]));
   assert.deepEqual(status, { 1: 'unread', 2: 'want', 3: 'read', 4: 'reading' });
   assert.equal(store.users.getSetting('calibre_default_status'), 'unread');
-  assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 1);
+  assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 2);
+  // The Lesehilfe's table has what it needs
+  const columns = store.db.prepare('PRAGMA table_info(reader_books)').all().map((c) => c.name);
+  assert.ok(columns.includes('cost') && columns.includes('batch'));
 });

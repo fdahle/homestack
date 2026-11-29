@@ -24,6 +24,10 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-2}
+      GEMINI_BATCH: ${GEMINI_BATCH:-1}
+      GEMINI_PRICE_IN: ${GEMINI_PRICE_IN:-}
+      GEMINI_PRICE_OUT: ${GEMINI_PRICE_OUT:-}
+      GEMINI_PRICE_EMBED: ${GEMINI_PRICE_EMBED:-}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
       TZ: ${TZ:-Europe/Berlin}

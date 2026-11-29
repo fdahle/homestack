@@ -7,7 +7,7 @@ import * as store from './db.js';
 import { BadRequest, datesForStatusChange, NOT_STARTED } from './books.js';
 import { findBookFile } from './calibre.js';
 import { parseEpub } from './epub.js';
-import { gemini as defaultGemini } from './gemini.js';
+import { costOf, gemini as defaultGemini, geminiPrices } from './gemini.js';
 import {
   chapterAt, chapterRead, fromBlob, ftsAnyQuery, ftsQuery, gatherNotes, mergeRankings, nearest, pageAt, readLimit,
   splitBook, toBlob,
@@ -17,11 +17,19 @@ import { CALIBRE_LIBRARY } from './sync.js';
 const { db } = store;
 let gemini = defaultGemini;
 let library = CALIBRE_LIBRARY;
-// For the tests: another Gemini and Calibre library
-export function useServices({ gemini: g, library: l }) {
+// The chapter pass as one batch (half the price, answered within hours) unless GEMINI_BATCH=0
+let useBatch = !['0', 'false', 'no', 'off'].includes(String(process.env.GEMINI_BATCH ?? '1').toLowerCase());
+// For the tests: another Gemini, Calibre library, batches or not
+export function useServices({ gemini: g, library: l, batch }) {
   if (g) gemini = g;
   if (l !== undefined) library = l;
+  if (batch !== undefined) useBatch = batch;
 }
+
+export const batchMode = () => useBatch;
+
+// What Gemini writes back per chapter (summary, notes, some thinking), for the estimate
+const OUT_TOKENS_PER_CHAPTER = 1500;
 
 const LANGUAGE_NAMES = { de: 'German', en: 'English' };
 const languageName = (lang) => LANGUAGE_NAMES[lang] || 'German';
@@ -40,8 +48,20 @@ function setReader(bookId, fields) {
     .run(...Object.values(fields), store.now(), bookId);
 }
 
-const addTokens = (bookId, tokensIn, tokensOut = 0) => db.prepare('UPDATE reader_books SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ? WHERE book_id = ?')
-  .run(Math.round(tokensIn), Math.round(tokensOut), bookId);
+// What a request sent and got back, and what that cost: { tokensIn, tokensOut, embedTokens, batch }
+function addUsage(bookId, usage) {
+  db.prepare('UPDATE reader_books SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, cost = cost + ? WHERE book_id = ?')
+    .run(Math.round((usage.tokensIn || 0) + (usage.embedTokens || 0)), Math.round(usage.tokensOut || 0), costOf(usage), bookId);
+}
+
+const batchOf = (r) => {
+  if (!r?.batch || r.batch === 'off') return null;
+  try {
+    return JSON.parse(r.batch);
+  } catch {
+    return null;
+  }
+};
 
 const chaptersOf = (bookId) => db.prepare('SELECT idx, title, start, words, summary, notes FROM reader_chapters WHERE book_id = ? ORDER BY idx').all(bookId)
   .map((c) => ({ ...c, notes: c.notes ? JSON.parse(c.notes) : null }));
@@ -54,7 +74,8 @@ function publicSetup(r) {
   const chapters = db.prepare('SELECT count(*) AS n FROM reader_chapters WHERE book_id = ?').get(r.book_id).n;
   return {
     state: r.state, error: r.error, step: r.step, steps: r.steps, words: r.words, chapters,
-    running: queued.has(r.book_id), tokensIn: r.tokens_in, tokensOut: r.tokens_out, model: r.model, createdAt: r.created_at,
+    running: queued.has(r.book_id), tokensIn: r.tokens_in, tokensOut: r.tokens_out, cost: r.cost, model: r.model, createdAt: r.created_at,
+    waitingForBatch: !!batchOf(r),
   };
 }
 
@@ -100,8 +121,16 @@ async function loadBook(book) {
 // (the text once for the search vectors, once for the pass through the chapters)
 export async function estimate(book) {
   const { chapters, passages, words } = splitBook((await loadBook(book)).chapters);
-  const chars = passages.reduce((s, p) => s + p.text.length, 0);
-  return { chapters: chapters.length, words, tokens: Math.round((2 * chars) / CHARS_PER_TOKEN + chapters.length * 1500) };
+  const text = passages.reduce((s, p) => s + p.text.length, 0) / CHARS_PER_TOKEN;
+  const usage = { embedTokens: text, tokensIn: text + chapters.length * 1500, tokensOut: chapters.length * OUT_TOKENS_PER_CHAPTER };
+  return {
+    chapters: chapters.length,
+    words,
+    tokens: Math.round(usage.embedTokens + usage.tokensIn + usage.tokensOut),
+    cost: costOf({ ...usage, batch: useBatch }),
+    costNow: costOf(usage),
+    batch: useBatch,
+  };
 }
 
 // --- setting up, one book at a time, in the background ---
@@ -137,7 +166,7 @@ export function startSetup(book, { lang = 'de', again = false } = {}) {
       .run(book.id, 'reading', lang === 'en' ? 'en' : 'de', at, at);
   } else if (again) {
     if (queued.has(book.id)) throw new BadRequest('reader_busy');
-    setReader(book.id, { state: 'reading', error: null, step: 0, steps: 0, lang: lang === 'en' ? 'en' : 'de' });
+    setReader(book.id, { state: 'reading', error: null, step: 0, steps: 0, batch: null, lang: lang === 'en' ? 'en' : 'de' });
   } else if (r.error) {
     setReader(book.id, { error: null });
   }
@@ -190,7 +219,7 @@ async function runSetup(bookId) {
         store.transaction(() => batch.forEach((p, j) => save.run(toBlob(vectors[j]), p.id)));
         done += batch.length;
         // The embedding API doesn't count tokens; an estimate from the length
-        addTokens(bookId, batch.reduce((s, p) => s + p.text.length, 0) / CHARS_PER_TOKEN);
+        addUsage(bookId, { embedTokens: batch.reduce((s, p) => s + p.text.length, 0) / CHARS_PER_TOKEN });
         setReader(bookId, { step: done, steps: total });
       }
       const chapters = db.prepare('SELECT count(*) AS n FROM reader_chapters WHERE book_id = ?').get(bookId).n;
@@ -200,25 +229,94 @@ async function runSetup(bookId) {
     r = getReader(bookId);
     if (r?.state === 'chapters') {
       const chapters = chaptersOf(bookId);
-      let done = chapters.filter((c) => c.summary != null).length;
-      for (const c of chapters) {
-        if (c.summary != null) continue;
+      const todo = chapters.filter((c) => c.summary == null);
+      // As one batch: sent now, collected by pollBatches once Google is done
+      if (useBatch && r.batch !== 'off' && todo.length) {
+        if (batchOf(r)) return;
+        // Every chapter on its own, without the names of the chapters before: what a later
+        // chapter reveals about someone stays in that chapter (gatherNotes joins names as you read)
+        const none = { people: [], terms: [] };
+        const name = await gemini.submitBatch(todo.map((c) => chapterRequest(book, c, chapters.length, chapterText(bookId, c.idx), none, r.lang)), `regal-${bookId}`);
+        if (!getReader(bookId)) return;
+        setReader(bookId, { batch: JSON.stringify({ name, chapters: todo.map((c) => c.idx), at: store.now() }), step: chapters.length - todo.length, steps: chapters.length, model: gemini.model });
+        return;
+      }
+      let done = chapters.length - todo.length;
+      for (const c of todo) {
         const known = gatherNotes(chapters.filter((x) => x.idx < c.idx && x.notes));
         const { data, tokensIn, tokensOut } = await gemini.generate(chapterRequest(book, c, chapters.length, chapterText(bookId, c.idx), known, r.lang));
         if (!getReader(bookId)) return;
-        const notes = cleanNotes(data);
-        c.summary = String(data?.summary || '').trim();
-        c.notes = notes;
-        db.prepare('UPDATE reader_chapters SET summary = ?, notes = ? WHERE book_id = ? AND idx = ?').run(c.summary, JSON.stringify(notes), bookId, c.idx);
-        addTokens(bookId, tokensIn, tokensOut);
+        c.notes = saveChapter(bookId, c.idx, data);
+        c.summary = '';
+        addUsage(bookId, { tokensIn, tokensOut });
         setReader(bookId, { step: ++done, steps: chapters.length, model: gemini.model });
       }
-      setReader(bookId, { state: 'ready', step: 0, steps: 0 });
+      setReader(bookId, { state: 'ready', step: 0, steps: 0, batch: null });
     }
   } catch (err) {
     console.warn(`Lesehilfe for book ${bookId}: ${err.message}`);
     if (getReader(bookId)) setReader(bookId, { error: err.code || 'setup_failed' });
   }
+}
+
+// A chapter's summary and notes from Gemini's answer → the notes
+function saveChapter(bookId, idx, data) {
+  const notes = cleanNotes(data);
+  db.prepare('UPDATE reader_chapters SET summary = ?, notes = ? WHERE book_id = ? AND idx = ?')
+    .run(String(data?.summary || '').trim(), JSON.stringify(notes), bookId, idx);
+  return notes;
+}
+
+// Collects the batches Google has finished. A chapter the batch failed on, or a batch that failed
+// as a whole (or came back in a shape Regal doesn't know), goes on as single requests.
+export async function pollBatches() {
+  const rows = db.prepare("SELECT * FROM reader_books WHERE state = 'chapters' AND error IS NULL AND batch IS NOT NULL AND batch != 'off'").all();
+  for (const r of rows) {
+    const batch = batchOf(r);
+    if (!batch) continue;
+    let status;
+    try {
+      status = await gemini.checkBatch(batch.name);
+    } catch (err) {
+      if (err.code === 'gemini_failed' && /answers were not where expected/.test(err.message)) status = { done: true, state: 'UNREADABLE' };
+      else {
+        console.warn(`Lesehilfe batch ${batch.name}: ${err.message}`);
+        continue; // try again next time
+      }
+    }
+    if (!status.done || !getReader(r.book_id)) continue;
+    if (status.results) {
+      store.transaction(() => batch.chapters.forEach((idx, i) => {
+        const res = status.results[i];
+        if (!res || res.error) {
+          if (res?.error) console.warn(`Lesehilfe batch ${batch.name}, chapter ${idx + 1}: ${res.error.message}`);
+          return;
+        }
+        saveChapter(r.book_id, idx, res.data);
+        addUsage(r.book_id, { tokensIn: res.tokensIn, tokensOut: res.tokensOut, batch: true });
+      }));
+    } else {
+      console.warn(`Lesehilfe batch ${batch.name} ended as ${status.state}; the rest goes as single requests`);
+    }
+    const left = db.prepare('SELECT count(*) AS n FROM reader_chapters WHERE book_id = ? AND summary IS NULL').get(r.book_id).n;
+    const total = db.prepare('SELECT count(*) AS n FROM reader_chapters WHERE book_id = ?').get(r.book_id).n;
+    if (left) {
+      setReader(r.book_id, { batch: 'off', step: total - left, steps: total });
+      enqueue(r.book_id);
+    } else {
+      setReader(r.book_id, { state: 'ready', step: 0, steps: 0, batch: null });
+    }
+  }
+}
+
+// Every minute, and once at the start
+let pollTimer = null;
+export function startBatchPolling(ms = 60_000) {
+  if (pollTimer) return;
+  const run = () => pollBatches().catch((err) => console.warn(`Lesehilfe batches: ${err.message}`));
+  run();
+  pollTimer = setInterval(run, ms);
+  pollTimer.unref?.();
 }
 
 // --- Gemini's pass through the chapters ---
@@ -328,11 +426,14 @@ export function overview(book) {
     total: r.words,
     position: {
       limit,
-      fromPage: r.position == null,
+      fromPage: r.position == null && book.status !== 'read',
       page: pageAt(limit, r.words, book.pages),
-      full: book.status === 'read',
+      // Read: the whole book, unless you set a position for reading it again
+      full: book.status === 'read' && r.position == null,
+      rereading: book.status === 'read' && r.position != null,
       chapter: current?.idx ?? null,
     },
+    prices: { ...geminiPrices(), batch: useBatch },
     chapters: chapters.map(({ idx, title, start, words, summary }) => ({ idx, title, start, words, done: summary != null })),
     recap: read.filter((c) => c.summary).map((c) => ({ idx: c.idx, title: c.title, summary: c.summary })),
     people,
@@ -344,14 +445,20 @@ export function overview(book) {
 
 // position: words into the book. Sets the page on the book to match (if it has a page count),
 // and a book not started yet to "reading".
+// null: back to what the book says (the page, or the whole book once read).
+// For a book you've read and read again, the status and page stay as they are.
 export function setPosition(book, position) {
   const r = requireReader(book);
+  if (position === null) {
+    setReader(book.id, { position: null });
+    return;
+  }
   const p = Number(position);
   if (!Number.isFinite(p) || p < 0) throw new BadRequest('bad_position');
   const words = Math.min(r.words, Math.round(p));
   const changes = {};
   const page = pageAt(words, r.words, book.pages);
-  if (page != null && page !== book.current_page) changes.current_page = page;
+  if (book.status !== 'read' && page != null && page !== book.current_page) changes.current_page = page;
   if (NOT_STARTED.includes(book.status) && words > 0) Object.assign(changes, datesForStatusChange(book, 'reading', store.localDate()), { status: 'reading' });
   store.transaction(() => {
     if (Object.keys(changes).length) store.updateBook(book.id, changes);
@@ -359,7 +466,7 @@ export function setPosition(book, position) {
   });
 }
 
-// The page on the book changed: from now on it says where you are
+// The page on the book changed, or you finished it: from now on the book says where you are
 export function pageChanged(bookId) {
   if (getReader(bookId)) setReader(bookId, { position: null });
 }
@@ -580,7 +687,9 @@ export async function ask(book, { question, detailed = false, lang = 'de' }) {
     sources: sources.filter((s) => usedNumbers.has(s.n)),
     books: scope.length > 1 ? scope.map((s) => s.book.title) : [],
   };
-  addTokens(book.id, tokensIn, tokensOut);
+  const embedTokens = [q, ...queries].join(' ').length / CHARS_PER_TOKEN;
+  stored.cost = costOf({ tokensIn, tokensOut, embedTokens });
+  addUsage(book.id, { tokensIn, tokensOut, embedTokens });
   const { lastInsertRowid } = db.prepare('INSERT INTO reader_questions (book_id, question, answer, position, detailed, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(book.id, q, JSON.stringify(stored), limit, detailed ? 1 : 0, store.now());
   return questionsOf(book.id).find((x) => x.id === Number(lastInsertRowid));

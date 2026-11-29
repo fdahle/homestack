@@ -71,3 +71,11 @@ export function scannedIsbn(code) {
 // The last change made on a book's page: { id, book } or { id, deleted: true }.
 // The library beside it watches this instead of loading everything again.
 export const bookChange = ref(null);
+
+// What Gemini cost, in US dollars as Google bills it: '0,47 $' (three decimals below ten cents)
+export function formatCost(usd) {
+  const n = Number(usd) || 0;
+  return new Intl.NumberFormat(lang.value === 'en' ? 'en-US' : 'de-DE', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: n > 0 && n < 0.1 ? 3 : 2, maximumFractionDigits: n > 0 && n < 0.1 ? 3 : 2,
+  }).format(n);
+}

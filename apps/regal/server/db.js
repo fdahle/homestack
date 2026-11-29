@@ -67,7 +67,10 @@ db.exec(`
   --   (Gemini's pass through the chapters), 'ready'. error: why the last step failed, else null.
   -- step / steps: progress within the state. words: the book's length; positions are counted in words.
   -- position: where you said you are in the Lesehilfe, in words; null = the page on the book counts.
-  -- lang: the language summaries and answers are written in. tokens_*: what went to and came from Gemini.
+  -- lang: the language summaries and answers are written in. tokens_*: what went to and came from Gemini,
+  -- cost: what that cost in US dollars (at the prices of the day it was used).
+  -- batch: the chapter pass as one Gemini batch (half the price): JSON { name, chapters } while it waits
+  --   at Google, 'off' after a batch failed (the rest then goes as single requests), else null.
   CREATE TABLE IF NOT EXISTS reader_books (
     book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
     state TEXT NOT NULL,
@@ -81,6 +84,8 @@ db.exec(`
     embed_model TEXT,
     tokens_in INTEGER NOT NULL DEFAULT 0,
     tokens_out INTEGER NOT NULL DEFAULT 0,
+    cost REAL NOT NULL DEFAULT 0,
+    batch TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -144,10 +149,16 @@ export const users = createUserStore(db);
 // Once per database, counted in user_version:
 // 1: "unread" came next to "want". A book from Calibre is one you have, so those still on
 //    "want" become "unread", and so does the status new Calibre books get, if it was "want".
+// 2: the Lesehilfe counts what it cost and can send the chapters as a batch
 const MIGRATIONS = [
   () => {
     db.exec("UPDATE books SET status = 'unread' WHERE status = 'want' AND calibre_id IS NOT NULL");
     if (users.getSetting('calibre_default_status') === 'want') users.setSetting('calibre_default_status', 'unread');
+  },
+  () => {
+    const columns = db.prepare('PRAGMA table_info(reader_books)').all().map((c) => c.name);
+    if (!columns.includes('cost')) db.exec('ALTER TABLE reader_books ADD COLUMN cost REAL NOT NULL DEFAULT 0');
+    if (!columns.includes('batch')) db.exec('ALTER TABLE reader_books ADD COLUMN batch TEXT');
   },
 ];
 for (let v = db.prepare('PRAGMA user_version').get().user_version; v < MIGRATIONS.length; v++) {

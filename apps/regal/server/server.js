@@ -10,7 +10,7 @@ import { BadRequest, cleanBookInput, datesForStatusChange, datesInOrder, STATUSE
 import { bookDetails, CatalogError, fetchImage, GOOGLE_KEY_SET, search, thumbUrl } from './catalog.js';
 import { CALIBRE_LIBRARY, CALIBRE_SYNC_HOURS, CALIBRE_WEB_URL, defaultStatus, lastSync, syncCalibre, syncRunning } from './sync.js';
 import * as reader from './reader.js';
-import { gemini, GeminiError } from './gemini.js';
+import { gemini, GeminiError, geminiPrices } from './gemini.js';
 import { EpubError } from './epub.js';
 
 const PORT = Number(process.env.PORT || 3072);
@@ -46,6 +46,8 @@ function settings() {
       configured: gemini.configured,
       model: gemini.model,
       embedModel: gemini.embedModel,
+      prices: geminiPrices(),
+      batch: reader.batchMode(),
       books: reader.readerBooks(),
     },
   };
@@ -173,7 +175,9 @@ app.patch('/api/books/:id', (req, res) => {
   if (!datesInOrder(started, finished)) throw new BadRequest('finished_before_started');
   store.updateBook(book.id, changes);
   // A page set on the book says where you are, also for the Lesehilfe
-  if (changes.current_page !== undefined && changes.current_page !== book.current_page) reader.pageChanged(book.id);
+  // …and so does finishing it (a position set for reading it again ends there)
+  const justFinished = changes.status === 'read' && book.status !== 'read';
+  if (justFinished || (changes.current_page !== undefined && changes.current_page !== book.current_page)) reader.pageChanged(book.id);
   res.json({ book: store.getBook(book.id) });
 });
 
@@ -332,5 +336,6 @@ if (CALIBRE_LIBRARY) {
 } else {
   console.log('CALIBRE_LIBRARY not set: no Calibre sync.');
 }
-// Lesehilfe setups a restart interrupted carry on
+// Lesehilfe setups a restart interrupted carry on; batches at Google are collected when done
 reader.resumeSetups();
+if (gemini.configured) reader.startBatchPolling();

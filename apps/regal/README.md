@@ -42,27 +42,27 @@ If you run Calibre-Web, `CALIBRE_WEB_URL` in `.env` adds an *In Calibre-Web öff
 
 ## Lesehilfe
 
-A help while reading, for books you set it up for. A book's page has a *Lesehilfe* card. It's greyed out when the book has no EPUB in Calibre or no `GEMINI_API_KEY` is set, and says why. A book Calibre only has as MOBI or AZW3 gets the hint to convert it there (*Convert books* → EPUB): Calibre keeps the original and adds the EPUB, and the next sync brings it to Regal. *Einrichten* first shows what it would send to Gemini (chapters, words, about how many tokens), and only *Jetzt einrichten* starts it.
+A help while reading, for books you set it up for. A book's page has a *Lesehilfe* card. It's greyed out when the book has no EPUB in Calibre or no `GEMINI_API_KEY` is set, and says why. A book Calibre only has as MOBI or AZW3 gets the hint to convert it there (*Convert books* → EPUB): Calibre keeps the original and adds the EPUB, and the next sync brings it to Regal. *Einrichten* first shows what it would send to Gemini (chapters, words, about how many tokens) and roughly what that costs, and only *Jetzt einrichten* starts it.
 
 **Setting up** runs in the background, one book at a time, and picks up after a restart where it stopped:
 
 1. Regal reads the EPUB from Calibre (read-only, like everything else there). It follows the reading order and takes chapter titles from the table of contents. Cover, title page and the like are left out, and a part's title page joins the chapter after it. A chapter of more than 15,000 words is cut into parts.
 2. The text is cut into passages of about 300 words that never cross a chapter. They get a full-text index (SQLite's FTS5) and a search vector each (Gemini's embedding model, 768 numbers).
-3. Gemini goes through the book chapter by chapter, knowing only the names from the chapters before. Each chapter gets a summary, its characters (other names, what you learn about them, relationships) and its terms (places, groups, things and ideas particular to the book).
+3. Gemini goes through the book chapter by chapter. Each chapter gets a summary, its characters (other names, what you learn about them, relationships) and its terms (places, groups, things and ideas particular to the book). By default the chapters go as one **batch**, at half the price: Google answers within a day, usually within minutes, and Regal looks every minute whether it's done (the card says it's waiting; the page may be closed). In a batch every chapter is read on its own, without the names of the chapters before; what a later chapter reveals about someone stays in that chapter, and names are joined as you read. A chapter the batch failed on, or a batch that failed as a whole, goes on as single requests. `GEMINI_BATCH=0` sends every chapter as a single request right away, at the full price, each knowing the names before it.
 
-**Where you are** comes from the page you enter on the book (page ÷ page count, as a position in the text), or from the chapter picker and slider at the top of the Lesehilfe. That position also moves the page on the book, and turns a book you hadn't started into *Lese ich*. Changing the page on the book later makes the page count again. For a book on *Gelesen* the whole book counts.
+**Where you are** comes from the page you enter on the book (page ÷ page count, as a position in the text), or from the chapter picker and slider at the top of the Lesehilfe. That position also moves the page on the book, and turns a book you hadn't started into *Lese ich*. Changing the page on the book later makes the page count again. For a book on *Gelesen* the whole book counts, unless you read it again: *Ich lese es noch einmal* starts at the beginning, the status stays *Gelesen*, and *Wieder das ganze Buch* (or finishing it) ends that.
 
 **What you get**, all of it limited to before that position:
 
 - **Fragen:** Gemini first turns your question into search terms. Full-text and vector search then run side by side, and their results are merged by rank. From the best passages (12, or 24 with *Ausführlich*) and the summaries of the chapters you've read, Gemini answers. Every sentence names the passages it rests on: tap a number to read the passage. A second request then checks each sentence against what it cites. Sentences only partly supported are marked, and unsupported ones are struck through. Questions and answers stay with the book.
 - **Bisher:** the summaries of the chapters you've finished. The chapter you're in shows up once you're past it.
-- **Personen** and **Begriffe:** from the chapters you've finished. Someone appearing under another name is one entry.
+- **Personen** and **Begriffe:** from the chapters you've finished, a row each with the latest note; opened, the relationships and a timeline (the first note and the latest three, the rest on request). Someone appearing under another name is one entry.
 - **Suche:** full-text search in what you've read, in the book's order, without Gemini.
 - **A series:** earlier books of the series that are on *Gelesen* and have a Lesehilfe count in full for questions. The summaries of earlier books are included only with *Ausführlich*.
 
 **Gemini:** a key from [Google AI Studio](https://aistudio.google.com) with billing set up. On the free tier Google may use what it's sent, which here means the text of your books. `GEMINI_MODEL` (default `gemini-3.8-flash`) and `GEMINI_EMBED_MODEL` (default `gemini-embedding-2`) can be changed when Google renames them. A different embedding model only applies to books set up afterwards, so set up the others again (*Neu einrichten*).
 
-**Cost:** setting up sends the text twice, once for the vectors and once for the pass through the chapters. A novel of about 100,000 words is about 300,000 tokens in and some 50,000 out (summaries and notes, plus the model's thinking, which is billed as output). With Gemini Flash's prices of November 2026 that comes to roughly 40 to 50 cents; Google's prices double in January 2027. A question costs one to three cents. The card on the book and the settings show the tokens used per book.
+**Cost:** everything goes through the API key and is billed to its Google Cloud account (a Google AI Pro or Ultra plan's monthly Cloud credit pays first), questions included. Setting up sends the text twice, once for the vectors and once for the pass through the chapters. A novel of about 100,000 words is about 300,000 tokens in and some 50,000 out (summaries and notes, plus the model's thinking, which is billed as output): with Gemini Flash's prices of November 2026 roughly 25 to 30 cents as a batch, 40 to 50 cents without. A question costs one to three cents. Regal counts with Google's list prices (Flash's double on 1 January 2027, which it knows); `GEMINI_PRICE_IN`, `GEMINI_PRICE_OUT` and `GEMINI_PRICE_EMBED` (dollars per million tokens) set others. The card on the book and the settings show what each book has cost so far.
 
 All of it lives in `regal.db` (tables `reader_*`, about 6 to 10 MB per book). Deleting the book, or *Entfernen* on its card, removes it.
 
@@ -100,6 +100,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `CALIBRE_WEB_URL` | – | Your Calibre-Web if you have one, for a link on each book |
 | `GEMINI_API_KEY` | – | For the Lesehilfe (see above). Empty: the Lesehilfe stays greyed out |
 | `GEMINI_MODEL` / `GEMINI_EMBED_MODEL` | `gemini-3.8-flash` / `gemini-embedding-2` | The models it uses |
+| `GEMINI_BATCH` | 1 | The chapter pass as a batch at half the price (0: single requests, right away) |
+| `GEMINI_PRICE_IN` / `_OUT` / `_EMBED` | Google's list prices | Dollars per million tokens, for the costs shown |
 | `PORT` | 3072 | |
 | `DATA_DIR` | `/data` | Where `regal.db` and `covers/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is for start and finish dates |

@@ -35,7 +35,9 @@ test('a chapter of 40 000 words becomes four parts', () => {
 
 test('how far you may see: read books whole, else your position, else the page', () => {
   const total = 10_000;
-  assert.equal(readLimit({ status: 'read', current_page: 3, pages: 300 }, 50, total), total);
+  assert.equal(readLimit({ status: 'read', current_page: 3, pages: 300 }, null, total), total);
+  // Read, and reading it again from a position you set
+  assert.equal(readLimit({ status: 'read', current_page: 3, pages: 300 }, 50, total), 50);
   assert.equal(readLimit({ status: 'reading', current_page: 150, pages: 300 }, 2500, total), 2500);
   assert.equal(readLimit({ status: 'reading', current_page: 150, pages: 300 }, null, total), 5000);
   assert.equal(readLimit({ status: 'reading', current_page: 400, pages: 300 }, null, total), total);

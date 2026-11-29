@@ -35,6 +35,7 @@ makeCalibreLibrary(lib, [
   { id: 503, title: 'Nur Papier', authors: ['Ada Autorin'], uuid: 'u-503', formats: ['PDF'] },
   // Listed with an EPUB, but no file in the folder (like a library copied without its books)
   { id: 504, title: 'Verschollen', authors: ['Ada Autorin'], uuid: 'u-504', formats: ['EPUB'] },
+  { id: 505, title: 'Sternenlicht', authors: ['Ada Autorin'], uuid: 'u-505', formats: ['EPUB'], files: { EPUB: BOOK } },
 ]);
 
 // A search vector from the words in a text, so passages sharing words with a question come close
@@ -91,7 +92,8 @@ const fake = {
     throw new Error(`Unexpected request: ${keys}`);
   },
 };
-reader.useServices({ gemini: fake, library: lib });
+// Single requests here; the batch has a test of its own
+reader.useServices({ gemini: fake, library: lib, batch: false });
 
 const addBook = (calibreId, fields = {}) => store.insertBook({
   source: 'calibre', title: `Buch ${calibreId}`, authors: ['Ada Autorin'], calibre_id: calibreId, calibre_uuid: `u-${calibreId}`,
@@ -128,6 +130,9 @@ test('the estimate before setting up', async () => {
   assert.ok(e.words >= 2400 && e.words < 2420, String(e.words)); // the chapter headings count too
   assert.ok(e.tokens > 2000);
   assert.equal(calls.length, 0, 'the estimate asks Gemini nothing');
+  // What it would cost: without a batch the chapter pass costs twice as much
+  assert.ok(e.cost > 0 && e.costNow >= e.cost);
+  assert.equal(e.batch, false);
 });
 
 test('setting up: passages with vectors, then a summary and notes per chapter', async () => {
@@ -140,6 +145,7 @@ test('setting up: passages with vectors, then a summary and notes per chapter', 
   assert.equal(setup.chapters, 4);
   assert.ok(setup.words >= 2400 && setup.words < 2420);
   assert.equal(setup.tokensOut, 400);
+  assert.ok(setup.cost > 0, 'what it cost is counted');
   assert.ok(setup.tokensIn > 4000);
   const embeds = calls.filter((c) => c.type === 'embed');
   assert.equal(embeds.length, 1);
@@ -205,6 +211,7 @@ test('a question: search terms, both searches, an answer, every sentence checked
   assert.deepEqual(embed.texts, ['Wer ist Kira?', 'Kira']);
   assert.equal(embed.kind, 'query');
   assert.equal(reader.overview(book(sand)).questions.length, 1);
+  assert.ok(q.answer.cost > 0);
 });
 
 test('the page on the book counts again once you change it there', () => {
@@ -223,6 +230,22 @@ test('read: the whole book', () => {
   assert.equal(o.position.limit, total);
   assert.deepEqual(o.people[0].otherNames, ['Die Verräterin']);
   assert.equal(reader.searchBook(book(sand), 'Kira').hits.length, 3);
+});
+
+test('read, and reading it again: a position you set counts, the status stays; back to the whole book', () => {
+  const o = reader.overview(book(sand));
+  const second = o.chapters[1].start;
+  reader.setPosition(book(sand), second);
+  let again = reader.overview(book(sand));
+  assert.equal(book(sand).status, 'read');
+  assert.equal(again.position.rereading, true);
+  assert.equal(again.position.full, false);
+  assert.equal(again.position.limit, second);
+  assert.equal(again.recap.length, 1);
+  reader.setPosition(book(sand), null);
+  again = reader.overview(book(sand));
+  assert.equal(again.position.full, true);
+  assert.equal(again.position.limit, total);
 });
 
 test('a failed step can be tried again and carries on where it stopped', async () => {
@@ -257,6 +280,85 @@ test('a series: the earlier book you read counts in full, this one up to where y
   store.updateBook(sand, { status: 'reading' });
   assert.deepEqual(reader.overview(dust).seriesBooks, []);
   await assert.rejects(reader.ask(dust, { question: 'Wer?' }), { code: 'nothing_read' });
+});
+
+test('the chapter pass as a batch: half the price, collected when Google is done, the rest as single requests', async () => {
+  const light = addBook(505, { title: 'Sternenlicht' });
+  const sent = [];
+  let answer = { state: 'RUNNING', done: false, results: null };
+  reader.useServices({
+    batch: true,
+    gemini: {
+      ...fake,
+      async submitBatch(reqs, name) {
+        sent.push({ reqs, name });
+        return 'batches/b1';
+      },
+      async checkBatch(name) {
+        assert.equal(name, 'batches/b1');
+        return answer;
+      },
+    },
+  });
+  try {
+    reader.startSetup(book(light));
+    await reader.setupsDone();
+    let { setup } = reader.readerInfo(book(light));
+    assert.equal(setup.state, 'chapters');
+    assert.equal(setup.waitingForBatch, true);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].reqs.length, 4);
+    // Every chapter on its own: no names from the chapters before
+    assert.ok(sent[0].reqs.every((r) => /Known characters so far: none yet/.test(r.prompt)));
+
+    // Still running: nothing changes
+    await reader.pollBatches();
+    assert.equal(reader.readerInfo(book(light)).setup.waitingForBatch, true);
+
+    // Done: three chapters came back, the last one failed in the batch
+    const costBefore = reader.readerInfo(book(light)).setup.cost;
+    const results = [];
+    for (const r of sent[0].reqs.slice(0, 3)) results.push(await fake.generate(r));
+    results.push({ error: new GeminiError('gemini_failed', 'failed in the batch') });
+    answer = { state: 'SUCCEEDED', done: true, results };
+    calls.length = 0;
+    await reader.pollBatches();
+    await reader.setupsDone();
+    ({ setup } = reader.readerInfo(book(light)));
+    assert.equal(setup.state, 'ready');
+    assert.equal(setup.waitingForBatch, false);
+    // The failed chapter went as a single request, knowing the names before it
+    const single = calls.filter((c) => c.type === 'generate');
+    assert.equal(single.length, 1);
+    assert.match(single[0].req.prompt, /Chapter 4 of 4/);
+    assert.match(single[0].req.prompt, /Known characters so far: Kira/);
+    // Three chapters at half price and one at full: 3 × 0.5 + 1 = 2.5 single chapters' worth
+    const perChapter = (1000 * 0.75 + 100 * 3.75) / 1e6;
+    assert.ok(Math.abs(setup.cost - costBefore - 2.5 * perChapter) < 1e-9, String(setup.cost - costBefore));
+  } finally {
+    reader.useServices({ gemini: fake, batch: false });
+    store.deleteBook(light);
+  }
+});
+
+test('a batch that fails as a whole: the chapters go as single requests', async () => {
+  const light = addBook(505, { title: 'Sternenlicht' });
+  reader.useServices({
+    batch: true,
+    gemini: { ...fake, submitBatch: async () => 'batches/b2', checkBatch: async () => ({ state: 'EXPIRED', done: true, results: null }) },
+  });
+  try {
+    reader.startSetup(book(light));
+    await reader.setupsDone();
+    await reader.pollBatches();
+    await reader.setupsDone();
+    const { setup } = reader.readerInfo(book(light));
+    assert.equal(setup.state, 'ready');
+    assert.equal(reader.overview(book(light)).chapters.every((c) => c.done), true);
+  } finally {
+    reader.useServices({ gemini: fake, batch: false });
+    store.deleteBook(light);
+  }
 });
 
 test('removing a Lesehilfe takes its passages and search index with it; deleting the book too', () => {

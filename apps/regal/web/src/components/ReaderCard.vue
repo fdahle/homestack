@@ -4,7 +4,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { errorText, formatNumber, showToast } from '../util.js';
+import { errorText, formatCost, formatNumber, showToast } from '../util.js';
 import Icon from '../kit/components/Icon.vue';
 
 const props = defineProps({ book: Object, info: Object });
@@ -81,8 +81,8 @@ function remove() {
     </template>
 
     <template v-else-if="working">
-      <p class="small">{{ t(`reader.states.${setup.state}`, { step: formatNumber(setup.step), steps: formatNumber(setup.steps) }) }}</p>
-      <div v-if="progress !== null" class="progress" :style="{ '--p': progress }"><span></span></div>
+      <p class="small">{{ setup.waitingForBatch ? t('reader.batchWaiting') : t(`reader.states.${setup.state}`, { step: formatNumber(setup.step), steps: formatNumber(setup.steps) }) }}</p>
+      <div v-if="progress !== null && !setup.waitingForBatch" class="progress" :style="{ '--p': progress }"><span></span></div>
     </template>
 
     <template v-else-if="setup">
@@ -90,14 +90,15 @@ function remove() {
         <RouterLink class="btn primary" :to="`/book/${book.id}/lesehilfe`"><Icon name="book-open" />{{ t('reader.open') }}</RouterLink>
       </div>
       <p class="muted small reader-meta">
-        <span>{{ t('reader.tokensUsed', { in: formatNumber(setup.tokensIn), out: formatNumber(setup.tokensOut) }) }}</span>
+        <span>{{ t('reader.costSoFar', { cost: formatCost(setup.cost), tokens: formatNumber(setup.tokensIn + setup.tokensOut) }) }}</span>
         <button v-if="!reasons.length" class="link-btn small" :disabled="busy" @click="again">{{ t('reader.again') }}</button>
         <button class="link-btn small danger" :disabled="busy" @click="remove">{{ t('reader.remove') }}</button>
       </p>
     </template>
 
     <div v-else-if="estimate" class="reader-estimate">
-      <p class="small">{{ t('reader.estimate', { chapters: estimate.chapters, words: formatNumber(estimate.words), tokens: formatNumber(estimate.tokens) }) }}</p>
+      <p class="small">{{ t('reader.estimate', { chapters: estimate.chapters, words: formatNumber(estimate.words), tokens: formatNumber(estimate.tokens), cost: formatCost(estimate.cost) }) }}</p>
+      <p v-if="estimate.batch" class="muted small">{{ t('reader.estimateBatch', { full: formatCost(estimate.costNow) }) }}</p>
       <div class="row-buttons">
         <button class="btn primary" :disabled="busy" @click="start()">{{ t('reader.confirm') }}</button>
         <button class="btn subtle" :disabled="busy" @click="estimate = null">{{ t('cancel') }}</button>
