@@ -138,7 +138,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       const a = document.createElement('a')
       a.href = url
       const date = new Date().toISOString().slice(0, 10)
-      a.download = `mapmarker-backup-${date}.json`
+      a.download = `fernweh-backup-${date}.json`
       a.click()
       URL.revokeObjectURL(url)
     } catch (err) {
@@ -247,7 +247,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = 'mapmarker-export.json'
+      a.download = 'fernweh-export.json'
       a.click()
       URL.revokeObjectURL(url)
     } catch (err) {

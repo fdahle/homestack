@@ -4,7 +4,7 @@
     <!-- Password gate -->
     <div v-if="state === 'password'" class="gate">
       <div class="gate-card">
-        <div class="gate-logo">MapMarker</div>
+        <div class="gate-logo">Fernweh</div>
         <h2>{{ shareMeta?.name || 'Shared map' }}</h2>
         <p class="gate-hint">This link is password protected.</p>
         <form @submit.prevent="submitPassword">
@@ -32,7 +32,7 @@
     <!-- Error states -->
     <div v-else-if="state === 'error'" class="gate">
       <div class="gate-card">
-        <div class="gate-logo">MapMarker</div>
+        <div class="gate-logo">Fernweh</div>
         <p class="gate-error-big">{{ errorMessage }}</p>
         <!-- A missing or expired link stays that way; retrying only helps with transient failures. -->
         <button v-if="errorRetryable" class="gate-btn" @click="requestShare()">Retry</button>
@@ -141,7 +141,7 @@
     <!-- Loading -->
     <div v-else class="gate">
       <div class="gate-card">
-        <div class="gate-logo">MapMarker</div>
+        <div class="gate-logo">Fernweh</div>
         <p class="loading-text">Loading…</p>
       </div>
     </div>

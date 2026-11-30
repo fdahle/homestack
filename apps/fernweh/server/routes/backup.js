@@ -13,7 +13,7 @@ router.use(requireAuth)
 router.get('/', (_req, res) => {
   const categories = db.prepare('SELECT id, name, color, created_at FROM categories').all()
   const collections = db.prepare('SELECT id, name, description, start_date, end_date, color, is_trip, show_route_line, show_exact_route, created_at FROM collections').all()
-  const persons = db.prepare('SELECT id, name, first_name, last_name, color, address_marker_id, created_at FROM persons').all()
+  const persons = db.prepare('SELECT id, name, first_name, last_name, color, address_marker_id, created_at, stammtisch_friend_id, stammtisch_address, stammtisch_address_found, stammtisch_gone FROM persons').all()
   const rawMarkers = db.prepare('SELECT ' + MARKER_BACKUP_FIELDS.join(',') + ' FROM markers').all()
 
   const catLinks = db.prepare('SELECT marker_id, category_id FROM marker_categories').all()
@@ -56,6 +56,11 @@ router.get('/', (_req, res) => {
     persons,
     markers,
     trip_waypoints,
+    // Which friends the sync leaves out (deleted here) and the collection it puts addresses in.
+    stammtisch: {
+      ignored: db.prepare('SELECT friend_id FROM stammtisch_ignored').all().map((r) => r.friend_id),
+      collection_id: Number(db.prepare('SELECT value FROM app_settings WHERE key = ?').get('stammtisch_collection_id')?.value) || null,
+    },
   })
 })
 
@@ -97,6 +102,8 @@ router.post('/restore', express.json({ limit: '100mb' }), (req, res) => {
     db.exec('DELETE FROM persons')
     db.exec('DELETE FROM collections')
     db.exec('DELETE FROM categories')
+    db.exec('DELETE FROM stammtisch_ignored')
+    db.prepare('DELETE FROM app_settings WHERE key = ?').run('stammtisch_collection_id')
 
     const catMap = {}
     const insCategory = db.prepare("INSERT INTO categories (name, color, created_at) VALUES (?, ?, COALESCE(?, datetime('now')))")
@@ -118,9 +125,13 @@ router.post('/restore', express.json({ limit: '100mb' }), (req, res) => {
     }
 
     const perMap = {}
-    const insPerson = db.prepare("INSERT INTO persons (name, first_name, last_name, color, created_at) VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')))")
+    const insPerson = db.prepare("INSERT INTO persons (name, first_name, last_name, color, created_at, stammtisch_friend_id, stammtisch_address, stammtisch_address_found, stammtisch_gone) VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, ?)")
+    const flag = (value) => value == null ? null : value ? 1 : 0
     for (const p of persons) {
-      const { lastInsertRowid } = insPerson.run(p.name.trim(), p.first_name?.trim() || p.name.trim(), p.last_name?.trim() || null, p.color || '#8b5cf6', p.created_at)
+      const { lastInsertRowid } = insPerson.run(
+        p.name.trim(), p.first_name?.trim() || p.name.trim(), p.last_name?.trim() || null, p.color || '#8b5cf6', p.created_at,
+        p.stammtisch_friend_id ?? null, p.stammtisch_address ?? null, flag(p.stammtisch_address_found), flag(p.stammtisch_gone) ?? 0,
+      )
       perMap[p.id] = lastInsertRowid
     }
 
@@ -154,6 +165,11 @@ router.post('/restore', express.json({ limit: '100mb' }), (req, res) => {
         updPersonAddr.run(markerMap[p.address_marker_id], perMap[p.id])
       }
     }
+
+    const insIgnored = db.prepare('INSERT OR IGNORE INTO stammtisch_ignored (friend_id) VALUES (?)')
+    for (const id of data.stammtisch?.ignored ?? []) insIgnored.run(id)
+    const friendsCollection = colMap[data.stammtisch?.collection_id]
+    if (friendsCollection != null) db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run('stammtisch_collection_id', String(friendsCollection))
 
     const insWaypoint = db.prepare(
       'INSERT OR IGNORE INTO trip_waypoints (collection_id, from_marker_id, to_marker_id, mode, via_points) VALUES (?, ?, ?, ?, ?)'

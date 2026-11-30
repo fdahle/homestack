@@ -95,15 +95,15 @@ Behind Authelia (see [deploy/README.md](../../deploy/README.md#one-login-for-all
 
 ```sh
 secret=$(openssl rand -hex 32)
-echo "AUTH_PROXY_SECRET=$secret" >> /srv/docker/homestack/fernweh/.env
+echo "AUTH_PROXY_SECRET=$secret" >> /srv/docker/homestack/apps/fernweh/.env
 echo "proxy_set_header X-Auth-Proxy-Secret \"$secret\";" > /etc/nginx/homestack-secrets/fernweh.conf
 chmod 640 /etc/nginx/homestack-secrets/fernweh.conf
-cp fernweh/deploy/places.fdahle.de.conf /etc/nginx/sites-available/
+cp apps/fernweh/deploy/places.fdahle.de.conf /etc/nginx/sites-available/
 nginx -t && systemctl reload nginx
-cd /srv/docker/homestack/fernweh && docker compose up -d
+cd /srv/docker/homestack/apps/fernweh && docker compose up -d
 ```
 
-With `AUTH_PROXY_SECRET` set, the API trusts `Remote-User` only together with the right secret (compared in constant time) and makes an account for each person the first time (the design kit's login). Fernweh keeps one map, so everyone Authelia lets through shares it; to narrow that down, list the logins that may use it in `AUTH_PROXY_USERS` (for example `AUTH_PROXY_USERS=felix`, comma-separated, any case), and others get a 403. Every other request to the API gets a 403, a session cookie alone included. The login page, signing out and the password change disappear (Settings → Account says you're signed in through the server's login). When the Authelia login runs out, the app reloads itself (at most once a minute) and lands on Authelia's login page. Shared map views stay public: Authelia must let `/share/…`, `/api/public/share/…`, the built files under `/assets/`, and the icons, `manifest.webmanifest` and `sw.js` through without a login (a bypass rule for places.fdahle.de in [deploy/authelia.yml](../../deploy/authelia.yml)). Your places and the accounts stay; leave `AUTH_PROXY_SECRET` empty again and Fernweh asks for a user name and password as before.
+With `AUTH_PROXY_SECRET` set, the API trusts `Remote-User` only together with the right secret (compared in constant time) and makes an account for each person the first time (the design kit's login). Fernweh keeps one map, so everyone Authelia lets through shares it; to narrow that down, list the logins that may use it in `AUTH_PROXY_USERS` (for example `AUTH_PROXY_USERS=felix`, comma-separated, any case), and others get a 403. Every other request to the API gets a 403, a session cookie alone included. The login page, signing out and the password change disappear (Settings → Account says you're signed in through the server's login). When the Authelia login runs out, the app reloads itself (at most once a minute) and lands on Authelia's login page. Shared map views stay public: Authelia must let `/share/…`, `/api/public/share/…`, the built files under `/assets/`, and the icons, `manifest.webmanifest`, `sw.js` and `theme-init.js` through without a login (a bypass rule for places.fdahle.de in [deploy/authelia.yml](../../deploy/authelia.yml)). Your places and the accounts stay; leave `AUTH_PROXY_SECRET` empty again and Fernweh asks for a user name and password as before.
 
 ### Friends from Stammtisch
 

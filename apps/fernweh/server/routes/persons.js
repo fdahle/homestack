@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import db from '../db.js'
 import { requireAuth } from '../middleware/auth.js'
+import { validColor } from '../utils/validation.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -31,7 +32,7 @@ router.post('/', (req, res) => {
   const { first_name, last_name, color, address_marker_id } = req.body
   if (typeof first_name !== 'string' || !first_name.trim()) return res.status(400).json({ error: 'First name required' })
 
-  if ((last_name != null && typeof last_name !== 'string') || (color && !/^#[\da-f]{6}$/i.test(color))) return res.status(400).json({ error: 'Invalid name or color' })
+  if ((last_name != null && typeof last_name !== 'string') || !validColor(color)) return res.status(400).json({ error: 'Invalid name or color' })
   if (address_marker_id != null && (!Number.isSafeInteger(address_marker_id) || !db.prepare('SELECT id FROM markers WHERE id=?').get(address_marker_id))) return res.status(400).json({ error: 'Address marker not found' })
   const displayName = [first_name.trim(), last_name?.trim()].filter(Boolean).join(' ')
 
@@ -50,7 +51,7 @@ router.put('/:id', (req, res) => {
   const { first_name, last_name, color, address_marker_id } = req.body
   if (typeof first_name !== 'string' || !first_name.trim()) return res.status(400).json({ error: 'First name required' })
 
-  if ((last_name != null && typeof last_name !== 'string') || (color && !/^#[\da-f]{6}$/i.test(color))) return res.status(400).json({ error: 'Invalid name or color' })
+  if ((last_name != null && typeof last_name !== 'string') || !validColor(color)) return res.status(400).json({ error: 'Invalid name or color' })
   if (address_marker_id != null && (!Number.isSafeInteger(address_marker_id) || !db.prepare('SELECT id FROM markers WHERE id=?').get(address_marker_id))) return res.status(400).json({ error: 'Address marker not found' })
   const displayName = [first_name.trim(), last_name?.trim()].filter(Boolean).join(' ')
 

@@ -146,7 +146,7 @@ onMounted(async () => {
       attempted.add(m.id)
       let country = null
       try {
-        country = countryName((await reverseGeocode(m.lat, m.lng, { zoom: 3, addressdetails: 1 }, { signal: controller.signal })).address)
+        country = countryName((await reverseGeocode(m.lat, m.lng, { zoom: 3, addressdetails: 1 }, { signal: controller.signal }))?.address)
       } catch {
         if (controller.signal.aborted) return
       }

@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import db from '../db.js'
 import { requireAuth } from '../middleware/auth.js'
+import { validColor } from '../utils/validation.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -11,7 +12,7 @@ router.get('/', (_req, res) => {
 
 router.post('/', (req, res) => {
   const { name, color } = req.body
-  if (color && !/^#[\da-f]{6}$/i.test(color)) return res.status(400).json({ error: 'Invalid color' })
+  if (!validColor(color)) return res.status(400).json({ error: 'Invalid color' })
   if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Name required' })
 
   const { lastInsertRowid } = db
@@ -27,7 +28,7 @@ router.put('/:id', (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Not found' })
 
   const { name, color } = req.body
-  if (color && !/^#[\da-f]{6}$/i.test(color)) return res.status(400).json({ error: 'Invalid color' })
+  if (!validColor(color)) return res.status(400).json({ error: 'Invalid color' })
   if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Name required' })
 
   db.prepare('UPDATE categories SET name=?, color=? WHERE id=?').run(name.trim(), color || '#3b82f6', id)

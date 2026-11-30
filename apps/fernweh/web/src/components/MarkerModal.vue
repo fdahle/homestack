@@ -156,13 +156,13 @@
               <input id="marker-visited" type="checkbox" v-model="visitedChecked" style="width:auto" />
               Yes
             </label>
-            <input v-model="visitedDate" type="date" class="visited-date" aria-label="Visited on" :style="{ visibility: visitedChecked ? 'visible' : 'hidden' }" />
+            <input v-model="visitedDate" :type="textDates.visited ? 'text' : 'date'" :placeholder="textDates.visited ? 'e.g. 2024 or 2024-06' : undefined" class="visited-date" aria-label="Visited on" :style="{ visibility: visitedChecked ? 'visible' : 'hidden' }" />
           </div>
         </div>
 
         <div v-if="!visitedChecked" class="field">
           <label for="marker-planned">Planned for <span class="optional">(wishlist)</span></label>
-          <input id="marker-planned" v-model="form.planned_at" type="date" />
+          <input id="marker-planned" v-model="form.planned_at" :type="textDates.planned ? 'text' : 'date'" :placeholder="textDates.planned ? 'e.g. 2024 or 2024-06' : undefined" />
         </div>
 
         <div v-if="styleStore.showRatings" class="field rating-fav-row">
@@ -421,6 +421,10 @@ const confirmDelete = ref(false)
 const useCoordLink = ref(false)
 const visitedChecked = ref(false)
 const visitedDate = ref('')
+// A date picker shows a year (2024) or a month (2024-06) as empty and clears it on the first
+// change, so places stored with one get a plain text field for that date instead.
+const textDates = ref({ visited: false, planned: false })
+const partialDate = (value) => /^\d{4}(-\d{2})?$/.test(value || '')
 const addressLine = ref(null)
 const addressLoading = ref(false)
 
@@ -596,6 +600,7 @@ onMounted(async () => {
     }
     visitedChecked.value = !!props.marker.visited_at
     visitedDate.value = (props.marker.visited_at && props.marker.visited_at !== 'yes') ? props.marker.visited_at.slice(0, 10) : ''
+    textDates.value = { visited: partialDate(visitedDate.value), planned: partialDate(form.value.planned_at) }
     useCoordLink.value = !!props.marker.use_coords
 
     imageSearchQuery.value = form.value.label
@@ -604,11 +609,11 @@ onMounted(async () => {
     addressLoading.value = true
     try {
       const data = await reverseGeocode(props.marker.lat, props.marker.lng, { addressdetails: 1, namedetails: 1 }, { signal: lookup.signal })
-      const geocoded = formatAddress(data.address) || null
+      const geocoded = formatAddress(data?.address) || null
       addressLine.value = geocoded
       if (!useCoordLink.value && !form.value.address && geocoded) autoFill('address', geocoded)
       // Pre-fill the image search query with the place name for later use
-      if (!imageSearchQuery.value) imageSearchQuery.value = data.namedetails?.['name:en'] || data.namedetails?.name || data.name || ''
+      if (!imageSearchQuery.value) imageSearchQuery.value = data?.namedetails?.['name:en'] || data?.namedetails?.name || data?.name || ''
     } catch { /* silent */ }
     finally { addressLoading.value = false }
   } else if (props.latlng) {
@@ -638,10 +643,10 @@ onMounted(async () => {
     addressLoading.value = true
     try {
       const data = await reverseGeocode(props.latlng.lat, props.latlng.lng, { addressdetails: 1 }, { signal: lookup.signal })
-      const geocoded = formatAddress(data.address) || null
+      const geocoded = formatAddress(data?.address) || null
       if (!form.value.address && geocoded) autoFill('address', geocoded)
       // Stored now so statistics never need to look it up later.
-      const country = countryName(data.address)
+      const country = countryName(data?.address)
       if (country) autoFill('country', country)
     } catch { /* silent */ }
     finally { addressLoading.value = false }

@@ -10,8 +10,12 @@ export function requireObject(value, label = 'Data') {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(`${label} must be an object`)
 }
 export function validId(id) { return Number.isSafeInteger(id) && id > 0 }
+// Empty, or a six-digit hex color as text (the regex alone would let ['#123456'] through).
+export function validColor(color) {
+  return !color || (typeof color === 'string' && /^#[\da-f]{6}$/i.test(color))
+}
 export function validateColor(color) {
-  if (color && !/^#[\da-f]{6}$/i.test(color)) throw invalid('Invalid color')
+  if (!validColor(color)) throw invalid('Invalid color')
 }
 // Stored like SQLite's datetime('now'); ISO strings (older restores) would sort above those values.
 export function sqliteTimestamp(value) {

@@ -95,6 +95,39 @@ test('backup round-trip retains marker fields, relations, addresses and waypoint
   assert.deepEqual(segments[0].via_points, [{ lat: 51, lng: 4 }])
 })
 
+test('backup round-trip keeps the Stammtisch links, ignored friends and friends collection', async () => {
+  const friends = (await request('collections', 'POST', { name: 'Freunde' })).data
+  const person = (await request('persons', 'POST', { first_name: 'Linked' })).data
+  db.prepare('UPDATE persons SET stammtisch_friend_id=7, stammtisch_address=?, stammtisch_address_found=1 WHERE id=?').run('Berlin', person.id)
+  db.prepare('INSERT INTO stammtisch_ignored (friend_id) VALUES (9)').run()
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('stammtisch_collection_id', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(friends.id))
+  try {
+    const backup = (await request('backup')).data
+    assert.deepEqual(backup.stammtisch, { ignored: [9], collection_id: friends.id })
+    db.prepare('INSERT INTO stammtisch_ignored (friend_id) VALUES (10)').run()
+    assert.equal((await request('backup/restore', 'POST', backup)).status, 200)
+    const restored = db.prepare('SELECT * FROM persons').get()
+    assert.equal(restored.stammtisch_friend_id, 7)
+    assert.equal(restored.stammtisch_address, 'Berlin')
+    assert.equal(restored.stammtisch_address_found, 1)
+    assert.deepEqual(db.prepare('SELECT friend_id FROM stammtisch_ignored').all().map(r => r.friend_id), [9])
+    const newFriends = db.prepare("SELECT id FROM collections WHERE name='Freunde'").get().id
+    assert.equal(db.prepare("SELECT value FROM app_settings WHERE key='stammtisch_collection_id'").get().value, String(newFriends))
+    // Two persons claiming one friend would break the unique index: refused before anything changes.
+    const bad = structuredClone(backup)
+    bad.persons.push({ ...bad.persons[0], id: bad.persons[0].id + 1000 })
+    assert.equal((await request('backup/restore', 'POST', bad)).status, 400)
+  } finally {
+    db.exec("DELETE FROM stammtisch_ignored; DELETE FROM app_settings WHERE key='stammtisch_collection_id'")
+  }
+})
+
+test('colors that are not text are refused, not a server error', async () => {
+  assert.equal((await request('categories', 'POST', { name: 'Odd', color: ['#123456'] })).status, 400)
+  assert.equal((await request('persons', 'POST', { first_name: 'Odd', color: ['#123456'] })).status, 400)
+  assert.equal((await request('collections', 'POST', { name: 'Odd', color: ['#123456'] })).status, 400)
+})
+
 test('invalid backups are rejected before replacing data', async () => {
   await request('markers', 'POST', marker)
   const backup = (await request('backup')).data

@@ -263,6 +263,7 @@ test('without STAMMTISCH_URL and token the import is off', () => {
   assert.deepEqual(stammtischStatus(stammtischConfig({})), { enabled: false })
   assert.equal(stammtischConfig({ STAMMTISCH_URL: 'http://stammtisch:3000', STAMMTISCH_LINK_TOKEN: 'x' }).hours, 6)
   assert.equal(stammtischConfig({ STAMMTISCH_URL: 'http://stammtisch:3000', STAMMTISCH_LINK_TOKEN: 'x', STAMMTISCH_SYNC_HOURS: '12' }).hours, 12)
+  assert.equal(stammtischConfig({ STAMMTISCH_URL: 'http://stammtisch:3000', STAMMTISCH_LINK_TOKEN: 'x', STAMMTISCH_SYNC_HOURS: '1000' }).hours, 576)
 })
 
 test('the Nominatim geocoder sends a User-Agent, waits between requests and caches by query', async () => {

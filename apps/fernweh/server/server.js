@@ -1,7 +1,7 @@
 // The settings come from the environment: Docker Compose's, or `npm start` / `npm run dev`, which
 // read .env and the homestack.env all homestack apps share (HOMESTACK_APPS), like every app here.
 import { fileURLToPath } from 'url'
-import { join, dirname } from 'path'
+import { basename, join, dirname } from 'path'
 
 // SESSION_SECRET signed the old login cookies; the kit's sessions keep their key in the database.
 if (process.env.SESSION_SECRET) console.warn('SESSION_SECRET is no longer used; it can go from .env.')
@@ -111,7 +111,11 @@ const DIST = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }))
 // Hashed build assets never change; a missing one (old tab after a redeploy) must 404, not get index.html.
 app.use('/assets', express.static(join(DIST, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }))
-app.use(express.static(DIST, { index: false }))
+// The service worker is checked on every visit, so a new one is picked up at once.
+app.use(express.static(DIST, {
+  index: false,
+  setHeaders: (res, path) => { if (basename(path) === 'sw.js') res.setHeader('Cache-Control', 'no-cache') },
+}))
 app.get('/{*path}', (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(join(DIST, 'index.html')))
 
 app.use((err, _req, res, _next) => {

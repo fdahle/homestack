@@ -29,8 +29,10 @@ export function stammtischConfig(env = process.env) {
   // Stammtisch in the browser: STAMMTISCH_PUBLIC_URL, else its address in HOMESTACK_APPS
   const listed = env === process.env ? homestackApps().find((a) => a.id === 'stammtisch')?.url : null
   const publicUrl = String(env.STAMMTISCH_PUBLIC_URL || '').trim().replace(/\/+$/, '') || listed || null
+  // At most 24 days: setInterval cannot wait longer than 2^31 ms (about 596 hours) and would
+  // otherwise run the sync again at once, over and over.
   const hours = Number(env.STAMMTISCH_SYNC_HOURS)
-  return { enabled: Boolean(url && token), url, token, publicUrl, hours: hours > 0 ? hours : 6 }
+  return { enabled: Boolean(url && token), url, token, publicUrl, hours: hours > 0 ? Math.min(hours, 24 * 24) : 6 }
 }
 
 // --- settings ---
