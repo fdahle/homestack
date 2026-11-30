@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nameKey, ownedGame, planSteam, steamChanges, steamIdInput } from './steam.js';
+import { nameKey, ownedGame, planSteam, steamChanges, steamIdInput, syncHours } from './steam.js';
 
 const TODAY = '2026-11-23';
 const utcDay = (d) => d.toISOString().slice(0, 10);
@@ -84,4 +84,14 @@ test('which game is which: linked before, the same IGDB game, else the same name
 test('name keys', () => {
   assert.equal(nameKey('The Witcher® 3: Wild Hunt'), 'the witcher 3 wild hunt');
   assert.equal(nameKey('Pokémon™ Smaragd'), 'pokemon smaragd');
+});
+
+test('sync hours: 6 unless set, an empty value counts as not set, 0 turns the timer off', () => {
+  assert.equal(syncHours(undefined), 6);
+  assert.equal(syncHours(''), 6);
+  assert.equal(syncHours(' '), 6);
+  assert.equal(syncHours('12'), 12);
+  assert.equal(syncHours('0'), 0);
+  assert.equal(syncHours('-3'), 0);
+  assert.equal(syncHours('abc'), 0);
 });

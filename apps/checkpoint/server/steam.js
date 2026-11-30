@@ -11,7 +11,9 @@
 export const STEAM_API_KEY = process.env.STEAM_API_KEY || '';
 export const STEAM_ID = (process.env.STEAM_ID || '').trim();
 export const STEAM_ENABLED = Boolean(STEAM_API_KEY && STEAM_ID);
-export const STEAM_SYNC_HOURS = Math.max(0, Number(process.env.STEAM_SYNC_HOURS ?? 6) || 0);
+// Every 6 hours unless set; empty counts as not set, 0 syncs only from the Steam page
+export const syncHours = (value) => (String(value ?? '').trim() === '' ? 6 : Math.max(0, Number(value) || 0));
+export const STEAM_SYNC_HOURS = syncHours(process.env.STEAM_SYNC_HOURS);
 
 export class SteamError extends Error {
   constructor(code, message = code) {

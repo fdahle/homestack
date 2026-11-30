@@ -84,9 +84,10 @@ function notesInput() {
   clearTimeout(notesTimer);
   notesTimer = setTimeout(saveNotes, 1200);
 }
+let deleted = false; // after deleting, leaving the page saves nothing (it would only get a 404)
 function saveNotes() {
   clearTimeout(notesTimer);
-  if (game.value && form.value.notes !== (game.value.notes || '')) save({ notes: form.value.notes });
+  if (game.value && !deleted && form.value.notes !== (game.value.notes || '')) save({ notes: form.value.notes });
 }
 onBeforeUnmount(saveNotes);
 
@@ -173,13 +174,15 @@ const list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 async function saveEdit() {
   const e = editing.value;
   await save({ name: e.name, releaseDate: e.releaseDate || null, developer: e.developer, platforms: list(e.platforms), genres: list(e.genres) });
-  editing.value = null;
+  // Not saved: the form stays open with what you typed
+  if (saveState.value !== '') editing.value = null;
 }
 
 async function remove() {
   if (!confirm(t('game.deleteConfirm', { name: game.value.name }))) return;
   try {
     await api(`/games/${game.value.id}`, { method: 'DELETE' });
+    deleted = true;
     gameChange.value = { id: game.value.id, deleted: true };
     showToast(t('game.deleted'));
     router.replace('/');

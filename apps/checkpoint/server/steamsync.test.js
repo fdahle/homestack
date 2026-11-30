@@ -84,3 +84,16 @@ test('a private profile is an error in the result, not a crash, and changes noth
   assert.equal(result.error, 'steam_private');
   assert.deepEqual(store.allGames(), before);
 });
+
+test('two Steam games for the same game: the first is linked, the second stays hidden', async () => {
+  const id = store.insertGame({ name: 'Doom', status: 'backlog', played_on: [] });
+  // Straight into the library, without a sync linking them by name first
+  store.saveSteamLibrary([
+    { appid: 2280, name: 'DOOM', minutes: 300, deck_minutes: 0, last_played: null },
+    { appid: 379720, name: 'Doom', minutes: 60, deck_minutes: 0, last_played: null },
+  ]);
+  const { added, linked } = await importSteam([2280, 379720]);
+  assert.deepEqual([added.length, linked], [0, 1]);
+  assert.equal(store.getGame(id).steam_appid, 2280);
+  assert.equal(store.steamWaiting().find((g) => g.appid === 379720).hidden, 1);
+});

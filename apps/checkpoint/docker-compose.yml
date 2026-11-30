@@ -21,8 +21,12 @@ services:
       STEAM_API_KEY: ${STEAM_API_KEY:-}
       STEAM_ID: ${STEAM_ID:-}
       STEAM_SYNC_HOURS: ${STEAM_SYNC_HOURS:-6}
+      # Start: the token it asks for what you're playing with (one per app, separated by spaces)
+      LINK_TOKEN: ${LINK_TOKEN:-}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - checkpoint-data:/data

@@ -81,6 +81,8 @@ export async function importSteam(appids) {
       if (existing.steam_appid) store.setSteamHidden(s.appid, true);
       else {
         store.updateGame(existing.id, steamChanges(existing, s, today));
+        // Linked now: a second Steam game for the same one is a copy (above), not a new link
+        existing.steam_appid = s.appid;
         linked++;
       }
       continue;

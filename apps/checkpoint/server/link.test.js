@@ -1,0 +1,111 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// A database of its own in a temporary folder (db.js opens DATA_DIR when it's imported)
+const dataDir = mkdtempSync(join(tmpdir(), 'checkpoint-link-'));
+process.env.DATA_DIR = dataDir;
+const store = await import('./db.js');
+const { mountLinkApi } = await import('./link.js');
+const { createAuth } = await import('./kit/auth.js');
+const { createApp, mountAccount } = await import('./kit/http.js');
+
+after(() => {
+  store.db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const TOKEN = 'a'.repeat(64);
+// Noon UTC, so the day is the same in any time zone the tests run in
+const changed = (id, day) => store.db.prepare('UPDATE games SET updated_at = ? WHERE id = ?').run(`${day}T12:00:00.000Z`, id);
+const add = (name, day, fields = {}) => {
+  const id = store.insertGame({ name, status: 'playing', played_on: [], ...fields });
+  changed(id, day);
+  return id;
+};
+
+// Steam's day counts over the entry's: Hades was changed long ago but played on Steam yesterday
+const hades = add('Hades', '2026-01-10', { steam_appid: 1145360, steam_last_played: '2026-11-29', cover_file: '1-abc.jpg' });
+const zelda = add('Zelda', '2026-11-28');
+// Linked to Steam but never played there: the entry's day
+const celeste = add('Celeste', '2026-11-27', { steam_appid: 504230 });
+// The same day as Zelda's change, but changed earlier that day
+const doom = add('Doom', '2026-11-20');
+store.db.prepare('UPDATE games SET updated_at = ? WHERE id = ?').run('2026-11-28T08:00:00.000Z', doom);
+const older = [];
+for (let i = 1; i <= 6; i++) older.push(add(`Alt ${i}`, `2026-10-${String(10 + i).padStart(2, '0')}`));
+// Not being played: never in the answer, however recent
+for (const status of ['wishlist', 'backlog', 'finished', 'completed', 'dropped']) add(status, '2026-11-30', { status, steam_last_played: '2026-11-30' });
+
+// The app as server.js puts it together: the link API first, then the login for the rest
+async function start({ token = TOKEN } = {}) {
+  const app = createApp();
+  mountLinkApi(app, { token, games: store.playingNow });
+  mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'checkpoint_session' }), users: store.users, protect: ['/api', '/covers'] });
+  app.get('/api/games', (req, res) => res.json(store.listGames()));
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = (path, headers = {}) => fetch(base + path, { headers });
+  return { call, close: () => server.close() };
+}
+
+async function withApp(options, fn) {
+  const s = await start(options);
+  try {
+    await fn(s.call);
+  } finally {
+    s.close();
+  }
+}
+
+test('server.js compiles', () => {
+  execFileSync(process.execPath, ['--check', fileURLToPath(new URL('./server.js', import.meta.url))]);
+});
+
+test('without LINK_TOKEN the endpoint is not there', () =>
+  withApp({ token: '' }, async (call) => {
+    assert.equal((await call('/api/link/today')).status, 404);
+    assert.equal((await call('/api/link/today', { authorization: `Bearer ${TOKEN}` })).status, 404);
+  }));
+
+test('a missing or wrong token gets a 401', () =>
+  withApp({}, async (call) => {
+    for (const authorization of [undefined, '', 'Bearer ', `Bearer ${TOKEN.slice(1)}`, `Bearer ${'b'.repeat(64)}`, TOKEN]) {
+      const res = await call('/api/link/today?user=felix', authorization === undefined ? {} : { authorization });
+      assert.equal(res.status, 401, `authorization: ${authorization}`);
+      assert.deepEqual(await res.json(), { error: 'wrong_token' });
+    }
+  }));
+
+test('the games being played, the last played first, at most 8, with only these fields', () =>
+  withApp({ token: `other-token ${TOKEN}` }, async (call) => {
+    const res = await call('/api/link/today?user=felix', { authorization: `Bearer ${TOKEN}` });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const { games, ...rest } = await res.json();
+    assert.deepEqual(rest, {});
+    assert.deepEqual(games.map((g) => g.id), [hades, zelda, doom, celeste, ...older.slice(2).reverse()]);
+    for (const g of games) assert.deepEqual(Object.keys(g).sort(), ['cover', 'id', 'last_played', 'name', 'path']);
+    assert.deepEqual(games[0], { id: hades, name: 'Hades', cover: '/covers/1-abc.jpg', path: `/game/${hades}`, last_played: '2026-11-29' });
+    assert.deepEqual(games[1], { id: zelda, name: 'Zelda', cover: null, path: `/game/${zelda}`, last_played: '2026-11-28' });
+    assert.equal(games[3].last_played, '2026-11-27');
+    assert.equal(games[4].last_played, '2026-10-16');
+  }));
+
+test('the limit, and the Steam sync changing a game doesn\'t move it up', () => {
+  assert.equal(store.playingNow(2).length, 2);
+  store.updateGame(older[0], { steam_minutes: 600 }, { touch: false });
+  assert.equal(store.playingNow().at(-1).id, older[2]);
+});
+
+test('the link API sits before the login, and the token opens nothing else', () =>
+  withApp({}, async (call) => {
+    assert.equal((await call('/api/games', { authorization: `Bearer ${TOKEN}` })).status, 401);
+    assert.equal((await call('/covers/1-abc.jpg', { authorization: `Bearer ${TOKEN}` })).status, 401);
+  }));

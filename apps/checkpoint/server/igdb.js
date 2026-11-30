@@ -159,12 +159,43 @@ export async function igdbIdsForSteam(appids) {
 const IMAGE_ID = /^[a-z0-9]{1,40}$/i;
 export const isImageId = (imageId) => IMAGE_ID.test(String(imageId || ''));
 
-export async function fetchImage(imageId, size = 'cover_big_2x') {
+// At most this much is read of an image, and redirects are followed only to IGDB's own hosts
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_HOST = /(^|\.)igdb\.com$/;
+
+export async function fetchImage(imageId, size = 'cover_big_2x', { fetch = globalThis.fetch } = {}) {
   if (!isImageId(imageId)) throw new IgdbError('not_found');
-  const res = await fetch(`https://images.igdb.com/igdb/image/upload/t_${size}/${imageId}.jpg`, { signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) {
-    await res.body?.cancel();
-    throw new IgdbError(res.status === 404 ? 'not_found' : 'igdb_failed', `IGDB image answered ${res.status}`);
+  let url = `https://images.igdb.com/igdb/image/upload/t_${size}/${imageId}.jpg`;
+  for (let hop = 0; hop < 5; hop++) {
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+    const location = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && location) {
+      await res.body?.cancel();
+      const next = new URL(location, url);
+      if (next.protocol !== 'https:' || next.port || !IMAGE_HOST.test(next.hostname)) throw new IgdbError('igdb_failed', `IGDB image redirects to ${next.host}`);
+      url = next.href;
+      continue;
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new IgdbError(res.status === 404 ? 'not_found' : 'igdb_failed', `IGDB image answered ${res.status}`);
+    }
+    return readCapped(res, MAX_IMAGE_BYTES);
   }
-  return Buffer.from(await res.arrayBuffer());
+  throw new IgdbError('igdb_failed', 'IGDB image: too many redirects');
+}
+
+async function readCapped(res, max) {
+  if (Number(res.headers.get('content-length')) > max) {
+    await res.body?.cancel();
+    throw new IgdbError('igdb_failed', 'IGDB image is too large');
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > max) throw new IgdbError('igdb_failed', 'IGDB image is too large'); // leaving the loop cancels the stream
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }

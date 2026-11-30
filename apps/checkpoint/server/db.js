@@ -72,6 +72,9 @@ db.exec(`
 
 export const now = () => new Date().toISOString();
 
+// SQLITE_CONSTRAINT_UNIQUE: a row that is already there (two requests adding the same at once)
+export const isUniqueError = (err) => err?.errcode === 2067;
+
 // 'YYYY-MM-DD' in the server's time zone (TZ), not UTC
 export function localDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -168,6 +171,30 @@ export function updateGame(id, fields, { touch = true } = {}) {
 }
 
 export const deleteGame = (id) => db.prepare('DELETE FROM games WHERE id = ?').run(id).changes > 0;
+
+// --- for Start (GET /api/link/today) ---
+
+// The games you're playing, the last played first: Steam's day if Steam knows it, else the day of
+// your last change to the entry (the Steam sync doesn't count as one, see updateGame). Ties go to
+// the entry changed last.
+export function playingNow(limit = 8) {
+  const rows = db.prepare("SELECT id, name, cover_file, steam_last_played, updated_at FROM games WHERE status = 'playing'").all();
+  const changed = (g) => {
+    const d = new Date(g.updated_at);
+    return Number.isNaN(d.getTime()) ? null : localDate(d);
+  };
+  return rows
+    .map((g) => ({ ...g, last_played: g.steam_last_played || changed(g) }))
+    .sort((a, b) => (b.last_played || '').localeCompare(a.last_played || '') || b.updated_at.localeCompare(a.updated_at) || b.id - a.id)
+    .slice(0, limit)
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      cover: g.cover_file ? `/covers/${g.cover_file}` : null,
+      path: `/game/${g.id}`,
+      last_played: g.last_played,
+    }));
+}
 
 // Platforms you have played on, most used first (suggestions for "played on")
 export const usedPlatforms = () => db.prepare(`SELECT p.value AS name, COUNT(*) AS n FROM games, json_each(games.played_on) p
