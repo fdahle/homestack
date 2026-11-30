@@ -1,0 +1,135 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { api, session } from '../kit/api.js';
+import { APPS, otherApps } from '../kit/links.js';
+import { lang, t } from '../i18n.js';
+import { isoDate } from '../kit/util.js';
+import { cardFor } from '../today.js';
+import TopBar from '../kit/components/TopBar.vue';
+import Icon from '../kit/components/Icon.vue';
+
+// The apps from HOMESTACK_APPS as big tiles, and "Heute" from the apps that answer it.
+const sections = ref(null); // null while loading
+const failed = ref(false);
+const loadedAt = ref(0);
+const today = ref(isoDate());
+const broken = ref({}); // apps whose icon didn't load: their first letter instead
+const now = ref(new Date()); // for the greeting, so a tab kept open says good evening later on
+
+// One ask at a time: coming back to the tab while the first is still slow doesn't ask again
+let loading = null;
+function load() {
+  loading ??= (async () => {
+    try {
+      const data = await api('/today');
+      sections.value = data.sections;
+      failed.value = false;
+    } catch {
+      failed.value = true;
+      sections.value ??= [];
+    }
+    today.value = isoDate();
+    loadedAt.value = Date.now();
+  })().finally(() => {
+    loading = null;
+  });
+  return loading;
+}
+
+// Coming back to the page (the app from the background, the tab) after a while: fresh, since
+// what's due changes with the day
+function onVisible() {
+  if (document.visibilityState === 'visible' && Date.now() - loadedAt.value > 5 * 60_000) load();
+}
+let clock;
+onMounted(() => {
+  load();
+  document.addEventListener('visibilitychange', onVisible);
+  clock = setInterval(() => (now.value = new Date()), 60_000);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisible);
+  clearInterval(clock);
+});
+
+const greeting = computed(() => {
+  const h = now.value.getHours();
+  const word = h < 5 ? 'night' : h < 11 ? 'morning' : h < 18 ? 'day' : h < 23 ? 'evening' : 'night';
+  const first = (session.user?.display_name || '').split(' ')[0];
+  const name = first.charAt(0).toUpperCase() + first.slice(1);
+  return name ? `${t(`hello.${word}`)}, ${name}` : t(`hello.${word}`);
+});
+const dateLine = computed(() => new Intl.DateTimeFormat(lang.value, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${today.value}T12:00`)));
+
+const appUrl = (id) => otherApps.value.find((a) => a.id === id)?.url ?? null;
+
+const cards = computed(() => (sections.value || [])
+  .filter((s) => s.data)
+  .map((s) => ({ app: s.app, name: APPS[s.app]?.name || s.app, url: appUrl(s.app), ...cardFor(s, appUrl(s.app), today.value) }))
+  .filter((c) => c.rows.length || c.note));
+const unreachable = computed(() => (sections.value || []).filter((s) => s.error));
+</script>
+
+<template>
+  <TopBar title="Start" class="phone-only">
+    <RouterLink to="/settings" class="icon-btn" :aria-label="t('nav.settings')" :title="t('nav.settings')"><Icon name="gear" /></RouterLink>
+  </TopBar>
+  <main class="wide">
+    <header class="hello">
+      <h1>{{ greeting }}</h1>
+      <p class="muted">{{ dateLine }}</p>
+    </header>
+
+    <nav v-if="otherApps.length" class="home-apps" :aria-label="t('nav.label')">
+      <a v-for="a in otherApps" :key="a.id" :href="a.url" target="_blank" rel="noopener" class="home-app">
+        <img v-if="!broken[a.id]" :src="`${a.url}/icon.svg`" alt="" width="52" height="52" @error="broken[a.id] = true" />
+        <span v-else class="letter" :style="{ background: a.color }" aria-hidden="true">{{ a.name[0] }}</span>
+        <span class="name">{{ a.name }}</span>
+      </a>
+    </nav>
+    <p v-else class="info hint">{{ t('home.noApps') }}</p>
+
+    <section class="today">
+      <div class="today-head"><h2>{{ t('today.title') }}</h2></div>
+      <p v-if="sections === null" class="muted">{{ t('today.loading') }}</p>
+      <template v-else>
+        <p v-if="failed" class="info warn-box">{{ t('errors.generic') }}</p>
+        <p v-else-if="!sections.length" class="muted today-quiet">{{ t('today.notSetUp') }}</p>
+        <p v-else-if="!cards.length && !unreachable.length" class="muted today-quiet">{{ t('today.quiet') }}</p>
+
+        <div class="today-cards">
+          <section v-for="c in cards" :key="c.app" class="card today-card">
+            <component :is="c.url ? 'a' : 'div'" v-bind="c.url ? { href: c.url, target: '_blank', rel: 'noopener' } : {}" class="today-card-head">
+              <img v-if="c.url" :src="`${c.url}/icon.svg`" alt="" width="26" height="26" @error="(e) => (e.target.style.visibility = 'hidden')" />
+              <h3>{{ c.name }}</h3>
+              <span v-if="c.count" class="count" :class="{ overdue: c.countOverdue }">{{ c.count }}</span>
+            </component>
+            <p v-if="c.note" class="muted small">{{ c.note }}</p>
+            <ul class="today-rows">
+              <li v-for="r in c.rows" :key="r.key">
+                <component :is="r.href ? 'a' : 'div'" v-bind="r.href ? { href: r.href, target: '_blank', rel: 'noopener' } : {}" class="today-row" :class="{ overdue: r.overdue }">
+                  <img v-if="r.image" :src="r.image" alt="" class="thumb" :class="{ 'wide-thumb': r.imageWide }" loading="lazy" @error="(e) => (e.target.style.visibility = 'hidden')" />
+                  <span v-else-if="r.cover" class="thumb" :class="{ 'wide-thumb': r.imageWide }" aria-hidden="true"></span>
+                  <span v-else-if="r.icon" class="mark"><Icon :name="r.icon" /></span>
+                  <span class="body">
+                    <span class="title"><span v-if="r.prio" class="prio">{{ r.prio }}</span>{{ r.title }}</span>
+                    <span v-if="r.detail" class="detail">{{ r.detail }}</span>
+                    <span v-if="r.progress != null" class="progress"><span :style="{ width: `${Math.round(r.progress * 100)}%` }"></span></span>
+                  </span>
+                  <span v-if="r.when" class="when">{{ r.when }}</span>
+                </component>
+              </li>
+            </ul>
+            <a v-if="c.more && c.url" :href="c.url" target="_blank" rel="noopener" class="today-more">{{ t('today.more', { n: c.more }) }}</a>
+            <span v-else-if="c.more" class="today-more">{{ t('today.more', { n: c.more }) }}</span>
+          </section>
+        </div>
+
+        <!-- Why an app wasn't reachable is in Start's log (the server keeps internal addresses to itself) -->
+        <p v-if="unreachable.length" class="muted small today-errors">
+          {{ t('today.unreachable', { apps: unreachable.map((s) => APPS[s.app]?.name || s.app).join(', ') }) }}
+        </p>
+      </template>
+    </section>
+  </main>
+</template>

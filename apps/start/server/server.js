@@ -1,0 +1,30 @@
+import { fileURLToPath } from 'node:url';
+import { users } from './db.js';
+import { createAuth } from './kit/auth.js';
+import { createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
+import { askToday, todayTargets } from './today.js';
+
+const PORT = Number(process.env.PORT || 3074);
+const distDir = fileURLToPath(new URL('../dist', import.meta.url));
+
+const app = createApp();
+const auth = createAuth({ users, cookie: 'start_session' });
+
+// Login, logout, /api/me (with the apps from HOMESTACK_APPS for the tiles); everything under /api after this needs a login
+mountAccount(app, { auth, users, protect: ['/api'] });
+
+// "Heute" from the other apps (today.js). The account's name picks whose tasks To-do sends;
+// the apps with one library (Stammtisch, Watchlist, Regal, Checkpoint) send theirs to anyone
+// who gets in here, so Start is for you alone (AUTH_PROXY_USERS, README).
+const targets = todayTargets();
+app.get('/api/today', route(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ sections: await askToday(targets, req.user.username) });
+}));
+
+serveFrontend(app, distDir);
+app.use(errorHandler());
+
+await auth.ensureAdmin();
+if (!targets.length) console.warn('No app set up for "Heute" (TODO_LINK_TOKEN, STAMMTISCH_LINK_TOKEN, …): Start shows the apps only.');
+else console.log(`Heute from: ${targets.map((t) => t.name).join(', ')}`);
+app.listen(PORT, () => console.log(`Start listening on :${PORT}`));

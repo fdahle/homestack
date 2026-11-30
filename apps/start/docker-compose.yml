@@ -1,0 +1,39 @@
+services:
+  start:
+    build: .
+    container_name: start
+    restart: unless-stopped
+    # Only reachable through nginx on the same machine (see deploy/)
+    ports:
+      - "127.0.0.1:${PORT:-3074}:3000"
+    # A small init as PID 1, so `docker stop` shuts the server down cleanly
+    init: true
+    # The other homestack apps (HOMESTACK_APPS): Start's tiles, listed once for all apps in
+    # homestack.env at the top of the repository (deploy/README.md)
+    env_file:
+      - path: ../../homestack.env
+        required: false
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Set to log in through Authelia instead of the own account (kit/README.md)
+      AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
+      # "Heute": one token per app, from that app's LINK_TOKEN; the addresses default to the
+      # containers on the shared network homestack (deploy/README.md#apps-that-talk-to-each-other)
+      TODO_LINK_TOKEN: ${TODO_LINK_TOKEN:-}
+      TODO_URL: ${TODO_URL:-}
+      STAMMTISCH_LINK_TOKEN: ${STAMMTISCH_LINK_TOKEN:-}
+      STAMMTISCH_URL: ${STAMMTISCH_URL:-}
+      WATCHLIST_LINK_TOKEN: ${WATCHLIST_LINK_TOKEN:-}
+      WATCHLIST_URL: ${WATCHLIST_URL:-}
+      REGAL_LINK_TOKEN: ${REGAL_LINK_TOKEN:-}
+      REGAL_URL: ${REGAL_URL:-}
+      CHECKPOINT_LINK_TOKEN: ${CHECKPOINT_LINK_TOKEN:-}
+      CHECKPOINT_URL: ${CHECKPOINT_URL:-}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - start-data:/data
+
+volumes:
+  start-data:

@@ -1,0 +1,94 @@
+/* Start on top of the homestack kit (kit/tokens.css, kit/base.css): its colours, the app tiles
+   and the "Heute" cards. */
+
+:root {
+  --bg: light-dark(#f3f3f5, #16171a);
+  --surface: light-dark(#fdfdfe, #202125);
+  --text: light-dark(#1c1d21, #eaebee);
+  --muted: light-dark(#6b6e76, #a0a3ab);
+  --line: light-dark(#e1e2e6, #33353a);
+  --accent: light-dark(#41464f, #c9ced8);
+  --accent-text: light-dark(#ffffff, #16171a);
+  --accent-soft: light-dark(#e6e7eb, #2e3036);
+  --bar: light-dark(#6b717c, #8d939e);
+  --overdue: light-dark(#b3261e, #f2a29b);
+}
+
+/* One page: no tab bar at the bottom of the phone, and on a computer no tab beside the name */
+@media (max-width: 1023px) {
+  .app-nav { display: none; }
+  .has-nav main { padding-bottom: calc(env(safe-area-inset-bottom) + 32px); }
+}
+/* …and no apps button: the page itself is the list of apps */
+@media (min-width: 1024px) {
+  .app-nav a[href="/"]:not(.brand), .app-nav .app-switcher { display: none; }
+}
+
+/* --- greeting --- */
+
+.hello { margin: 8px 0 18px; }
+.hello h1 { margin: 0; font-size: 1.6rem; }
+.hello p { margin: 2px 0 0; }
+
+/* --- the apps --- */
+
+.home-apps {
+  display: grid;
+  /* five across on a phone */
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 4px;
+  margin: 0 -6px 22px;
+}
+.home-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 4px;
+  border-radius: 14px;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 550;
+  text-align: center;
+}
+.home-app:hover { background: color-mix(in srgb, var(--line) 55%, transparent); }
+.home-app img, .home-app .letter { width: 52px; height: 52px; border-radius: 13px; }
+.home-app .letter { display: grid; place-items: center; color: #fff; font-size: 1.4rem; font-weight: 700; }
+@media (max-width: 560px) {
+  .home-app { font-size: 0.76rem; padding: 10px 0; }
+}
+@media (min-width: 1024px) {
+  .home-apps { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+}
+.home-app .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --- Heute --- */
+
+.today-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; }
+.today-head h2 { margin: 0; font-size: 1.15rem; }
+.today-cards { columns: 2 380px; column-gap: 14px; }
+.today-card { break-inside: avoid; margin: 0 0 14px; padding: 12px 14px 8px; }
+.today-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; color: var(--text); }
+.today-card-head img { width: 26px; height: 26px; border-radius: 7px; }
+.today-card-head h3 { flex: 1; margin: 0; font-size: 0.98rem; }
+.today-card-head .count { color: var(--muted); font-size: 0.85rem; font-weight: 550; }
+.today-card-head .count.overdue { color: var(--overdue); }
+
+.today-rows { list-style: none; margin: 0 -8px; padding: 0; }
+.today-row { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 10px; color: var(--text); }
+a.today-row:hover { background: color-mix(in srgb, var(--line) 55%, transparent); }
+.today-row .thumb { flex: none; width: 34px; aspect-ratio: 2 / 3; border-radius: 5px; object-fit: cover; background: var(--line); }
+.today-row .thumb.wide-thumb { aspect-ratio: 3 / 4; }
+.today-row .mark { flex: none; display: grid; place-items: center; width: 34px; color: var(--muted); }
+.today-row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.today-row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.today-row .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.85rem; }
+.today-row .when { flex: none; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.today-row.overdue .when { color: var(--overdue); font-weight: 600; }
+.today-row .prio { color: var(--overdue); font-weight: 700; margin-right: 4px; }
+.today-row .progress { margin-top: 5px; max-width: 160px; }
+.today-row .progress span { display: block; height: 100%; background: var(--bar); }
+.today-more { display: block; padding: 6px 0 4px; font-size: 0.85rem; font-weight: 550; }
+
+.today-quiet { margin: 0 0 14px; }
+.today-errors { margin: 4px 0 0; }
