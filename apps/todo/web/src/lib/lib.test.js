@@ -108,6 +108,30 @@ test('quick add: priority, list, repeat', () => {
   assert.deepEqual(quick('Vitamine täglich').fields.repeat, { unit: 'day', every: 1 });
 });
 
+test('quick add: "mon." is Monday, days that are not in the calendar are no date', () => {
+  assert.equal(quick('Call mon.').fields.due_date, '2026-11-23');
+  assert.equal(quick('Call mon 9:00').fields.due_date, '2026-11-23');
+  assert.equal(quick('Nichts 2026-02-31').fields.due_date, undefined);
+  assert.equal(quick('Nichts 31.4.').fields.due_date, undefined);
+  assert.equal(quick('Schaltjahr 2028-02-29').fields.due_date, '2028-02-29');
+});
+
+test('quick add: am/pm with minutes, and only 1 to 12', () => {
+  const r = quick('Call 3:30pm');
+  assert.equal(r.fields.due_time, '15:30');
+  assert.equal(r.title, 'Call');
+  assert.equal(quick('Call 3:30 pm').title, 'Call');
+  assert.equal(quick('Call 12am').fields.due_time, '00:00');
+  assert.equal(quick('Call 12:15 pm').fields.due_time, '12:15');
+  assert.equal(quick('Call 13pm').fields.due_time, undefined);
+});
+
+test('quick add: repeats the server takes (every 1 to 365)', () => {
+  assert.equal(quick('Check every 400 days').fields.repeat, undefined);
+  assert.equal(quick('Check alle 0 Tage').fields.repeat, undefined);
+  assert.deepEqual(quick('Check every 365 days').fields.repeat, { unit: 'day', every: 365 });
+});
+
 test('quick add: a tapped-away chip keeps its words', () => {
   const r = quick('Guten Morgen sagen', ['date']);
   assert.equal(r.title, 'Guten Morgen sagen');

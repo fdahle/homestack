@@ -4,9 +4,11 @@ import { buildCalendar } from './ics.js';
 import { createReminders, isValidPushEndpoint } from './reminders.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
-import { askLink, linkTarget, mountLink } from './kit/links.js';
+import { askLink, linkTarget } from './kit/links.js';
+import { friendsAccess, mountLinkApi } from './link.js';
 
 const PORT = Number(process.env.PORT || 3073);
+// 0: deleted tasks are never emptied out (like Notizbuch)
 const TRASH_DAYS = Number(process.env.TRASH_DAYS || 7);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
@@ -25,22 +27,8 @@ app.get('/ics/:file', (req, res) => {
   res.send(buildCalendar({ tasks: store.tasks.openTasks(userId), lists: store.tasks.listNames(userId), origin }));
 });
 
-// Stammtisch asks for the tasks about a friend, with its own token (LINK_TOKEN, kit/links.js):
-//   GET /api/link/tasks?person=<friend id>&user=<username>
-//   → { tasks: [{ id, title, due_date, due_time, priority, done_at, list }] } (open ones, then the last 5 done)
-// The account is the one with that name (behind Authelia it's the same name in every app).
-mountLink(app, '/api/link/tasks', (req) => {
-  const person = Number(req.query.person);
-  if (!Number.isInteger(person) || person < 1) throw new BadRequest('bad_person');
-  const user = store.users.getUserByName(String(req.query.user || ''));
-  if (!user) return { tasks: [], user: false };
-  const lists = store.tasks.listNames(user.id);
-  return {
-    tasks: store.tasks.tasksAbout(user.id, person).map((x) => ({
-      id: x.id, title: x.title, due_date: x.due_date, due_time: x.due_time, priority: x.priority, done_at: x.done_at, list: lists.get(x.list_id) || null,
-    })),
-  };
-});
+// Stammtisch (a friend's tasks) and Start (the day's tasks) ask with their own tokens (server/link.js)
+mountLinkApi(app, { store });
 
 // Login, logout, /api/me; everything under /api after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api'] });
@@ -53,11 +41,14 @@ app.post('/api/sync', bigJson('5mb'), (req, res) => res.json(store.tasks.sync(re
 
 // → { people: [{ id, name, nickname, archived }] }, or { people: null } when Stammtisch isn't set
 // up. Kept for a few minutes; when Stammtisch can't be reached, the last list (stale: true).
+// Only for the accounts allowed to see them (link.js, friendsAccess); others get an empty list.
 const stammtisch = linkTarget('STAMMTISCH', 'Stammtisch');
+const seesFriends = friendsAccess(store);
 let friends = null;
 let friendsAt = 0;
 app.get('/api/people', route(async (req, res) => {
   if (!stammtisch.enabled) return res.json({ people: null });
+  if (!seesFriends(req.user)) return res.json({ people: [] });
   if (!friends || Date.now() - friendsAt > 5 * 60_000) {
     try {
       const data = await askLink(stammtisch, '/api/link/people');
@@ -84,7 +75,11 @@ function settings(userId) {
   };
 }
 
-app.get('/api/settings', (req, res) => res.json(settings(req.user.id)));
+app.get('/api/settings', (req, res) => {
+  // The push services' contact, unless VAPID_SUBJECT names one (reminders.js)
+  reminders.setOrigin(`${req.protocol}://${req.get('host')}`);
+  res.json(settings(req.user.id));
+});
 
 app.patch('/api/settings', (req, res) => {
   const { digestHour } = req.body;
@@ -107,6 +102,7 @@ app.post('/api/push/subscribe', (req, res) => {
   // Real endpoints are a few hundred characters
   if (endpoint.length > 1000 || !isValidPushEndpoint(endpoint)) throw new BadRequest('bad_push_endpoint');
   if (!store.push.save(req.user.id, { endpoint, p256dh: keys.p256dh.slice(0, 200), auth: keys.auth.slice(0, 100) })) throw new BadRequest('push_taken');
+  reminders.setOrigin(`${req.protocol}://${req.get('host')}`);
   res.json(settings(req.user.id));
 });
 
@@ -135,5 +131,7 @@ const emptyTrash = () => {
     console.error('Emptying the trash:', err);
   }
 };
-emptyTrash();
-setInterval(emptyTrash, 3600_000).unref();
+if (TRASH_DAYS > 0) {
+  emptyTrash();
+  setInterval(emptyTrash, 3600_000).unref();
+}

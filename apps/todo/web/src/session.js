@@ -25,15 +25,31 @@ function remember(user) {
   }
 }
 
+async function pushSubscription() {
+  const reg = 'serviceWorker' in navigator && 'PushManager' in window ? await navigator.serviceWorker.getRegistration() : null;
+  return reg?.pushManager.getSubscription();
+}
+
 // Logging out ends this device's reminders too: they'd show the tasks to whoever uses it next
 onLogout({
   async before() {
-    const reg = 'serviceWorker' in navigator && 'PushManager' in window ? await navigator.serviceWorker.getRegistration() : null;
-    const sub = await reg?.pushManager.getSubscription();
+    const sub = await pushSubscription();
     if (!sub) return;
     await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
     await sub.unsubscribe();
   },
+});
+
+// So does a login that ends without logging out here (logged out on another device, the password
+// changed: the server answers 401) or another account on this device. Only the device's side:
+// the server can't be asked any more, and drops the subscription once it stops working.
+watch(() => session.user?.id, async (id, old) => {
+  if (!old || id === old) return;
+  try {
+    await (await pushSubscription())?.unsubscribe();
+  } catch {
+    // no push here
+  }
 });
 
 export function restoreSession(router) {

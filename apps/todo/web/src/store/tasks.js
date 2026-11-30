@@ -134,10 +134,11 @@ export function updateList(id, changes) {
   off.queue('list', list, patch);
 }
 
-// A list goes with its tasks
+// A list goes with its tasks, and out of the areas it was in
 export function deleteList(id) {
   updateList(id, { deleted_at: now() });
   for (const task of store.tasks.values()) if (task.list_id === id && !task.deleted_at) updateTask(task.id, { deleted_at: now() });
+  for (const area of areas.list.value) if (area.members.includes(id)) areas.update(area.id, { members: area.members.filter((m) => m !== id) });
 }
 
 // --- reading ---

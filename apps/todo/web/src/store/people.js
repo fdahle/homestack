@@ -25,8 +25,10 @@ let asked = 0;
 export async function loadFriends({ force = false } = {}) {
   if (!session.user || (!force && Date.now() - asked < 5 * 60_000)) return;
   asked = Date.now();
+  const me = session.user.id;
   try {
     const { people } = await api('/people');
+    if (session.user?.id !== me) return; // logged out or someone else meanwhile
     friends.value = people;
     try {
       if (people) localStorage.setItem(KEY, JSON.stringify(people));
@@ -39,20 +41,25 @@ export async function loadFriends({ force = false } = {}) {
   }
 }
 
-// After the login, and whenever the app comes back to the front
-watch(() => session.user?.id, (id) => id && loadFriends({ force: true }), { immediate: true });
+function forgetFriends() {
+  friends.value = null;
+  asked = 0;
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // nothing kept
+  }
+}
+
+// After the login, and whenever the app comes back to the front. The list leaves the device
+// when the login ends (here, elsewhere: a 401) or another account takes over.
+watch(() => session.user?.id, (id, old) => {
+  if (old && id !== old) forgetFriends();
+  if (id) loadFriends({ force: true });
+}, { immediate: true });
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && loadFriends());
 
-onLogout({
-  after: () => {
-    friends.value = null;
-    try {
-      localStorage.removeItem(KEY);
-    } catch {
-      // nothing kept
-    }
-  },
-});
+onLogout({ after: forgetFriends });
 
 // A friend's page in Stammtisch, when it's in HOMESTACK_APPS
 export const friendUrl = (id) => {

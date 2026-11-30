@@ -16,7 +16,8 @@ Self-hosted tasks that are as quick to write down as a note, and work offline. O
 - **Areas** like "Zuhause" and "Arbeit" group lists (in the settings). Each device picks the area it shows, or all of them: Today, Upcoming and Lists then show only its tasks, and a new task goes to the area's first list. The inbox is in no area.
 - **Reminders** as push notifications at a task's time, and a morning overview of the day (or not, in the settings).
 - **Calendar feed**: a secret address your phone's calendar subscribes to, so open tasks with a date show up next to Stammtisch's plans.
-- **Friends** from [Stammtisch](../stammtisch/): `@Anna` in the quick add (`@` offers your friends) or *Person* on a task's page links a task to them; their name shows in the list and links to them in Stammtisch, whose friend page lists their tasks and starts new ones. Needs both linked (see Stammtisch's README, *To-do*); without it nothing of this shows.
+- **Friends** from [Stammtisch](../stammtisch/): `@Anna` in the quick add (`@` offers your friends) or *Person* on a task's page links a task to them; their name shows in the list and links to them in Stammtisch, whose friend page lists their tasks and starts new ones. Needs both linked (see Stammtisch's README, *To-do*); without it nothing of this shows. Stammtisch is yours alone, so with more accounts only the admin gets the friends (`PEOPLE_USERS` for others).
+- **Start**: the home page ([Start](../start/)) shows what's due on its *Heute*. It asks `GET /api/link/today?user=<name>` with its own token in `LINK_TOKEN`, server to server like Stammtisch, and gets the number of overdue tasks and of today's, and the first 8 of them as Today lists them: title, date, time, priority, list and a link to the task. No notes or subtasks.
 - **Als Notiz**: with [Notizbuch](../notizbuch/) on the same server (`HOMESTACK_APPS`, see [kit](../../kit/README.md#the-other-apps)), a task becomes a note (date, subtasks as a checklist, the list as a label), and a note from Notizbuch comes the other way as a task with a link back. Web addresses in a task's note show as links under it.
 - **Offline first**, like Notizbuch: all tasks are on the device, changes wait and sync when it's online. On a computer a sidebar with the area switch, the three pages and your lists, and a task opens beside the list. German and English.
 
@@ -44,10 +45,11 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | Your account, created when there is none |
 | `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of To-do's own account |
 | `TZ` | `Europe/Berlin` | Due dates, times and reminders are in this time zone |
-| `LINK_TOKEN` | – | The token Stammtisch asks for a friend's tasks with (its `TODO_LINK_TOKEN`) |
+| `LINK_TOKEN` | – | The tokens the other apps ask for tasks with, separated by spaces: Stammtisch's `TODO_LINK_TOKEN`, Start's |
 | `STAMMTISCH_URL` / `STAMMTISCH_LINK_TOKEN` | – | Stammtisch on the Docker network and a token in its `LINK_TOKEN`, for `@Anna` |
-| `TRASH_DAYS` | 7 | Days a deleted task can come back on other devices before it's gone for good |
-| `VAPID_SUBJECT` | – | A `mailto:` for the push services (optional) |
+| `PEOPLE_USERS` | – | Your friends from Stammtisch are only for the admin: the account `ADMIN_USER` (behind Authelia, set it to your Authelia name), else the oldest account. These usernames (separated by commas) see them too |
+| `TRASH_DAYS` | 7 | Days a deleted task can come back on other devices before it's gone for good (0: never) |
+| `VAPID_SUBJECT` | To-do's own address | A contact for the push services, `mailto:` or `https:`. Without it, To-do's https address as your devices reach it; Apple's push service (iPhone, Mac) refuses made-up ones like `mailto:…@localhost` |
 | `PORT` | 3073 | |
 | `DATA_DIR` | `/data` | Where `todo.db` lives |
 
@@ -62,9 +64,9 @@ npm install
 cp .env.example .env    # set ADMIN_PASSWORD and DATA_DIR=./data
 npm run dev            # API on :3073, reads .env
 npm run dev:web        # Vue with hot reload on :5173
-npm test               # sync, reminders, the calendar feed, repeats, quick add
+npm test               # sync, reminders, the calendar feed, the link API, repeats, quick add
 ```
 
 `npm run build` builds the frontend into `dist/` (with `dist/sw.js`), which the server serves when it exists. The service worker (offline and reminders) only runs in the build.
 
-Code map: `server/tasks.js` holds the SQL and the sync, `server/reminders.js` the push reminders, `server/ics.js` the calendar feed, `server/server.js` the routes. In `web/src`, `store/tasks.js` is the device's copy and the sync, `lib/quick.js` reads dates and the rest out of a quick-add line, `lib/repeat.js` works out the next date of a repeating task, `components/QuickAdd.vue` and `components/TaskRow.vue` are the field and the rows. `npm run icons` regenerates the app icons.
+Code map: `server/tasks.js` holds the SQL and the sync, `server/reminders.js` the push reminders, `server/ics.js` the calendar feed, `server/server.js` the routes, `server/link.js` what Stammtisch and Start ask for. In `web/src`, `store/tasks.js` is the device's copy and the sync, `lib/quick.js` reads dates and the rest out of a quick-add line, `lib/repeat.js` works out the next date of a repeating task, `components/QuickAdd.vue` and `components/TaskRow.vue` are the field and the rows. `npm run icons` regenerates the app icons.

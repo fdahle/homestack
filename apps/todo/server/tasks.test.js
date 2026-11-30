@@ -240,3 +240,84 @@ test('friends from Stammtisch on a task, and the tasks about one friend', () => 
   assert.throws(() => cleanTaskPatch({ people: [{ id: 'x', name: 'Anna' }] }), /bad_people/);
   assert.throws(() => cleanTaskPatch({ people: 'Anna' }), /bad_people/);
 });
+
+test("Start's overview: overdue, then today, most important first; 8 listed, all counted", () => {
+  const { store, me, other } = setup();
+  const list = randomUUID();
+  const ids = {};
+  const add = (name, fields, user = me) => {
+    ids[name] = randomUUID();
+    store.tasks.sync(user, { changes: [task(ids[name], { title: name, ...fields })] });
+  };
+  store.tasks.sync(me, { changes: [{ kind: 'list', id: list, patch: { name: 'Haushalt', position: 1 } }] });
+  add('old', { due_date: '2026-11-01' });
+  add('yesterday-high', { due_date: '2026-11-29', priority: 3 });
+  add('yesterday', { due_date: '2026-11-29' });
+  add('today-9', { due_date: '2026-11-30', due_time: '09:00', list_id: list });
+  add('today-no-time', { due_date: '2026-11-30' });
+  add('today-high-18', { due_date: '2026-11-30', due_time: '18:00', priority: 3, subtasks: [{ id: 'a', title: 'Sub', done: false }] });
+  add('tomorrow', { due_date: '2026-12-01' });
+  add('no-date', {});
+  add('done', { due_date: '2026-11-30', done_at: at });
+  add('deleted', { due_date: '2026-11-30', deleted_at: at });
+  add('someone-else', { due_date: '2026-11-30' }, other);
+
+  const r = store.tasks.dueBy(me, '2026-11-30');
+  assert.equal(r.overdue, 3);
+  assert.equal(r.today, 3);
+  assert.deepEqual(r.tasks.map((x) => x.title), ['yesterday-high', 'old', 'yesterday', 'today-high-18', 'today-9', 'today-no-time']);
+  assert.deepEqual(r.tasks[4], { id: ids['today-9'], title: 'today-9', due_date: '2026-11-30', due_time: '09:00', priority: 0, list: 'Haushalt' });
+  assert.equal(r.tasks[0].list, null);
+
+  for (let i = 0; i < 10; i++) add(`more-${i}`, { due_date: '2026-11-30' });
+  const many = store.tasks.dueBy(me, '2026-11-30');
+  assert.equal(many.tasks.length, 8);
+  assert.equal(many.overdue, 3);
+  assert.equal(many.today, 13);
+  assert.deepEqual(store.tasks.dueBy(other, '2026-11-29'), { overdue: 0, today: 0, tasks: [] });
+});
+
+test('due dates must be days in the calendar', () => {
+  assert.throws(() => cleanTaskPatch({ due_date: '2026-02-31' }), { code: 'bad_due_date' });
+  assert.throws(() => cleanTaskPatch({ due_date: '2026-04-31' }), { code: 'bad_due_date' });
+  assert.throws(() => cleanTaskPatch({ due_date: '2027-02-29' }), { code: 'bad_due_date' });
+  assert.equal(cleanTaskPatch({ due_date: '2028-02-29' }).due_date, '2028-02-29');
+  assert.equal(cleanTaskPatch({ due_date: null }).due_date, null);
+});
+
+test('the trash empties deleted areas too', () => {
+  const { store, me } = setup();
+  const old = randomUUID();
+  const kept = randomUUID();
+  store.tasks.sync(me, {
+    changes: [
+      { kind: 'area', id: old, patch: { name: 'Alt', members: [], deleted_at: '2026-01-01T00:00:00Z', created_at: at, updated_at: at } },
+      { kind: 'area', id: kept, patch: { name: 'Neu', members: [], created_at: at, updated_at: at } },
+    ],
+  });
+  store.tasks.emptyOldTrash(7);
+  const areas = store.tasks.sync(me, { since: 0 }).items.area;
+  assert.equal(areas.find((a) => a.id === old).purged, true);
+  assert.equal(areas.find((a) => a.id === kept).name, 'Neu');
+});
+
+test("push: the services' contact is VAPID_SUBJECT, else To-do's own https address", () => {
+  const { store } = setup();
+  const reminders = createReminders(store);
+  const before = process.env.VAPID_SUBJECT;
+  delete process.env.VAPID_SUBJECT;
+  try {
+    reminders.setup();
+    assert.equal(reminders.subject(), 'mailto:todo@localhost');
+    reminders.setOrigin('http://localhost:3073');
+    reminders.setOrigin('https://localhost');
+    assert.equal(reminders.subject(), 'mailto:todo@localhost');
+    reminders.setOrigin('https://tasks.example.org');
+    assert.equal(reminders.subject(), 'https://tasks.example.org');
+    process.env.VAPID_SUBJECT = 'mailto:me@example.org';
+    assert.equal(reminders.subject(), 'mailto:me@example.org');
+  } finally {
+    if (before === undefined) delete process.env.VAPID_SUBJECT;
+    else process.env.VAPID_SUBJECT = before;
+  }
+});

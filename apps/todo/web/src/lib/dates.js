@@ -23,6 +23,12 @@ export const weekday = (iso) => toDate(iso).getDay() || 7;
 
 export const daysInMonth = (year, month) => new Date(year, month, 0).getDate(); // month 1–12
 
+// 'YYYY-MM-DD' that is a day in the calendar ('2026-02-31' isn't; Date.parse would roll it over)
+export function isRealDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  return Boolean(m) && Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= daysInMonth(Number(m[1]), Number(m[2]));
+}
+
 // n months later, on `day` (or the month's last day when it's shorter)
 export function addMonths(iso, n, day) {
   const [y, m, d] = iso.split('-').map(Number);

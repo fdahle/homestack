@@ -44,10 +44,19 @@ async function enablePush() {
   try {
     if ((await Notification.requestPermission()) !== 'granted') return await checkPush();
     const reg = await registration();
+    const before = await reg.pushManager.getSubscription();
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(settings.value.pushKey) });
-    settings.value = await api('/push/subscribe', { method: 'POST', body: sub.toJSON() });
+    try {
+      settings.value = await api('/push/subscribe', { method: 'POST', body: sub.toJSON() });
+    } catch (err) {
+      // The server didn't take it: a subscription made just now goes again, so the switch doesn't
+      // show "on" without reminders (one from before, e.g. another account's, stays)
+      if (!before) await sub.unsubscribe().catch(() => {});
+      throw err;
+    }
     await checkPush();
   } catch (err) {
+    await checkPush().catch(() => {});
     showToast(errorText(err));
   } finally {
     pushBusy.value = false;

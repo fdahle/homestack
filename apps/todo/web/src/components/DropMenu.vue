@@ -21,7 +21,12 @@ watch(open, (value) => {
   document[method]('pointerdown', onDoc, true);
   document[method]('keydown', onKey, true);
 });
-onBeforeUnmount(() => (open.value = false));
+// Directly: the watcher above is stopped with the component before it would run
+onBeforeUnmount(() => {
+  open.value = false;
+  document.removeEventListener('pointerdown', onDoc, true);
+  document.removeEventListener('keydown', onKey, true);
+});
 const close = () => (open.value = false);
 </script>
 

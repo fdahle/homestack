@@ -109,6 +109,7 @@ const de = {
     clear: 'Entfernen',
     hasNote: 'Mit Notiz',
   },
+  handoff: { title: 'Diese Aufgabe hinzufügen?', discard: 'Verwerfen' },
   people: {
     title: 'Personen',
     add: 'Person aus Stammtisch …',
@@ -269,6 +270,7 @@ const en = {
     clear: 'Remove',
     hasNote: 'Has a note',
   },
+  handoff: { title: 'Add this task?', discard: 'Discard' },
   people: {
     title: 'People',
     add: 'Person from Stammtisch …',

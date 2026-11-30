@@ -10,7 +10,7 @@
 //
 // Everything else is the title.
 
-import { addDays, addMonths, nextWeekday, weekday } from './dates.js';
+import { addDays, addMonths, isRealDate, nextWeekday, weekday } from './dates.js';
 import { findPerson, mentions } from './people.js';
 
 const L = '\\p{L}\\p{N}';
@@ -18,7 +18,7 @@ const B = `(?<![${L}])`; // a word starts here
 const E = `(?![${L}])`; // a word ends here
 
 const DAYS = [
-  ['montag', 'monday', 'mo'],
+  ['montag', 'monday', 'mo', 'mon'],
   ['dienstag', 'tuesday', 'di', 'tue'],
   ['mittwoch', 'wednesday', 'mi', 'wed'],
   ['donnerstag', 'thursday', 'do', 'thu'],
@@ -51,7 +51,8 @@ const RULES = [
   {
     kind: 'repeat',
     re: re(`${B}(?:alle|every) (\\d{1,3}) (${UNIT_WORDS})${E}`),
-    value: (m) => ({ repeat: { unit: UNITS[m[2].toLowerCase()], every: Number(m[1]) } }),
+    // The server takes 1 to 365
+    value: (m) => (Number(m[1]) >= 1 && Number(m[1]) <= 365 ? { repeat: { unit: UNITS[m[2].toLowerCase()], every: Number(m[1]) } } : null),
   },
   {
     kind: 'repeat',
@@ -92,10 +93,10 @@ const RULES = [
       const iso = (yy) => `${yy}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       if (!m[3] && iso(y) < ctx.today) y++;
       const date = iso(y);
-      return Number.isNaN(Date.parse(date)) || new Date(date).getUTCDate() !== d ? null : { due_date: date };
+      return isRealDate(date) ? { due_date: date } : null;
     },
   },
-  { kind: 'date', re: re(`${B}(\\d{4}-\\d{2}-\\d{2})${E}`), value: (m) => (Number.isNaN(Date.parse(m[1])) ? null : { due_date: m[1] }) },
+  { kind: 'date', re: re(`${B}(\\d{4}-\\d{2}-\\d{2})${E}`), value: (m) => (isRealDate(m[1]) ? { due_date: m[1] } : null) },
   {
     // Weekdays: "Freitag", "am Freitag", "next friday", or short "Fr" with a dot or a time after it
     kind: 'date',
@@ -106,17 +107,13 @@ const RULES = [
   // --- times ---
   {
     kind: 'time',
-    re: re(`${B}(?:um |at |@ ?)?(\\d{1,2}):(\\d{2})(?: ?uhr)?${E}`),
-    value: (m) => time(m[1], m[2]),
+    re: re(`${B}(?:um |at |@ ?)?(\\d{1,2}):(\\d{2})(?: ?(am|pm)| ?uhr)?${E}`),
+    value: (m) => (m[3] ? time12(m[1], m[2], m[3]) : time(m[1], m[2])),
   },
   {
     kind: 'time',
     re: re(`${B}(?:um |at |@ ?)?(\\d{1,2}) ?(am|pm)${E}`),
-    value: (m) => {
-      let h = Number(m[1]) % 12;
-      if (m[2].toLowerCase() === 'pm') h += 12;
-      return time(h, 0);
-    },
+    value: (m) => time12(m[1], 0, m[2]),
   },
   { kind: 'time', re: re(`${B}(?:um )?(\\d{1,2}) ?uhr${E}`), value: (m) => time(m[1], 0) },
   { kind: 'time', re: re(`${B}(?:um|at) (\\d{1,2})${E}`), value: (m) => time(m[1], 0) },
@@ -136,6 +133,13 @@ const RULES = [
     },
   },
 ];
+
+// "3:30pm", "9 am": hours 1 to 12
+function time12(h, min, half) {
+  const hours = Number(h);
+  if (hours < 1 || hours > 12) return null;
+  return time((hours % 12) + (half.toLowerCase() === 'pm' ? 12 : 0), min);
+}
 
 function time(h, min) {
   const hours = Number(h);

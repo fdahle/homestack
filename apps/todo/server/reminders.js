@@ -55,9 +55,15 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
   let publicKey = null;
   const text = (userId) => TEXT[store.users.getUser(userId)?.lang] || TEXT.de;
 
+  // The push services want a contact for whoever runs the server, a mailto: or https: address:
+  // VAPID_SUBJECT, else To-do's own https address as the devices reach it (setOrigin). Apple's
+  // refuses made-up ones like mailto:…@localhost, so reminders on iPhones and Macs need one of them.
+  let keys = null;
+  const subject = () => process.env.VAPID_SUBJECT || store.users.getSetting('push_origin') || 'mailto:todo@localhost';
+  const applyKeys = () => webpush.setVapidDetails(subject(), keys.publicKey, keys.privateKey);
+
   // VAPID keys are made on the first start and kept in the database: nothing to configure
   function setup() {
-    let keys = null;
     try {
       keys = JSON.parse(store.users.getSetting('vapid'));
     } catch {
@@ -67,8 +73,22 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
       keys = webpush.generateVAPIDKeys();
       store.users.setSetting('vapid', JSON.stringify(keys));
     }
-    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:todo@localhost', keys.publicKey, keys.privateKey);
+    applyKeys();
     publicKey = keys.publicKey;
+  }
+
+  // origin: where a logged-in device reached To-do ('https://tasks.example.org'); localhost and
+  // plain http don't count
+  function setOrigin(origin) {
+    let url;
+    try {
+      url = new URL(origin);
+    } catch {
+      return;
+    }
+    if (url.protocol !== 'https:' || url.hostname === 'localhost' || url.origin === store.users.getSetting('push_origin')) return;
+    store.users.setSetting('push_origin', url.origin);
+    if (keys && !process.env.VAPID_SUBJECT) applyKeys();
   }
 
   // To every device of the account at once; true when at least one got it. Expired
@@ -138,5 +158,5 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
     setInterval(run, CHECK_EVERY_MS).unref();
   }
 
-  return { setup, start, send, due, digestHour, publicKey: () => publicKey, testText: (userId) => text(userId).test };
+  return { setup, setOrigin, subject, start, send, due, digestHour, publicKey: () => publicKey, testText: (userId) => text(userId).test };
 }

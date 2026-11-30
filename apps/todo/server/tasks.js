@@ -98,6 +98,9 @@ export function createTaskStore(db) {
       for (const row of db.prepare('SELECT id FROM lists WHERE purged = 0 AND deleted_at IS NOT NULL AND deleted_at < ?').all(cutoff)) {
         db.prepare("UPDATE lists SET name = '', purged = 1, seq = ? WHERE id = ?").run(engine.nextSeq(), row.id);
       }
+      for (const row of db.prepare('SELECT id FROM areas WHERE purged = 0 AND deleted_at IS NOT NULL AND deleted_at < ?').all(cutoff)) {
+        db.prepare("UPDATE areas SET name = '', members = '[]', purged = 1, seq = ? WHERE id = ?").run(engine.nextSeq(), row.id);
+      }
     });
   }
 
@@ -125,13 +128,39 @@ export function createTaskStore(db) {
 
   const listNames = (userId) => new Map(db.prepare('SELECT id, name FROM lists WHERE user_id = ? AND purged = 0').all(userId).map((l) => [l.id, l.name]));
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout };
+  // For Start's overview (link.js, /api/link/today): open tasks due on `today` or before, in the
+  // order of To-do's Today page: the overdue ones, then today's, each most important first
+  // (web/src/store/tasks.js, byUrgency). Subtasks live inside their task, so they don't show
+  // on their own. `limit` are listed; the counts are of all of them.
+  function dueBy(userId, today, limit = 8) {
+    const rows = db.prepare(`SELECT id, list_id, title, due_date, due_time, priority FROM tasks
+      WHERE user_id = ? AND done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date <= ?
+      ORDER BY due_date = ?, priority DESC, due_date, due_time IS NULL, due_time, created_at`).all(userId, today, today);
+    const lists = listNames(userId);
+    const overdue = rows.filter((r) => r.due_date < today).length;
+    return {
+      overdue,
+      today: rows.length - overdue,
+      tasks: rows.slice(0, limit).map((r) => ({
+        id: r.id, title: r.title, due_date: r.due_date, due_time: r.due_time, priority: r.priority, list: lists.get(r.list_id) || null,
+      })),
+    };
+  }
+
+  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy };
 }
 
 // --- checking what devices send ---
 
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// A day in the calendar: '2026-02-31' isn't (Date.parse would roll it over to March)
+export function isRealDate(value) {
+  if (!DATE.test(String(value))) return false;
+  const [y, m, d] = String(value).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDate() === d;
+}
 
 export function cleanRepeat(repeat) {
   if (repeat === null) return null;
@@ -182,7 +211,7 @@ export function cleanTaskPatch(patch) {
     out.list_id = patch.list_id;
   }
   if ('due_date' in patch) {
-    if (patch.due_date !== null && (!DATE.test(String(patch.due_date)) || Number.isNaN(Date.parse(patch.due_date)))) throw new BadRequest('bad_due_date');
+    if (patch.due_date !== null && !isRealDate(patch.due_date)) throw new BadRequest('bad_due_date');
     out.due_date = patch.due_date;
   }
   if ('due_time' in patch) {
