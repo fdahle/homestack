@@ -7,3 +7,5 @@ data
 .git
 **/.DS_Store
 data-sample
+.env
+docker-compose.override.yml

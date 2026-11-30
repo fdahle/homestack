@@ -21,7 +21,15 @@ services:
     init: true
     # Writes as your own user, so the files in data/ stay yours to edit and back up.
     user: "${STAMMBAUM_UID:-1000}:${STAMMBAUM_GID:-1000}"
+    # The other homestack apps (HOMESTACK_APPS), listed once for all of them in homestack.env at
+    # the top of the repository, like the other apps (deploy/README.md); Stammbaum doesn't link to
+    # them yet
+    env_file:
+      - path: ../../homestack.env
+        required: false
     environment:
+      # Local time for the server, like the other apps (history/ names its copies in UTC regardless)
+      TZ: ${TZ:-Europe/Berlin}
       # Logins that may edit, comma-separated; empty means everyone who can log in.
       STAMMBAUM_EDITORS: ${STAMMBAUM_EDITORS:-}
       # 1 (or true, yes, on) makes the family read-only for everyone.

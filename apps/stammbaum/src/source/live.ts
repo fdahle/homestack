@@ -7,6 +7,29 @@ const url = (path: string) => new URL(path, document.baseURI).toString();
 
 let etag: string | null = null;
 
+/**
+ * Behind Authelia, an expired login answers with a redirect to the login portal,
+ * which fetch cannot follow (another origin). The api itself never redirects, so
+ * a redirect means exactly that: reloading lets the proxy send the whole page to
+ * the portal, which comes back here after the login. At most once a minute, so a
+ * broken setup cannot reload for ever (as the kit's api.js does it).
+ */
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const response = await fetch(url(path), { ...init, redirect: 'manual' });
+  if (response.type !== 'opaqueredirect') return response;
+  try {
+    const last = Number(sessionStorage.getItem('proxyLoginReload') || 0);
+    if (Date.now() - last >= 60_000) {
+      sessionStorage.setItem('proxyLoginReload', String(Date.now()));
+      window.location.reload();
+    }
+  } catch {
+    // No sessionStorage: reload anyway.
+    window.location.reload();
+  }
+  throw new Error(`${path}: login expired`);
+}
+
 function toSource(payload: FamilyPayload): FamilySource {
   return {
     markdown: payload.markdown,
@@ -40,7 +63,7 @@ async function inTime<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
 
 export function loadSource(): Promise<FamilySource> {
   return inTime(async (signal) => {
-    const response = await fetch(url('api/family'), { cache: 'no-cache', signal });
+    const response = await call('api/family', { cache: 'no-cache', signal });
     if (!response.ok) throw new Error(`api/family: ${response.status}`);
     etag = response.headers.get('ETag');
     return toSource((await response.json()) as FamilyPayload);
@@ -52,7 +75,7 @@ export function fetchChanges(): Promise<FamilySource | undefined> {
   const asked = saves;
   return inTime(async (signal) => {
     const headers: Record<string, string> = etag ? { 'If-None-Match': etag } : {};
-    const response = await fetch(url('api/family'), { cache: 'no-cache', headers, signal });
+    const response = await call('api/family', { cache: 'no-cache', headers, signal });
     // A save went out meanwhile: this answer may be older than what it brought back.
     if (asked !== saves || response.status === 304 || !response.ok) return undefined;
     const payload = (await response.json()) as FamilyPayload;
@@ -64,7 +87,7 @@ export function fetchChanges(): Promise<FamilySource | undefined> {
 
 export async function saveEdits(edits: Edit[], message: string): Promise<Saved> {
   saves++;
-  const response = await fetch(url('api/edits'), {
+  const response = await call('api/edits', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Stammbaum': 'edit' },
     body: JSON.stringify({ edits, message }),
@@ -83,7 +106,7 @@ export async function saveEdits(edits: Edit[], message: string): Promise<Saved> 
 
 /** The small version of a photo already in photos/. */
 export async function uploadThumb(photo: string, image: Blob): Promise<void> {
-  const response = await fetch(url(`api/photos?thumb=${encodeURIComponent(photo)}`), {
+  const response = await call(`api/photos?thumb=${encodeURIComponent(photo)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'image/jpeg', 'X-Stammbaum': 'edit' },
     body: image,
@@ -93,7 +116,7 @@ export async function uploadThumb(photo: string, image: Blob): Promise<void> {
 
 /** Puts a picture into photos/; resolves to the file name it got there. */
 export async function uploadPhoto(image: Blob, name: string): Promise<string> {
-  const response = await fetch(url(`api/photos?name=${encodeURIComponent(name)}`), {
+  const response = await call(`api/photos?name=${encodeURIComponent(name)}`, {
     method: 'POST',
     headers: { 'Content-Type': image.type, 'X-Stammbaum': 'edit' },
     body: image,

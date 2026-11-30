@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -90,6 +90,18 @@ describe('the family api', () => {
     const first = await fetch(`${base}/api/family`);
     const again = await fetch(`${base}/api/family`, { headers: { 'If-None-Match': first.headers.get('ETag')! } });
     expect(again.status).toBe(304);
+    // Only for whoever asked, never kept by a cache in between.
+    expect(first.headers.get('Cache-Control')).toBe('private, no-cache');
+  });
+
+  it('gives a new ETag when a photo is swapped for another', async () => {
+    const before = (await fetch(`${base}/api/family`)).headers.get('ETag');
+    await rename(path.join(dir, 'photos', 'Anna.JPG'), path.join(dir, 'photos', 'Anna2.JPG'));
+    try {
+      expect((await fetch(`${base}/api/family`)).headers.get('ETag')).not.toBe(before);
+    } finally {
+      await rename(path.join(dir, 'photos', 'Anna2.JPG'), path.join(dir, 'photos', 'Anna.JPG'));
+    }
   });
 
   it('refuses edits from outside the app, from nobody and from non-editors', async () => {
@@ -105,6 +117,21 @@ describe('the family api', () => {
     expect((await edit('null')).status).toBe(400);
     expect((await edit({ edits: [] })).status).toBe(400);
     expect((await edit('{}', { 'Content-Type': 'text/plain' })).status).toBe(415);
+    // Edits with fields that are not what they should be: a 400, not a crash.
+    for (const bad of [
+      null,
+      'tidy',
+      { kind: 'nope' },
+      { kind: 'person', id: 'ben' },
+      { kind: 'person', id: 'ben', set: { job: 3 } },
+      { kind: 'person', id: 'ben', set: { password: 'x' } },
+      { kind: 'person', id: 42, set: { job: 'Koch' } },
+      { kind: 'add-child', parents: 'anna', child: 'ben' },
+      { kind: 'add-person', ref: '$c', set: { name: 'C' }, near: { id: 'anna', side: 'up' } },
+      { kind: 'merge', keep: 'anna' },
+    ]) {
+      expect((await edit({ edits: [bad] })).status).toBe(400);
+    }
     expect(await readFile(path.join(dir, 'family.md'), 'utf8')).toBe(FILE);
   });
 

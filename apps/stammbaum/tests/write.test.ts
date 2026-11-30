@@ -319,6 +319,15 @@ describe('ids that follow the name', () => {
     expect(markdown).toContain('oma + sebastian-maier adopted=jakob, veronika');
   });
 
+  it('renames ids inside quoted children= and adopted= lists', () => {
+    const quoted = '```family\nperson a "A"\nperson b "B"\nperson jakob "Jakob Maier"\nperson veronika "Veronika Maier"\na + b children="jakob, veronika" adopted="veronika"\n```\n';
+    const { markdown } = applyEdits(quoted, [{ kind: 'rename-id', id: 'veronika', to: 'vera' }]);
+    expect(markdown).toContain('a + b children="jakob, vera" adopted="vera"');
+    expect(markdown).not.toContain('veronika');
+    const merged = applyEdits(quoted, [{ kind: 'merge', keep: 'jakob', drop: 'veronika' }]).markdown;
+    expect(merged).not.toContain('veronika');
+  });
+
   it('keeps an id written by hand', () => {
     expect(applyEdits(file, [{ kind: 'person', id: 'oma', set: { name: 'Gisela Vogt' } }]).renamed).toEqual({});
   });

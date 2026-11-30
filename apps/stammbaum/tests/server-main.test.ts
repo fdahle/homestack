@@ -18,6 +18,7 @@ beforeAll(async () => {
   await mkdir(path.join(dir, 'dist', 'assets'), { recursive: true });
   await writeFile(path.join(dir, 'dist', 'index.html'), '<!doctype html><script type="module" src="./assets/app.js"></script>');
   await writeFile(path.join(dir, 'dist', 'assets', 'app.js'), 'console.log(1)');
+  await writeFile(path.join(dir, 'dist', 'manifest.webmanifest'), '{}');
   Object.assign(process.env, {
     DATA_DIR: path.join(dir, 'data'),
     STATIC_DIR: path.join(dir, 'dist'),
@@ -82,6 +83,11 @@ describe('the server behind the proxy', () => {
     const script = await proxied('/assets/app.js');
     expect(script.headers.get('cache-control')).toContain('immutable');
     expect(script.headers.get('content-security-policy')).toBeNull();
+  });
+
+  it('serves the manifest as one, so the app can be installed', async () => {
+    const manifest = await proxied('/manifest.webmanifest');
+    expect(manifest.headers.get('content-type')).toBe('application/manifest+json');
   });
 
   it('answers addresses that make no sense, and keeps going', async () => {

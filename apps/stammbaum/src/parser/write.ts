@@ -39,6 +39,62 @@ export type Edit =
   | { kind: 'tidy' }
   | { kind: 'merge'; keep: string; drop: string };
 
+/**
+ * `value` as an Edit if every field is what the type says — for the server,
+ * which gets edits as untrusted JSON. Anything else gives `undefined`.
+ */
+export function asEdit(value: unknown): Edit | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const edit = value as Record<string, unknown>;
+  const text = (v: unknown) => typeof v === 'string' && v !== '';
+  const texts = (v: unknown) => Array.isArray(v) && v.every(text);
+  const changes = (v: unknown, fields: readonly string[]) =>
+    !!v && typeof v === 'object' && !Array.isArray(v) &&
+    Object.entries(v).every(([key, field]) => fields.includes(key) && (typeof field === 'string' || field === null));
+  const maybe = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);
+  const near = (v: unknown) =>
+    !!v && typeof v === 'object' && text((v as { id?: unknown }).id) && ['before', 'after'].includes((v as { side?: unknown }).side as string);
+  let valid: boolean;
+  switch (edit.kind) {
+    case 'person':
+      valid = text(edit.id) && changes(edit.set, PERSON_FIELDS) && maybe(edit.was, (v) => changes(v, PERSON_FIELDS));
+      break;
+    case 'add-person':
+      valid = text(edit.ref) && changes(edit.set, PERSON_FIELDS) && maybe(edit.near, near);
+      break;
+    case 'delete-person':
+      valid = text(edit.id);
+      break;
+    case 'add-child':
+      valid = texts(edit.parents) && text(edit.child) && maybe(edit.adopted, (v) => typeof v === 'boolean');
+      break;
+    case 'remove-child':
+      valid = text(edit.union) && text(edit.child);
+      break;
+    case 'add-partnership':
+      valid = texts(edit.partners) && changes(edit.set, UNION_FIELDS);
+      break;
+    case 'partnership':
+      valid = text(edit.union) && changes(edit.set, UNION_FIELDS) && maybe(edit.was, (v) => changes(v, UNION_FIELDS));
+      break;
+    case 'delete-partnership':
+      valid = text(edit.union);
+      break;
+    case 'rename-id':
+      valid = text(edit.id) && text(edit.to);
+      break;
+    case 'tidy':
+      valid = true;
+      break;
+    case 'merge':
+      valid = text(edit.keep) && text(edit.drop);
+      break;
+    default:
+      valid = false;
+  }
+  return valid ? (edit as Edit) : undefined;
+}
+
 export class EditError extends Error {
   constructor(
     /** `conflict`: the file changed under the editor; `invalid`: the edit makes no sense. */
@@ -462,8 +518,9 @@ function mergePeople(doc: Doc, keep: string, drop: string): void {
  */
 function swapIds(doc: Doc, ids: Map<string, string>): void {
   const to = (id: string) => ids.get(id) ?? id;
-  // A list of ids as written, `a,` or `a, b`: each name in it swapped on its own.
-  const swapList = (text: string) => text.replace(/[^,\s]+/g, to);
+  // A list of ids as written, `a,`, `a, b` or `"a, b"`: each name in it swapped on its own,
+  // the quotes around it left where they are.
+  const swapList = (text: string) => text.replace(/[^,\s"]+/g, to);
   for (const statement of doc.statements()) {
     const [, second] = statement.tokens;
     const changes: Array<{ start: number; end: number; text: string }> = [];

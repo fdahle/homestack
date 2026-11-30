@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
@@ -51,6 +51,17 @@ function familyApiPlugin(): Plugin {
   };
 }
 
+// The hosted page loads public/theme-init.js as a file, which its Content-Security-Policy
+// allows. The single file has nothing beside it, so there the script goes back inline.
+function inlineThemeInit(): Plugin {
+  const tag = '<script src="./theme-init.js"></script>';
+  const script = () => readFileSync(path.join(root, 'public/theme-init.js'), 'utf8').trim();
+  return {
+    name: 'stammbaum-inline-theme-init',
+    transformIndexHtml: (html) => html.replace(tag, () => `<script>${script()}</script>`),
+  };
+}
+
 // The hosted app reads the family live from the server (`src/source/live.ts`)
 // and carries none of it in its files. `--mode single` produces one
 // self-contained dist-single/index.html with the family, script, styles and photos
@@ -82,7 +93,7 @@ export default defineConfig(({ mode }) => ({
     assetsInlineLimit: mode === 'single' ? 100 * 1024 * 1024 : 4096,
     target: 'es2022',
   },
-  plugins: [vue(), ...(mode === 'single' ? [viteSingleFile()] : [familyApiPlugin()])],
+  plugins: [vue(), ...(mode === 'single' ? [viteSingleFile(), inlineThemeInit()] : [familyApiPlugin()])],
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],

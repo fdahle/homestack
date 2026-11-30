@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { tidyText } from '../src/parser/tidy';
-import { applyEdits, EditError, type Edit } from '../src/parser/write';
+import { applyEdits, asEdit, EditError, type Edit } from '../src/parser/write';
 
 /**
  * The family as the app reads and changes it: `GET api/family`, `POST
@@ -173,8 +173,11 @@ export function familyApi(options: ApiOptions): FamilyApi {
     if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_EDITS) {
       return json(response, 400, { error: 'no edits' });
     }
+    // Field by field, so a malformed edit is a 400 here rather than a crash in applyEdits.
+    const checked = edits.map(asEdit);
+    if (!checked.every((edit) => edit !== undefined)) return json(response, 400, { error: 'not an edit' });
     const message = String(parsed?.message ?? 'Änderung').replace(/\s+/g, ' ').trim().slice(0, 200);
-    await queued(() => write(user, edits as Edit[], message, response));
+    await queued(() => write(user, checked as Edit[], message, response));
   };
 
   /** family.md read, changed and written back — the part that waits its turn. */
@@ -279,9 +282,12 @@ export function familyApi(options: ApiOptions): FamilyApi {
     if (pathname === '/api/family' && request.method === 'GET') {
       payload(options.user(request))
         .then((family) => {
-          const etag = `"${family.version}-${family.editable ? 1 : 0}-${family.photos.length}-${family.thumbs.length}"`;
+          // The names of the photos count, not just how many: one swapped for another by hand is a change.
+          const pictures = createHash('sha256').update(JSON.stringify([family.photos, family.thumbs])).digest('hex').slice(0, 16);
+          const etag = `"${family.version}-${family.editable ? 1 : 0}-${pictures}"`;
           response.setHeader('ETag', etag);
-          response.setHeader('Cache-Control', 'no-cache');
+          // private: the family is for whoever logged in, never for a shared cache on the way.
+          response.setHeader('Cache-Control', 'private, no-cache');
           if (request.headers['if-none-match'] === etag) {
             response.statusCode = 304;
             response.end();
