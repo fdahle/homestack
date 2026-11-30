@@ -14,6 +14,7 @@ The newer apps share a look and some code through the [design kit](kit/): one se
 | [stammbaum/](apps/stammbaum/) | A pocket who-is-who for family gatherings |
 | [stammtisch/](apps/stammtisch/) | Stammtisch: your friends, what you did together, what you have planned; events from WhatsApp messages, reminders, calendar feed |
 | [stapel/](apps/stapel/) | Tracks a comic collection: owned, read, missing |
+| [start/](apps/start/) | Start: all your apps in one place, and what is due today in them (tasks, plans, birthdays, new episodes, what you read and play) |
 | [todo/](apps/todo/) | To-do: tasks as quick as a note, with due dates, repeats, priorities, subtasks, reminders and a calendar feed; works offline |
 | [watchlist/](apps/watchlist/) | Films and series, kept apart: watchlist, what you watched, episodes, what's next |
 
@@ -25,7 +26,7 @@ Each app has its own port, so all of them can run side by side on one machine, i
 |---|---|---|---|
 | fernweh | 3063 | 3063 | 5163 |
 | stammbaum | 3065 | 3065 | 5165 |
-| backlog | 3066 | 3066 | – |
+| backlog | 3066 | 3066 | 5166 |
 | stapel | 3067 | 3067 | 5167 |
 | stammtisch | 3068 | 3068 | 5168 |
 | checkpoint | 3069 | 3069 | 5169 |
@@ -33,6 +34,7 @@ Each app has its own port, so all of them can run side by side on one machine, i
 | watchlist | 3071 | 3071 | 5171 |
 | regal | 3072 | 3072 | 5172 |
 | todo | 3073 | 3073 | 5173 |
+| start | 3074 | 3074 | 5174 |
 
 `PORT` in an app's `.env` overrides its Docker port.
 

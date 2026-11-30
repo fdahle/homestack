@@ -1,10 +1,12 @@
 # The parts of Authelia's configuration.yml for the homestack apps behind it.
 # Merge them into the existing file; don't replace it. See README.md#one-login-for-all-apps.
 #
-# Behind Authelia: the apps with personal data, Stammtisch (friends.fdahle.de) and Stammbaum
-# (family.fdahle.de). The lists (games, watch, books, comics, read) keep their own
-# password, and Fernweh and Notizbuch their own login (both ready for Authelia). To add one later, give it a rule
-# like Stammtisch's and switch its nginx config to the Authelia version.
+# Behind Authelia: the apps with personal data, Stammtisch (friends.fdahle.de), Start
+# (home.fdahle.de) and Stammbaum (family.fdahle.de). The lists (games, watch, books, comics, read)
+# keep their own password, and Fernweh and Notizbuch their own login (both ready for Authelia;
+# Fernweh's nginx config in its deploy/ is already the Authelia version: install it only together
+# with the places.fdahle.de rules commented out below).
+# To add one later, give it a rule like Stammtisch's and switch its nginx config to the Authelia version.
 
 session:
   cookies:
@@ -28,10 +30,23 @@ access_control:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js)$'
       policy: bypass
 
+    # Start's icon and manifest, for the home screen. The other apps show Start's icon in their
+    # app switcher too, and load it from here.
+    - domain: home.fdahle.de
+      resources:
+        - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js)$'
+      policy: bypass
+
     # --- personal data: a second factor (asked once per login, so rarely with "remember me") ---
 
     # Friends: addresses, phone numbers, what you know about them. Only you.
     - domain: friends.fdahle.de
+      subject: 'group:admin'
+      policy: two_factor
+
+    # Start: what's due today in the other apps (your tasks, friends' birthdays, what you're
+    # watching and reading). Only you; Start's .env also has AUTH_PROXY_USERS=felix.
+    - domain: home.fdahle.de
       subject: 'group:admin'
       policy: two_factor
 
@@ -56,31 +71,7 @@ access_control:
     #     - '^/share/'
     #     - '^/api/public/share/'
     #     - '^/assets/'
-    #     - '^/(icon.svg|icon-(180|192|512|maskable-512).png|manifest.webmanifest|sw.js)
-    # - domain: tasks.fdahle.de
-    #   resources: ['^/ics/', '^/(manifest.webmanifest|icon[^/]*.(png|svg)|favicon.ico|sw.js)
-# You are a user in the `admin` group (users_database.yml, hash with
-# `authelia crypto hash generate argon2`):
-#
-# users:
-#   felix:
-#     displayname: "Felix"
-#     password: "$argon2id$..."
-#     email: you@example.com
-#     groups: [admin]
-]
-    #   policy: bypass
-
-# You are a user in the `admin` group (users_database.yml, hash with
-# `authelia crypto hash generate argon2`):
-#
-# users:
-#   felix:
-#     displayname: "Felix"
-#     password: "$argon2id$..."
-#     email: you@example.com
-#     groups: [admin]
-
+    #     - '^/(icon\.svg|icon-(180|192|512|maskable-512)\.png|manifest\.webmanifest|sw\.js|theme-init\.js)$'
     #   policy: bypass
     # - domain: places.fdahle.de
     #   subject: 'group:admin'
@@ -88,17 +79,7 @@ access_control:
     #
     # To-do's calendar feed, like Stammtisch's (before the rule for tasks.fdahle.de):
     # - domain: tasks.fdahle.de
-    #   resources: ['^/ics/', '^/(manifest.webmanifest|icon[^/]*.(png|svg)|favicon.ico|sw.js)
-# You are a user in the `admin` group (users_database.yml, hash with
-# `authelia crypto hash generate argon2`):
-#
-# users:
-#   felix:
-#     displayname: "Felix"
-#     password: "$argon2id$..."
-#     email: you@example.com
-#     groups: [admin]
-]
+    #   resources: ['^/ics/', '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js)$']
     #   policy: bypass
 
 # You are a user in the `admin` group (users_database.yml, hash with

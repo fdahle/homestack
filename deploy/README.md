@@ -72,11 +72,12 @@ The nginx configs only changed in their comments and Stammtisch's secret file na
 
 - `journalctl -u homestack-deploy` shows what was deployed and why something failed.
 - Re-run a failed workflow on GitHub to try the same commit again, or run `homestack-deploy --all` on the server to rebuild every app (after a base image update, for example).
-- nginx configs (each app's `deploy/`) aren't applied automatically. Copy them yourself when they change.
+- nginx configs (each app's `deploy/`) aren't applied automatically. Copy them yourself when they change. Regal and Stapel need the camera for their scanners and include `security-headers-camera.conf` instead of the server's `security-headers.conf`; install it once: `install -m 644 deploy/nginx/security-headers-camera.conf /etc/nginx/snippets/`.
+- The apps that answer other apps (`/api/link/…`: To-do, Stammtisch, Watchlist, Regal, Checkpoint) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
 
 ## One login for all apps
 
-Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and each app behind it knows you. With "remember me" the login lasts a year (`remember_me` in [authelia.yml](authelia.yml)); the sensitive apps ask for the second factor once per login, not every time.
+Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and each app behind it knows you. With "remember me" the login lasts 180 days (`remember_me` in [authelia.yml](authelia.yml)); the sensitive apps ask for the second factor once per login, not every time.
 
 **Server, once:**
 
@@ -84,7 +85,7 @@ Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: 
 2. `install -m 644 deploy/nginx/homestack-authelia.conf /etc/nginx/snippets/` (next to Authelia's own `authelia-location.conf` and `authelia-authrequest.conf`, which Stammbaum already uses).
 3. `install -d -m 750 -o root -g www-data /etc/nginx/homestack-secrets`
 
-**Per app** that uses the [design kit](../kit/README.md#login) (Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do) or follows it (Fernweh), shown for Stammtisch:
+**Per app** that uses the [design kit](../kit/README.md#login) (Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do, Start) or follows it (Fernweh), shown for Stammtisch:
 
 ```sh
 secret=$(openssl rand -hex 32)
@@ -102,7 +103,8 @@ The app then has no login page of its own: it takes the user from Authelia and m
 
 | App | Login |
 |---|---|
-| Stammtisch | Behind Authelia with a second factor (only you, group `admin`) |
+| Stammtisch | Behind Authelia with a second factor (only you, group `admin`, plus `AUTH_PROXY_USERS=felix`) |
+| Start | Behind Authelia with a second factor (only you, group `admin`, plus `AUTH_PROXY_USERS=felix`): its *Heute* shows the other apps' data |
 | Stammbaum | Behind Authelia, with its own `STAMMBAUM_PROXY_SECRET` |
 | Checkpoint, Watchlist, Regal | Their own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above whenever you want |
 | Fernweh | Its own account (`ADMIN_USER` / `ADMIN_PASSWORD`, the kit's login; an older install's password goes with `ADMIN_USER`); ready for Authelia with the steps above (conf in its `deploy/`) |
@@ -146,4 +148,5 @@ The apps then reach each other by container name, e.g. `http://stammtisch:3000`.
 | Link | Settings |
 |---|---|
 | To-do offers your friends from Stammtisch for `@Anna`; a friend's page in Stammtisch lists their tasks | To-do: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN=<A>`, `LINK_TOKEN=<B>`. Stammtisch: `LINK_TOKEN=<Fernweh's> <A>`, `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<B>` ([Stammtisch's README](../apps/stammtisch/README.md#to-do)) |
+| Start's *Heute* asks To-do, Stammtisch, Watchlist, Regal and Checkpoint what's due today | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`TODO_`, `STAMMTISCH_`, `WATCHLIST_`, `REGAL_`, `CHECKPOINT_`); the addresses default to `http://<app>:3000`. All six join the network ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |
 | Fernweh places your friends' addresses from Stammtisch on the map (collection "Freunde"); "Auf der Karte" in Stammtisch, "Open in Stammtisch" in Fernweh | Stammtisch: `LINK_TOKEN`. Fernweh: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN` (the same token). The links between them take the addresses from `homestack.env` (or `FERNWEH_URL` / `STAMMTISCH_PUBLIC_URL`) |

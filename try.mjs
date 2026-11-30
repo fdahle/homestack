@@ -18,7 +18,8 @@
 // its login and its service worker apart from your own local data. Same account as without it.
 // The apps started together know of each other (HOMESTACK_APPS), so the app switcher and the
 // links between them (Notizbuch ↔ To-do) work here too, unless an app's .env sets its own list.
-// Apps that read each other's data (To-do ↔ Stammtisch: "@Anna", a friend's tasks) get their
+// Apps that read each other's data (To-do ↔ Stammtisch: "@Anna", a friend's tasks; Fernweh's map of
+// friends; Start's "Heute") get their
 // addresses and fresh tokens for this run.
 // Ctrl+C stops everything.
 
@@ -67,7 +68,12 @@ const APPS = {
     sampleEnv: { COMICVINE_API_KEY: '', GCD_EMAIL: '', GCD_PASSWORD: '' },
     sampleLoginExtra: 'also anna / local-anna, tom / local-tom',
   },
-  watchlist: KIT(3071),
+  watchlist: {
+    ...KIT(3071),
+    // No TMDB for the sample: its daily refresh would overwrite the made-up catalog data
+    sampleEnv: { TMDB_TOKEN: '', TMDB_API_KEY: '' },
+  },
+  start: KIT(3074),
 };
 
 const args = process.argv.slice(2);
@@ -112,8 +118,9 @@ const portOf = (n) => APPS[n].port + (sample ? 1000 : 0);
 const together = chosen.map((n) => `${n}=http://localhost:${portOf(n)}`).join(' ');
 
 // Server-to-server links (kit/server/links.js): who asks whom, and the asked app's prefix
-const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'] };
-const PREFIX = { todo: 'TODO', stammtisch: 'STAMMTISCH' };
+// Start asks every app it shows in "Heute"; Fernweh asks Stammtisch for the friends' places
+const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'], fernweh: ['stammtisch'], start: ['todo', 'stammtisch', 'watchlist', 'regal', 'checkpoint'] };
+const PREFIX = { todo: 'TODO', stammtisch: 'STAMMTISCH', watchlist: 'WATCHLIST', regal: 'REGAL', checkpoint: 'CHECKPOINT' };
 const runTokens = Object.fromEntries(chosen.map((n) => [n, randomBytes(24).toString('hex')]));
 function linkEnv(name) {
   const env = {};
