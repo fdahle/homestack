@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoStatus, isAired, nextEpisode, summary, upcomingEpisodes, upNext } from './progress.js';
+import { autoStatus, isAired, nextEpisode, refreshedStatus, summary, upcomingEpisodes, upNext } from './progress.js';
 
 const TODAY = '2026-11-20';
 let nextId = 1;
@@ -91,4 +91,29 @@ test('up next and coming soon', () => {
   assert.equal(next[0].series.episodes, undefined);
   // Watchlist shows don't count; nearest date first
   assert.deepEqual(upcoming.map((u) => [u.series.title, u.episode.air_date]), [['C', '2026-11-25'], ['A', '2026-11-27']]);
+});
+
+test('up next: "more after this" counts from the next episode on, not a season you skipped', () => {
+  // Season 1 skipped, season 2 started: two aired episodes left, this one included
+  const eps = [ep(1, 1, '2026-01-01'), ep(1, 2, '2026-01-08'), ep(2, 1, '2026-11-01', true), ep(2, 2, '2026-11-08'), ep(2, 3, '2026-11-15'), ep(2, 4, '2026-12-01')];
+  const s = { id: 9, tmdb_id: 9, title: 'S', status: 'watching', tmdb_status: 'Returning Series', episodes: eps };
+  const [n] = upNext([s], TODAY).next;
+  assert.deepEqual([n.episode.season, n.episode.number, n.left], [2, 2, 2]);
+});
+
+test('status after a refresh from TMDB', () => {
+  const running = { tmdb_id: 1, tmdb_status: 'Returning Series' };
+  const ended = { tmdb_id: 1, tmdb_status: 'Ended' };
+  const seen = [ep(1, 1, '2026-01-01', true), ep(1, 2, '2026-01-08', true)];
+  // A new episode aired after the last one seen: watching again
+  assert.equal(refreshedStatus({ ...running, status: 'finished' }, [...seen, ep(2, 1, '2026-11-19')], TODAY), 'watching');
+  // Only announced, or only a skipped earlier one unseen: stays finished
+  assert.equal(refreshedStatus({ ...running, status: 'finished' }, [...seen, ep(2, 1, '2026-12-01')], TODAY), null);
+  assert.equal(refreshedStatus({ ...running, status: 'finished' }, [ep(1, 1, '2026-01-01'), ep(2, 1, '2026-02-01', true)], TODAY), null);
+  // The show ended and everything is seen: finished
+  assert.equal(refreshedStatus({ ...ended, status: 'watching' }, seen, TODAY), 'finished');
+  assert.equal(refreshedStatus({ ...running, status: 'watching' }, seen, TODAY), null);
+  // The watchlist and dropped shows stay as they are
+  assert.equal(refreshedStatus({ ...ended, status: 'watchlist' }, seen, TODAY), null);
+  assert.equal(refreshedStatus({ ...ended, status: 'dropped' }, seen, TODAY), null);
 });

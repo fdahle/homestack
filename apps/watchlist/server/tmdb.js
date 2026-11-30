@@ -123,16 +123,47 @@ export const IMAGE_SIZES = ['w45', 'w92', 'w154', 'w185', 'w342', 'w500'];
 const IMAGE_PATH = /^\/[A-Za-z0-9_-]{1,80}\.(jpg|png)$/;
 export const isImagePath = (path) => IMAGE_PATH.test(String(path || ''));
 
-export async function fetchImage(path, size = 'w500') {
+// At most this much is read of an image, and redirects are followed only to TMDB's own hosts
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_HOST = /(^|\.)tmdb\.org$/;
+
+export async function fetchImage(path, size = 'w500', { fetch = globalThis.fetch } = {}) {
   if (!isImagePath(path) || !IMAGE_SIZES.includes(size)) throw new TmdbError('not_found');
-  const res = await fetch(`${IMAGES}/${size}${path}`, { signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) {
-    await res.body?.cancel();
-    throw new TmdbError(res.status === 404 ? 'not_found' : 'tmdb_failed', `TMDB image answered ${res.status}`);
+  let url = `${IMAGES}/${size}${path}`;
+  for (let hop = 0; hop < 5; hop++) {
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+    const location = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && location) {
+      await res.body?.cancel();
+      const next = new URL(location, url);
+      if (next.protocol !== 'https:' || next.port || !IMAGE_HOST.test(next.hostname)) throw new TmdbError('tmdb_failed', `TMDB image redirects to ${next.host}`);
+      url = next.href;
+      continue;
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new TmdbError(res.status === 404 ? 'not_found' : 'tmdb_failed', `TMDB image answered ${res.status}`);
+    }
+    // The type comes from the bytes, never from the image server's header
+    const data = await readCapped(res, MAX_IMAGE_BYTES);
+    const type = imageType(data);
+    if (!type) throw new TmdbError('tmdb_failed', 'TMDB image is not a JPEG, PNG or WebP');
+    return { type, data };
   }
-  // The type comes from the bytes, never from the image server's header
-  const data = Buffer.from(await res.arrayBuffer());
-  const type = imageType(data);
-  if (!type) throw new TmdbError('tmdb_failed', 'TMDB image is not a JPEG, PNG or WebP');
-  return { type, data };
+  throw new TmdbError('tmdb_failed', 'TMDB image: too many redirects');
+}
+
+async function readCapped(res, max) {
+  if (Number(res.headers.get('content-length')) > max) {
+    await res.body?.cancel();
+    throw new TmdbError('tmdb_failed', 'TMDB image is too large');
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > max) throw new TmdbError('tmdb_failed', 'TMDB image is too large'); // leaving the loop cancels the stream
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }

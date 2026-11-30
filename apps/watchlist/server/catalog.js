@@ -5,6 +5,7 @@ import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import * as store from './db.js';
+import { refreshedStatus } from './progress.js';
 import { countries, fetchImage, movieDetails, tvDetails, watchProviders } from './tmdb.js';
 
 // --- posters ---
@@ -35,14 +36,19 @@ export async function fetchTmdbPoster(mode, id) {
   const kind = KINDS[mode];
   const item = kind.get(id);
   if (!item?.tmdb_poster || item.poster_source === 'photo') return;
+  let file;
   try {
     const { type, data } = await fetchImage(item.tmdb_poster, 'w500');
-    const file = await savePoster(`${kind.prefix}${id}`, data, type);
-    kind.update(id, { poster_file: file, poster_source: 'tmdb' }, { touch: false });
-    await removePoster(item.poster_file);
+    file = await savePoster(`${kind.prefix}${id}`, data, type);
   } catch (err) {
     console.warn(`Poster for ${mode} ${id}: ${err.message}`);
+    return;
   }
+  // Asked again after the download: a photo taken, the title deleted or a newer poster meanwhile wins
+  const current = kind.get(id);
+  if (!current || current.poster_source === 'photo' || current.tmdb_poster !== item.tmdb_poster) return removePoster(file);
+  kind.update(id, { poster_file: file, poster_source: 'tmdb' }, { touch: false });
+  await removePoster(current.poster_file);
 }
 
 // --- films ---
@@ -75,9 +81,15 @@ export async function addSeries(tmdbId, fields = {}, { createdAt = null } = {}) 
 
 export async function refreshSeries(s) {
   const { series, episodes } = await tvDetails(s.tmdb_id);
+  if (!KINDS.series.get(s.id)) return; // deleted while TMDB answered
   const t = store.now();
   store.updateSeries(s.id, { ...series, providers_at: t, refreshed_at: t }, { touch: false });
   store.saveEpisodes(s.id, episodes);
+  // New episodes (or the show's end) may move it on, as ticking does
+  const today = store.localDate();
+  const current = store.getSeries(s.id, today);
+  const status = refreshedStatus(current, current.episodes, today);
+  if (status) store.updateSeries(s.id, { status }, { touch: false });
   if (series.tmdb_poster !== s.tmdb_poster || !s.poster_file) await fetchTmdbPoster('series', s.id);
 }
 
@@ -120,8 +132,10 @@ export async function refreshRunningSeries() {
     // A little less than a day, so the hourly check doesn't drift past a whole day
     const due = store.seriesToRefresh(new Date(Date.now() - DAY + 3_600_000).toISOString());
     for (const s of due) {
+      const current = store.getSeries(s.id, store.localDate());
+      if (!current) continue; // deleted since the list was made
       try {
-        await refreshSeries(store.getSeries(s.id, store.localDate()));
+        await refreshSeries(current);
       } catch (err) {
         console.warn(`Refreshing "${s.title}": ${err.message}`);
         // Gone from TMDB: try again tomorrow. Anything else (no network, wrong token): stop, next hour tries again.

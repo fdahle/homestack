@@ -49,6 +49,10 @@ Films and series end up on their own sides whichever Watcharr they came from, so
 - **Ratings** are out of 10 in both apps; Watcharr's decimals are rounded. **Thoughts** become notes.
 - Games, single episodes and entries without a TMDB id are skipped and listed in the report.
 
+## Start
+
+[Start](../start/), the home page, asks Watchlist for its *Heute* (`GET /api/link/today`): for each show you follow (watching, or paused or finished while it's still running), the next episode to watch if it aired in the last seven days, or else the next one airing within the coming seven days; at most eight, new ones first. Each opens the show's page here. Watchlist then needs `LINK_TOKEN` (Start's token) and the shared Docker network (see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other)); without it Start simply leaves Watchlist out.
+
 ## Deploy
 
 ```sh
@@ -71,6 +75,7 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `TMDB_TOKEN` or `TMDB_API_KEY` | – | TMDB's API Read Access Token, or the v3 API key (see above) |
 | `TMDB_LANGUAGE` | `de-DE` | Language of titles, genres and descriptions |
 | `WATCH_REGION` | `DE` | Country for "where to stream" until one is picked in the settings |
+| `LINK_TOKEN` | – | The token Start asks for today's episodes with (its `WATCHLIST_LINK_TOKEN`; several separated by spaces) |
 | `PORT` | 3071 | |
 | `DATA_DIR` | `/data` | Where `watchlist.db` and `posters/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is for watch dates and air dates |
@@ -84,11 +89,11 @@ npm install
 cp .env.example .env    # set ADMIN_PASSWORD, DATA_DIR=./data and TMDB_TOKEN
 npm run dev            # API on :3071, reads .env
 npm run dev:web        # Vue with hot reload on :5171
-npm test               # input checks, TMDB mapping, episode logic, Watcharr mapping
+npm test               # input checks, TMDB mapping, episode logic, Watcharr mapping, the link for Start
 ```
 
 `npm run build` builds the frontend into `dist/`, which the server serves when it exists.
 
-Code map: `server/db.js` holds all SQL, `server/server.js` the routes. `server/tmdb.js` is the TMDB client (request spacing, search, details, images), `server/titles.js` checks what the app sends and turns TMDB's answers into films and series, `server/progress.js` works out next episodes, progress and the automatic status, and `server/catalog.js` adds and refreshes titles with their posters. `server/watcharr.js` maps Watcharr's data, `server/importer.js` brings it in, `server/import-watcharr.js` is the command line import. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); the libraries and stats work on the full lists in the browser. `npm run icons` regenerates the app icons.
+Code map: `server/db.js` holds all SQL, `server/server.js` the routes. `server/tmdb.js` is the TMDB client (request spacing, search, details, images), `server/titles.js` checks what the app sends and turns TMDB's answers into films and series, `server/progress.js` works out next episodes, progress and the automatic status, and `server/catalog.js` adds and refreshes titles with their posters. `server/watcharr.js` maps Watcharr's data, `server/importer.js` brings it in, `server/import-watcharr.js` is the command line import. `server/link.js` answers Start. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); the libraries and stats work on the full lists in the browser. `npm run icons` regenerates the app icons.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming offers are provided by [JustWatch](https://www.justwatch.com) through TMDB.

@@ -12,7 +12,7 @@
     "dev": "node --env-file-if-exists=../../homestack.env --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch server/server.js",
     "dev:web": "vite",
     "build": "vite build",
-    "test": "node --test \"server/*.test.js\" \"server/kit/*.test.js\"",
+    "test": "node --disable-warning=ExperimentalWarning --test \"server/*.test.js\" \"server/kit/*.test.js\"",
     "icons": "node scripts/make-icons.js",
     "import:watcharr": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/import-watcharr.js"
   },

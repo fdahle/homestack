@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUserStore } from './kit/users.js';
-import { byEpisode, summary } from './progress.js';
+import { byEpisode, isEnded, nextEpisode, summary } from './progress.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
 export const POSTER_DIR = join(DATA_DIR, 'posters');
@@ -117,6 +117,9 @@ for (const name of ['films', 'series']) {
 }
 
 export const now = () => new Date().toISOString();
+
+// SQLITE_CONSTRAINT_UNIQUE: a row that is already there (two requests adding the same at once)
+export const isUniqueError = (err) => err?.errcode === 2067;
 
 // 'YYYY-MM-DD' in the server's time zone (TZ), not UTC
 export function localDate(d = new Date()) {
@@ -330,6 +333,48 @@ export function addSeason(seriesId, count) {
 export function removeLastSeason(seriesId) {
   const season = db.prepare('SELECT MAX(season) AS n FROM episodes WHERE series_id = ?').get(seriesId).n;
   if (season) db.prepare('DELETE FROM episodes WHERE series_id = ? AND season = ?').run(seriesId, season);
+}
+
+// --- Start's "Heute" (link.js) ---
+
+// 'YYYY-MM-DD' n days on (or back); at noon UTC, so a change to summer time can't skip a day
+function addDays(date, n) {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// For each show you follow (as on the up next page: watching, or paused or finished while it's
+// still running), at most one episode: the next one to watch if it aired in the last `days`
+// (new), else the first unseen one airing from today on, within `days`. Today's count as aired.
+// New ones first, latest first; then what's coming, soonest first. Shows entered by hand have
+// no dates, so they never show up here.
+export function linkToday(today, { days = 7, limit = 8 } = {}) {
+  const from = addDays(today, -days);
+  const until = addDays(today, days);
+  const items = [];
+  const shows = db.prepare(`SELECT id, title, status, tmdb_status, poster_file FROM series
+    WHERE status IN ('watching', 'paused', 'finished')`).all();
+  for (const s of shows) {
+    if (s.status !== 'watching' && isEnded(s.tmdb_status)) continue;
+    const episodes = episodesOf(s.id);
+    const next = nextEpisode(episodes, today);
+    const ep = next?.air_date >= from ? next : episodes
+      .filter((e) => e.season > 0 && !e.watched && e.air_date && e.air_date >= today && e.air_date <= until)
+      .sort((a, b) => a.air_date.localeCompare(b.air_date) || byEpisode(a, b))[0];
+    if (!ep) continue;
+    items.push({
+      show_id: s.id, show: s.title, season: ep.season, episode: ep.number, title: ep.name ?? null,
+      air_date: ep.air_date, aired: ep.air_date <= today,
+      // App-relative, as the frontend has them: the poster behind the login, the show's page
+      poster: s.poster_file ? `/posters/${s.poster_file}` : null,
+      path: `/serien/${s.id}`,
+    });
+  }
+  items.sort((a, b) => (b.aired - a.aired)
+    || (a.aired ? b.air_date.localeCompare(a.air_date) : a.air_date.localeCompare(b.air_date))
+    || a.show.localeCompare(b.show));
+  return items.slice(0, limit);
 }
 
 // Shows that may still get episodes and whose TMDB data is older than `before`

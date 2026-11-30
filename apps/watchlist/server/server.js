@@ -5,6 +5,7 @@ import { createAuth } from './kit/auth.js';
 import { createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
 import { BadRequest, cleanFilmInput, cleanSeriesInput, FILM_STATUSES, partialDate, SERIES_STATUSES } from './titles.js';
 import { autoStatus, isAired, upNext } from './progress.js';
+import { mountLinkApi } from './link.js';
 import { fetchImage, getRegion, IMAGE_SIZES, isImagePath, LANGUAGE, search, setRegion, TMDB_ENABLED, TmdbError, watchRegions } from './tmdb.js';
 import { addFilm, addSeries, fetchTmdbPoster, fillMissingCountries, refreshFilm, refreshProviders, refreshRunningSeries, refreshSeries, removePoster, savePoster } from './catalog.js';
 
@@ -13,6 +14,9 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
 const app = createApp();
 const auth = createAuth({ users: store.users, cookie: 'watchlist_session' });
+
+// Start asks for today's episodes with its own token (LINK_TOKEN, link.js), before the login
+mountLinkApi(app, { episodes: () => store.linkToday(store.localDate()) });
 
 // Login, logout, /api/me; everything under /api and /posters after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/posters'] });
@@ -138,8 +142,14 @@ for (const [mode, kind] of Object.entries(MODES)) {
     if (!item) return;
     if (!Buffer.isBuffer(req.body) || req.body.length < 100 || req.body[0] !== 0xff || req.body[1] !== 0xd8) return res.status(400).json({ error: 'bad_image' });
     const file = await savePoster(`${mode[0]}${item.id}`, req.body);
+    // Asked again after writing: the poster may have changed (or the title gone) meanwhile
+    const current = kind.get(item.id);
+    if (!current) {
+      await removePoster(file);
+      return notFound(res);
+    }
     kind.update(item.id, { poster_file: file, poster_source: 'photo' });
-    await removePoster(item.poster_file);
+    await removePoster(current.poster_file);
     answer(res, item.id);
   }));
 
@@ -167,7 +177,14 @@ app.post('/api/films', route(async (req, res) => {
   if (req.body.tmdbId !== undefined) {
     const existing = store.filmByTmdbId(Number(req.body.tmdbId));
     if (existing) return res.status(409).json({ error: 'already_added', id: existing });
-    filmId = await addFilm(req.body.tmdbId, { status });
+    try {
+      filmId = await addFilm(req.body.tmdbId, { status });
+    } catch (err) {
+      // Added twice at once (a double tap): the other request was first
+      const added = store.isUniqueError(err) && store.filmByTmdbId(Number(req.body.tmdbId));
+      if (added) return res.status(409).json({ error: 'already_added', id: added });
+      throw err;
+    }
   } else {
     const fields = cleanFilmInput({ ...req.body, status }, { manual: true });
     if (!fields.title) throw new BadRequest('title_required');
@@ -226,7 +243,13 @@ app.post('/api/series', route(async (req, res) => {
   if (req.body.tmdbId !== undefined) {
     const existing = store.seriesByTmdbId(Number(req.body.tmdbId));
     if (existing) return res.status(409).json({ error: 'already_added', id: existing });
-    seriesId = await addSeries(req.body.tmdbId, { status });
+    try {
+      seriesId = await addSeries(req.body.tmdbId, { status });
+    } catch (err) {
+      const added = store.isUniqueError(err) && store.seriesByTmdbId(Number(req.body.tmdbId));
+      if (added) return res.status(409).json({ error: 'already_added', id: added });
+      throw err;
+    }
   } else {
     const fields = cleanSeriesInput({ ...req.body, status }, { manual: true });
     if (!fields.title) throw new BadRequest('title_required');

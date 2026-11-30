@@ -79,6 +79,16 @@ export function autoStatus(series, episodes, today) {
   return null;
 }
 
+// Whether TMDB's data, fetched again, moves the series to another status (null = stays): a show
+// you had finished with an aired episode after the last one you saw is one you are watching again
+// (as Start's "Heute" already shows it), and one you watch that has ended with everything seen is
+// finished. A season you skipped on purpose doesn't count, and the watchlist stays as it is.
+export function refreshedStatus(series, episodes, today) {
+  if (series.status === 'finished') return nextEpisode(episodes, today, !series.tmdb_id) ? 'watching' : null;
+  if (series.status === 'watching' || series.status === 'paused') return autoStatus(series, episodes, today);
+  return null;
+}
+
 // The "up next" page. series: [{ id, status, tmdb_status, tmdb_id, episodes, … }].
 // next: for each series you are watching, the episode after the last one you saw.
 // upcoming: the next dates of shows you follow (watching, paused, or finished but still running).
@@ -91,7 +101,9 @@ export function upNext(seriesList, today) {
     if (s.status === 'watching') {
       const ep = nextEpisode(episodes, today, manual);
       if (ep) {
-        const left = counted(episodes).filter((e) => !e.watched && isAired(e, today, manual)).length;
+        // This one and the aired ones after it; an earlier season you skipped doesn't count
+        const list = counted(episodes);
+        const left = list.slice(list.findIndex((e) => e.id === ep.id)).filter((e) => !e.watched && isAired(e, today, manual)).length;
         next.push({ series, episode: ep, left });
       }
     }

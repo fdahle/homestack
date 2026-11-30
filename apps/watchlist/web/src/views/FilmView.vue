@@ -81,9 +81,10 @@ function notesInput() {
   clearTimeout(notesTimer);
   notesTimer = setTimeout(saveNotes, 1200);
 }
+let deleted = false; // after deleting, leaving the page saves nothing (it would only get a 404)
 function saveNotes() {
   clearTimeout(notesTimer);
-  if (film.value && form.value.notes !== (film.value.notes || '')) save({ notes: form.value.notes });
+  if (film.value && !deleted && form.value.notes !== (film.value.notes || '')) save({ notes: form.value.notes });
 }
 onBeforeUnmount(saveNotes);
 
@@ -145,6 +146,7 @@ async function remove() {
   if (!confirm(t('title.deleteConfirm', { title: film.value.title }))) return;
   try {
     await api(`/films/${film.value.id}`, { method: 'DELETE' });
+    deleted = true;
     itemChange.value = { mode: 'films', id: film.value.id, deleted: true };
     showToast(t('title.deleted'));
     router.replace(PATHS.films.library);
