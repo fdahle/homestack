@@ -274,7 +274,8 @@ const de = {
     image_required: 'Kein Bild erhalten.',
     too_large: 'Das ist zu groß.',
     too_many_attempts: 'Zu viele Anmeldeversuche. Bitte in 15 Minuten nochmal.',
-    used_by_others: 'Andere haben hier schon etwas markiert. Löschen oder ersetzen kann das nur ein Admin.',
+    used_by_others: 'Andere haben hier schon etwas markiert. Ändern, löschen oder ersetzen kann das nur ein Admin.',
+    bad_year: 'Das Jahr bitte mit vier Ziffern, z. B. 1985.',
     too_many_issues: 'Eine Serie kann höchstens 5000 Hefte haben.',
   },
 };
@@ -549,7 +550,8 @@ const en = {
     image_required: 'No image received.',
     too_large: 'That is too large.',
     too_many_attempts: 'Too many login attempts. Please try again in 15 minutes.',
-    used_by_others: 'Others have marked something here. Only an admin can delete or replace it.',
+    used_by_others: 'Others have marked something here. Only an admin can change, delete or replace it.',
+    bad_year: 'Please enter the year as four digits, e.g. 1985.',
     too_many_issues: 'A series can have at most 5000 issues.',
   },
 };

@@ -1,7 +1,7 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
-import { createAuth, hashPassword } from './kit/auth.js';
+import { createAuth, hashPassword, MAX_PASSWORD_LENGTH } from './kit/auth.js';
 import { createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
 import {
   downloadCover, fetchImage, importSeries, libraryCoverUrls, loadDetails, removeCoverFiles, requestCovers, saveCoverUpload, searchSeries, seriesCoverStatus, startWorker,
@@ -37,6 +37,14 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+// The catalog is shared: changing a series or issue others have marked (or keep in their
+// collection) is, like deleting it, for an admin only
+const seriesLocked = (req, series) => !req.user.is_admin && store.seriesUsedByOthers(series.id, req.user.id);
+const issueLocked = (req, issue) => !req.user.is_admin && store.issueUsedByOthers(issue.id, req.user.id);
+
+// Ids from GCD and Comic Vine: whole numbers above 0, or NaN
+const positiveId = (v) => (id(v) > 0 ? id(v) : NaN);
+
 // --- people who share the catalog (admins only) ---
 
 const publicUser = ({ password_hash, session_version, ...u }) => ({ ...u, is_admin: Boolean(u.is_admin) });
@@ -46,10 +54,13 @@ app.get('/api/users', requireAdmin, (req, res) => res.json(store.listUsers().map
 app.post('/api/users', requireAdmin, route(async (req, res) => {
   // Behind a login proxy, people get their account by logging in there
   if (auth.viaProxy) return res.status(400).json({ error: 'login_via_proxy' });
-  const username = String(req.body.username || '').trim();
-  const password = String(req.body.password || '');
+  // Only text, and nothing scrypt would chew on for long (like the kit's login)
+  const { username: name, password } = req.body;
+  if (typeof name !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'bad_request' });
+  const username = name.trim();
   if (!/^[\w.-]{2,40}$/.test(username)) return res.status(400).json({ error: 'bad_username' });
   if (password.length < 8) return res.status(400).json({ error: 'password_too_short' });
+  if (password.length > MAX_PASSWORD_LENGTH) return res.status(400).json({ error: 'password_too_long' });
   if (store.users.getUserByName(username)) return res.status(400).json({ error: 'username_taken' });
   store.createUser({
     username,
@@ -87,9 +98,12 @@ app.get('/api/wishlist', (req, res) => {
 
 app.get('/api/search', route(async (req, res) => {
   const q = String(req.query.q || '').trim();
-  if (q.length < 2) return res.status(400).json({ error: 'query_too_short' });
+  // A letter or digit to search for: ".." alone would change the GCD path instead
+  if (q.length < 2 || !/[\p{L}\p{N}]/u.test(q)) return res.status(400).json({ error: 'query_too_short' });
+  const year = String(req.query.year || '').trim();
+  if (year && !/^\d{4}$/.test(year)) return res.status(400).json({ error: 'bad_year' });
   const languages = String(req.query.lang || '').split(',').filter((l) => /^[a-z]{2}$/.test(l));
-  const found = await searchSeries(q, { year: req.query.year, page: Math.max(1, id(req.query.page) || 1), languages });
+  const found = await searchSeries(q, { year: year ? Number(year) : null, page: Math.max(1, id(req.query.page) || 1), languages });
   const local = store.localSeriesForGcd(found.results.map((r) => r.gcdId), req.user.id);
   for (const r of found.results) {
     const l = local.get(r.gcdId);
@@ -100,7 +114,7 @@ app.get('/api/search', route(async (req, res) => {
 }));
 
 app.post('/api/series/import', route(async (req, res) => {
-  const gcdId = id(req.body.gcdId);
+  const gcdId = positiveId(req.body.gcdId);
   if (!gcdId) return res.status(400).json({ error: 'bad_request' });
   const seriesId = await importSeries(gcdId);
   store.setCollected(req.user.id, seriesId, true);
@@ -172,19 +186,25 @@ app.get('/api/series/:id/comicvine', route(async (req, res) => {
 app.post('/api/series/:id/comicvine', route(async (req, res) => {
   const series = seriesOr404(req, res);
   if (!series) return;
-  const volumeId = req.body.volumeId == null ? null : id(req.body.volumeId);
+  // Only null means none; "", 0 or a missing id are mistakes, not a wish to unlink
+  const volumeId = req.body.volumeId === null ? null : positiveId(req.body.volumeId);
   if (Number.isNaN(volumeId)) return res.status(400).json({ error: 'bad_request' });
   // Relinking throws away the series' Comic Vine covers for everyone, so once a link has
   // been decided and others use the series, only an admin may change it (like deleting)
   const decided = series.cv_volume_id || series.cv_state === 'none';
-  if (decided && !req.user.is_admin && store.seriesUsedByOthers(series.id, req.user.id)) return res.status(403).json({ error: 'used_by_others' });
-  await linkVolume(series.id, volumeId ? await getVolume(volumeId) : null);
+  if (decided && seriesLocked(req, series)) return res.status(403).json({ error: 'used_by_others' });
+  const volume = volumeId ? await getVolume(volumeId) : null;
+  if (volumeId && !volume) return res.status(404).json({ error: 'not_found' });
+  await linkVolume(series.id, volume);
   res.json(seriesCvStatus(series.id));
 }));
 
+// Only hand-entered series can be edited; a GCD series gets its details from GCD
 app.patch('/api/series/:id', (req, res) => {
   const series = seriesOr404(req, res);
   if (!series) return;
+  if (series.gcd_id) return res.status(400).json({ error: 'not_custom' });
+  if (seriesLocked(req, series)) return res.status(403).json({ error: 'used_by_others' });
   const name = String(req.body.name ?? series.name).trim();
   if (!name) return res.status(400).json({ error: 'name_required' });
   store.updateSeriesInfo(series.id, {
@@ -224,6 +244,7 @@ app.post('/api/series/:id/issues', (req, res) => {
   if (!series) return;
   const numbers = expandNumbers(String(req.body.numbers || ''));
   if (!numbers.length) return res.status(400).json({ error: 'numbers_required' });
+  if (seriesLocked(req, series)) return res.status(403).json({ error: 'used_by_others' });
   // The catalogue is shared, so a series can't be made to grow without end
   if (store.countIssuesOfSeries(series.id) + numbers.length > MAX_ISSUES_PER_SERIES) return res.status(400).json({ error: 'too_many_issues' });
   const title = numbers.length === 1 ? String(req.body.title || '').trim() : '';
@@ -237,7 +258,7 @@ app.delete('/api/series/:id', route(async (req, res) => {
   const series = seriesOr404(req, res);
   if (!series) return;
   if (series.gcd_id) return res.status(400).json({ error: 'not_custom' });
-  if (!req.user.is_admin && store.seriesUsedByOthers(series.id, req.user.id)) return res.status(403).json({ error: 'used_by_others' });
+  if (seriesLocked(req, series)) return res.status(403).json({ error: 'used_by_others' });
   const covers = store.coverFilesOfSeries(series.id);
   store.deleteSeries(series.id);
   await removeCoverFiles(covers);
@@ -272,6 +293,7 @@ const EDITABLE = ['number', 'title', 'variant', 'isbn', 'key_date', 'price'];
 app.patch('/api/issues/:id', (req, res) => {
   const issue = issueOr404(req, res);
   if (!issue) return;
+  if (issueLocked(req, issue)) return res.status(403).json({ error: 'used_by_others' });
   const fields = {};
   for (const key of EDITABLE) if (req.body[key] !== undefined) fields[key] = String(req.body[key]).trim() || null;
   if (fields.number === null) fields.number = '';
@@ -290,7 +312,7 @@ app.delete('/api/issues/:id', route(async (req, res) => {
   const issue = issueOr404(req, res);
   if (!issue) return;
   if (issue.gcd_id) return res.status(400).json({ error: 'not_custom' });
-  if (!req.user.is_admin && store.issueUsedByOthers(issue.id, req.user.id)) return res.status(403).json({ error: 'used_by_others' });
+  if (issueLocked(req, issue)) return res.status(403).json({ error: 'used_by_others' });
   store.deleteIssue(issue.id);
   await removeCoverFiles([issue.cover_file]);
   res.json({ ok: true });
@@ -306,13 +328,13 @@ app.post('/api/issues/:id/refresh', route(async (req, res) => {
 }));
 
 // A photo as the cover. The browser makes it small first (900 px high, JPEG), so 5 MB is
-// plenty; catalog.js checks the bytes really are a picture. Replacing a cover on an issue
-// others have marked is, like deleting, for an admin only.
+// plenty; catalog.js checks the bytes really are a picture. A photo is kept for everyone
+// (GCD never replaces it), so on an issue others have marked it is for an admin only.
 app.put('/api/issues/:id/cover', express.raw({ type: 'image/*', limit: '5mb' }), route(async (req, res) => {
   const issue = issueOr404(req, res);
   if (!issue) return;
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'image_required' });
-  if (issue.cover_file && !req.user.is_admin && store.issueUsedByOthers(issue.id, req.user.id)) return res.status(403).json({ error: 'used_by_others' });
+  if (issueLocked(req, issue)) return res.status(403).json({ error: 'used_by_others' });
   await saveCoverUpload(issue.id, req.body);
   res.json(store.getIssueForUser(issue.id, req.user.id));
 }));
@@ -364,10 +386,13 @@ app.get('/api/library-cover/:isbn', route(async (req, res) => {
 }));
 
 // Remembers a scanned code on an issue so the next scan finds it directly.
-// Also takes the library's cover if the issue has none.
+// Also takes the library's cover if the issue has none. On an issue others have marked,
+// only an admin changes the catalog; for anyone else the scan still goes on (it marks
+// the issue owned next), it just isn't remembered.
 app.post('/api/issues/:id/code', route(async (req, res) => {
   const issue = issueOr404(req, res);
   if (!issue) return;
+  if (issueLocked(req, issue)) return res.json(issue);
   const parsed = parseCode(req.body.code);
   if (parsed.isbn13 && !issue.isbn) {
     store.updateIssueInfo(issue.id, { isbn: parsed.isbn13 });

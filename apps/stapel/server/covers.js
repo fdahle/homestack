@@ -7,7 +7,7 @@
 // Covers you photographed and covers already stored are never replaced.
 
 import * as store from './db.js';
-import { downloadCover, removeCoverFiles } from './catalog.js';
+import { downloadCover, removeCoverFiles, requestedList } from './catalog.js';
 import { COMICVINE_ENABLED, ComicVineBusyError, matchScore, searchVolumes, volumeIssues } from './comicvine.js';
 
 const DAY_MS = 24 * 3_600_000;
@@ -35,7 +35,7 @@ export async function linkVolume(seriesId, volume) {
 
 export function seriesCvStatus(seriesId) {
   const s = store.getSeries(seriesId);
-  const q = store.seriesCvQueue(seriesId);
+  const q = store.seriesCvQueue(seriesId, requestedList());
   return {
     enabled: COMICVINE_ENABLED,
     state: s?.cv_state ?? null,
@@ -68,7 +68,8 @@ async function runOnce() {
     store.assignCvCovers(toSync.id, await volumeIssues(toSync.cv_volume_id));
     return 0;
   }
-  const issue = store.nextCvCover();
+  // Series asked for with "Zuerst laden" first
+  const issue = store.nextCvCover(requestedList());
   if (issue) {
     try {
       await downloadCover(issue.id, issue.cv_cover_url, 'cv');

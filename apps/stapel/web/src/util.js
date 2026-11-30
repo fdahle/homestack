@@ -74,11 +74,14 @@ export function parseNumberList(text) {
 
 export const issueLabel = (issue) => (issue.number ? `#${issue.number}` : t('oneShot'));
 
+// "1974-04-00" → "April 1974"; GCD also has free text like "April-May 1974", shown as it is
 export function formatKeyDate(keyDate) {
   if (!keyDate) return '';
-  const [y, m] = keyDate.split('-');
-  if (!m || m === '00') return y;
-  return new Intl.DateTimeFormat(lang.value, { month: 'long', year: 'numeric' }).format(new Date(Number(y), Number(m) - 1, 1));
+  const m = /^(\d{4})(?:-(\d{2}))?/.exec(keyDate);
+  if (!m) return keyDate;
+  const month = Number(m[2]);
+  if (!month || month > 12) return m[1];
+  return new Intl.DateTimeFormat(lang.value, { month: 'long', year: 'numeric' }).format(new Date(Number(m[1]), month - 1, 1));
 }
 
 export const yearRange = (s) => (s.year_began ? `${s.year_began}${s.year_ended && s.year_ended !== s.year_began ? `–${s.year_ended}` : ''}` : '');

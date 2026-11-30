@@ -62,7 +62,10 @@ function searchResult(s) {
 // filter by language. So with a language filter, keep reading pages until there
 // are enough matches (at most 5 pages per call; pages are cached).
 export async function searchSeries(query, { year, page = 1, languages = [] } = {}) {
-  const base = `/series/name/${encodeURIComponent(query.trim())}/${year ? `year/${Number(year)}/` : ''}`;
+  // A name of only dots ("..") would be a path step on GCD, not a name
+  if (!/[^.\s]/.test(query)) throw new BadRequest('query_too_short');
+  const y = /^\d{4}$/.test(String(year ?? '')) ? Number(year) : null;
+  const base = `/series/name/${encodeURIComponent(query.trim())}/${y ? `year/${y}/` : ''}`;
   const results = [];
   let count = 0;
   let nextPage = page;
@@ -218,22 +221,34 @@ export async function removeCoverFiles(files) {
 
 // Stores an image as the issue's cover and removes the one it replaces.
 // source: 'cv' (Comic Vine), 'library' (DNB/Open Library) or 'photo' (uploaded)
+// Returns the file, or null when the issue changed while the image was on its way.
 async function storeCover(issueId, buffer, type, source) {
-  const previous = store.getIssue(issueId)?.cover_file;
   const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : type.includes('gif') ? 'gif' : 'jpg';
-  const file = `${issueId}-${Date.now().toString(36)}.${ext}`;
+  const file = `${issueId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.${ext}`;
   await writeFile(join(store.COVER_DIR, file), buffer);
+  // Looked at again after the wait: the issue may be gone by now, a photo is never replaced
+  // by a download, and a Comic Vine cover only fills an empty place. (node:sqlite is
+  // synchronous, so nothing can come in between this check and the update.)
+  const current = store.getIssue(issueId);
+  const keep = !current
+    || (source !== 'photo' && (current.cover_source === 'photo' || store.userFields(current).has('cover')))
+    || (source === 'cv' && current.cover_file);
+  if (keep) {
+    await removeCoverFiles([file]);
+    return null;
+  }
   store.updateIssueInfo(issueId, { cover_file: file, cover_source: source });
-  if (previous && previous !== file) await removeCoverFiles([previous]);
+  if (current.cover_file && current.cover_file !== file) await removeCoverFiles([current.cover_file]);
   return file;
 }
 
 let lastCoverDownload = 0;
 
 export async function downloadCover(issueId, url, source = 'library') {
-  const wait = lastCoverDownload + 700 - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastCoverDownload = Date.now();
+  // The slot is taken before waiting, so downloads that start together still go one by one
+  const at = Math.max(Date.now(), lastCoverDownload + 700);
+  lastCoverDownload = at;
+  if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()));
   const { type, buffer } = await fetchImage(url);
   return storeCover(issueId, buffer, type, source);
 }
@@ -244,7 +259,7 @@ export async function saveCoverUpload(issueId, buffer) {
   const type = imageType(buffer);
   if (!type) throw new BadRequest('bad_image');
   const file = await storeCover(issueId, buffer, type, 'photo');
-  store.markUserFields(issueId, ['cover']);
+  if (file) store.markUserFields(issueId, ['cover']);
   return file;
 }
 
@@ -311,7 +326,8 @@ export function requestCovers(seriesId) {
   wake();
 }
 
-const requestedList = () => {
+// Also puts their Comic Vine covers first (covers.js)
+export const requestedList = () => {
   for (const id of requestedSeries) if (!store.seriesHasWaitingDetails(id)) requestedSeries.delete(id);
   return [...requestedSeries];
 };

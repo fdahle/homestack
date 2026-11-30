@@ -268,7 +268,8 @@ const SERIES_STATS = `
     SELECT i.series_id, i.number,
       MAX(ui.owned_at IS NOT NULL) AS owned,
       MAX(ui.read_at IS NOT NULL) AS read,
-      MAX(ui.owned_at IS NOT NULL AND ui.read_at IS NULL) AS unread_owned
+      -- owned in some printing and read in none (not: one printing owned and another unread)
+      MAX(ui.owned_at IS NOT NULL) AND NOT MAX(ui.read_at IS NOT NULL) AS unread_owned
     FROM issues i LEFT JOIN user_issues ui ON ui.issue_id = i.id AND ui.user_id = :user
     WHERE i.series_id IN (SELECT series_id FROM user_series WHERE user_id = :user)
     GROUP BY i.series_id, i.number
@@ -426,16 +427,24 @@ export function setStatus(userId, issueIds, flags) {
       }
       if (flags.owned) db.prepare('UPDATE user_issues SET wanted_at = NULL WHERE user_id = ? AND issue_id = ?').run(userId, id);
     }
-    db.prepare(`DELETE FROM user_issues WHERE user_id = ? AND owned_at IS NULL AND read_at IS NULL AND wanted_at IS NULL
-      AND rating IS NULL AND (notes IS NULL OR notes = '')`).run(userId);
+    db.prepare(`DELETE FROM user_issues WHERE user_id = ? AND ${EMPTY_STATUS}`).run(userId);
   });
 }
 
+// A row with nothing left in it goes, so the issue no longer counts as used by this user
+const EMPTY_STATUS = "owned_at IS NULL AND read_at IS NULL AND wanted_at IS NULL AND rating IS NULL AND (notes IS NULL OR notes = '')";
+
 export function setPersonal(userId, issueId, { rating, notes }) {
-  db.prepare('INSERT OR IGNORE INTO user_issues (user_id, issue_id) VALUES (?, ?)').run(userId, issueId);
-  if (rating !== undefined) db.prepare('UPDATE user_issues SET rating = ? WHERE user_id = ? AND issue_id = ?').run(rating || null, userId, issueId);
-  if (notes !== undefined) db.prepare('UPDATE user_issues SET notes = ? WHERE user_id = ? AND issue_id = ?').run(notes || null, userId, issueId);
+  transaction(() => {
+    db.prepare('INSERT OR IGNORE INTO user_issues (user_id, issue_id) VALUES (?, ?)').run(userId, issueId);
+    if (rating !== undefined) db.prepare('UPDATE user_issues SET rating = ? WHERE user_id = ? AND issue_id = ?').run(rating || null, userId, issueId);
+    if (notes !== undefined) db.prepare('UPDATE user_issues SET notes = ? WHERE user_id = ? AND issue_id = ?').run(notes || null, userId, issueId);
+    db.prepare(`DELETE FROM user_issues WHERE user_id = ? AND issue_id = ? AND ${EMPTY_STATUS}`).run(userId, issueId);
+  });
 }
+
+// Empty rows left behind before setPersonal cleaned up after itself
+db.exec(`DELETE FROM user_issues WHERE ${EMPTY_STATUS}`);
 
 // --- overview pages ---
 

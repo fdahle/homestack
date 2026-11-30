@@ -137,7 +137,7 @@ const cvLine = computed(() => {
   if (c.state === null) return t('cv.looking');
   if (c.state === 'unmatched') return t('cv.unmatched');
   if (c.state === 'none') return t('cv.none');
-  return t('cv.linked', { name: c.volume.name });
+  return c.volume ? t('cv.linked', { name: c.volume.name }) : t('cv.unmatched');
 });
 
 // Picking the Comic Vine series that supplies the covers

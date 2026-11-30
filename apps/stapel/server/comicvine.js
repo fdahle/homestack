@@ -103,9 +103,10 @@ export async function searchVolumes(query) {
   return (data.results || []).map(volumeOf);
 }
 
+// null when Comic Vine has no such volume (it answers with an empty result)
 export async function getVolume(volumeId) {
   const data = await cvGet(`volume/4050-${Number(volumeId)}`, { field_list: 'id,name,start_year,count_of_issues,publisher,image,site_detail_url' }, 7 * 24 * HOUR);
-  return volumeOf(data.results);
+  return data.results?.id ? volumeOf(data.results) : null;
 }
 
 // All issues of a volume: [{ id, number, coverUrl }]; 100 per request
