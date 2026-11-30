@@ -4,7 +4,8 @@
 // POST /api/sync (server/sync.js in the kit) and takes in what changed elsewhere. Without a
 // network nothing is lost: the outbox waits, and the next sync (back online, the app shown
 // again, every minute, a moment after a change) sends it. Each account has its own local
-// database, opened when it logs in.
+// database, opened when it logs in. A change the server doesn't take is undone on the device
+// (back to the server's version), with a toast.
 //
 // When the server's database isn't the one this copy came from (a backup put back, a new
 // database; see server/sync.js), the device starts over: it fetches everything and sends back
@@ -30,8 +31,10 @@
 
 import { reactive, watch } from 'vue';
 import { api, ApiError, onLogout, session } from './api.js';
+import { t } from './i18n.js';
 import { deleteLocal, openLocal, plain } from './localdb.js';
 import { startOver } from './startover.js';
+import { showToast } from './util.js';
 
 export { plain };
 
@@ -251,13 +254,19 @@ export function createOffline({ name, kinds, sendBack = Object.keys(kinds), extr
 
     // Sent and not changed again meanwhile: done
     for (const [key, v] of sent) if (outbox.get(key)?.v === v) unqueue(key);
-    for (const r of answer.rejected || []) {
+    // A change the server didn't take leaves the outbox (it would never go through), and the
+    // item goes back to the server's version (answer.current), so this device doesn't quietly
+    // keep something no other device will ever see
+    const rejected = (answer.rejected || []).filter((r) => sent.has(`${r.kind}:${r.id}`));
+    for (const r of rejected) {
       console.warn(`The server didn't take a change to ${r.kind} ${r.id}: ${r.error}`);
       const key = `${r.kind}:${r.id}`;
-      if (sent.has(key) && outbox.has(key)) unqueue(key);
+      if (outbox.has(key)) unqueue(key);
     }
+    const incoming = { ...answer.items };
+    for (const [kind, items] of Object.entries(answer.current || {})) incoming[kind] = [...(incoming[kind] || []), ...items];
 
-    for (const [kind, items] of Object.entries(answer.items || {})) {
+    for (const [kind, items] of Object.entries(incoming)) {
       const store = storeOf[kind];
       if (!store) continue;
       puts[store] ??= [];
@@ -297,6 +306,7 @@ export function createOffline({ name, kinds, sendBack = Object.keys(kinds), extr
       local.put('meta', [{ key: 'seq', value: seq }, { key: 'database', value: database }]),
     ]);
     onAnswer?.(answer);
+    if (rejected.length) showToast(t('sync.rejected'));
   }
 
   // The server's database isn't the one this copy came from: fetch everything, rebuild the

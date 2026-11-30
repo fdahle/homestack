@@ -160,3 +160,39 @@ test('proxy settings given as functions are read on every request', async () => 
     server.close();
   }
 });
+
+test('behind a proxy: the first visit’s requests at once make one account, not a 500', async () => {
+  const s = await start({ proxySecret: 's3cret' });
+  try {
+    const headers = { 'remote-user': 'anna', 'x-auth-proxy-secret': 's3cret' };
+    const answers = await Promise.all(Array.from({ length: 5 }, () => s.call('/api/thing', { headers })));
+    assert.deepEqual(answers.map((r) => r.status), [200, 200, 200, 200, 200]);
+    assert.equal(s.users.countUsers(), 2);
+  } finally {
+    s.close();
+  }
+});
+
+test('passwords: only text, and not too long for scrypt', async () => {
+  const s = await start();
+  try {
+    const login = (body) => s.call('/api/login', { method: 'POST', body });
+    assert.equal((await login({ username: 'felix', password: { a: 1 } })).status, 400);
+    assert.equal((await login({ username: ['felix'], password: 'correct horse' })).status, 400);
+    const long = await login({ username: 'felix', password: 'x'.repeat(1025) });
+    assert.equal(long.status, 400);
+    assert.equal((await long.json()).error, 'password_too_long');
+    const cookie = cookieOf(await login({ username: 'felix', password: 'correct horse' }));
+    const change = (body) => s.call('/api/me', { method: 'PATCH', cookie, body: { currentPassword: 'correct horse', ...body } });
+    // {} would have passed as "[object Object]"
+    assert.equal((await change({ newPassword: {} })).status, 400);
+    assert.equal((await change({ newPassword: 12345678 })).status, 400);
+    assert.equal((await (await change({ newPassword: 'y'.repeat(1025) })).json()).error, 'password_too_long');
+    assert.equal((await change({ currentPassword: { a: 1 }, newPassword: 'battery staple' })).status, 400);
+    assert.equal((await change({ displayName: { a: 1 } })).status, 400);
+    assert.equal((await s.call('/api/thing', { cookie })).status, 200, 'still the old password');
+    assert.equal((await change({ newPassword: 'z'.repeat(1024) })).status, 200);
+  } finally {
+    s.close();
+  }
+});

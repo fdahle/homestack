@@ -3,7 +3,8 @@
 // everything and writes there first; its changes wait in an outbox until POST /api/sync:
 //
 //   { database, since, changes: [{ kind, id, base_seq, patch }] }
-//   → { database, seq, items: { <kind>: [rows changed after `since`] }, rejected: [{ kind, id, error }], conflicts: [...] }
+//   → { database, seq, items: { <kind>: [rows changed after `since`] }, rejected: [{ kind, id, error }], conflicts: [...],
+//       current: { <kind>: [what was rejected, as the server has it] } }
 //
 // Every write gets the next number of one counter (`seq`), so "since" is just a number.
 // `database` names this database (made on its first start). When the device's copy can't come
@@ -13,6 +14,8 @@
 //   - its `since` is past this counter: the database went back in time (a backup put back).
 // The device then fetches everything and sends back what the server lost (web/startover.js).
 // Ids come from the device (UUIDs), so an item exists before the server has heard of it.
+// A rejected change comes back in `current` as the server has that item (or purged: it has
+// nothing of this user's under that id), so the device can go back to it.
 // Changes are patches; by default the latest change to a field wins. An app can take a kind's
 // changes itself (Notizbuch: two devices changing the same note's text keep both).
 //
@@ -82,7 +85,7 @@ export function createSync(db, { kinds }) {
   }
 
   function applyChange(userId, change, removed) {
-    const kind = kinds[change?.kind];
+    const kind = Object.hasOwn(kinds, change?.kind) ? kinds[change.kind] : null;
     if (!kind) throw new BadRequest('bad_kind');
     const id = String(change.id ?? '');
     if (!UUID.test(id)) throw new BadRequest('bad_id');
@@ -104,6 +107,18 @@ export function createSync(db, { kinds }) {
       items[name] = db.prepare(`SELECT * FROM ${kind.table} WHERE user_id = ? AND seq > ? ORDER BY seq`).all(userId, since).map(kind.out);
     }
     return { database, seq: currentSeq(), items };
+  }
+
+  // The server's version of each rejected item, for the device to go back to
+  function currentOf(userId, rejected) {
+    const current = {};
+    for (const { kind: name, id } of rejected) {
+      if (!Object.hasOwn(kinds, name)) continue;
+      const kind = kinds[name];
+      const row = UUID.test(id) ? db.prepare(`SELECT * FROM ${kind.table} WHERE id = ?`).get(id) : null;
+      (current[name] ??= []).push(row && row.user_id === userId ? kind.out(row) : { id, seq: 0, purged: true });
+    }
+    return current;
   }
 
   // → { answer, removed }: `removed` collects what the app has to clean up afterwards (Notizbuch: files on the disk)
@@ -129,7 +144,7 @@ export function createSync(db, { kinds }) {
         }
       }
     });
-    return { answer: { ...changesSince(userId, after), rejected, conflicts }, removed };
+    return { answer: { ...changesSince(userId, after), rejected, conflicts, current: currentOf(userId, rejected) }, removed };
   }
 
   return { sync, nextSeq, currentSeq, transaction, database };

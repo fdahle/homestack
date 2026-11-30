@@ -11,6 +11,8 @@ import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 
 const MAX_AGE_MS = 400 * 24 * 3600_000; // the longest browsers allow
+// Longer passwords are refused before scrypt sees them: hashing a megabyte costs real time and memory
+export const MAX_PASSWORD_LENGTH = 1024;
 const scryptAsync = promisify(scrypt);
 
 export async function hashPassword(password) {
@@ -110,7 +112,9 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
   }
 
   async function login(username, password, ip) {
-    const name = String(username || '').trim();
+    // Only text, and nothing scrypt would chew on for long (mountAccount answers these with a 400 first)
+    if (typeof username !== 'string' || typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH) return null;
+    const name = username.trim();
     const keys = attemptKeys(name, ip);
     checkAttempts(keys);
     const user = users.getUserByName(name);
@@ -126,7 +130,8 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
     return null;
   }
 
-  const checkPassword = (user, password) => passwordMatches(password, user.password_hash);
+  const checkPassword = (user, password) =>
+    (typeof password === 'string' && password.length <= MAX_PASSWORD_LENGTH ? passwordMatches(password, user.password_hash) : Promise.resolve(false));
 
   function setSessionCookie(req, res, user) {
     res.cookie(cookie, `${user.id}.${sign(user)}`, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: MAX_AGE_MS });
@@ -147,9 +152,19 @@ export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY
     let user = users.getUserByName(name);
     if (!user) {
       const displayName = String(req.get('remote-name') || '').trim().slice(0, 80) || name;
-      users.createUser({ username: name, displayName, passwordHash: await hashPassword(randomBytes(32).toString('hex')) });
+      const passwordHash = await hashPassword(randomBytes(32).toString('hex'));
+      // The first visit sends several requests at once: another one may have made the account
+      // while this one was hashing. Then that account it is (and not a 500 for a taken name).
       user = users.getUserByName(name);
-      console.log(`Created the account "${name}" for a login through the proxy.`);
+      if (!user) {
+        try {
+          users.createUser({ username: name, displayName, passwordHash });
+          console.log(`Created the account "${name}" for a login through the proxy.`);
+        } catch (err) {
+          if (!users.getUserByName(name)) throw err;
+        }
+        user = users.getUserByName(name);
+      }
     }
     return { ...user, via_proxy: true };
   }

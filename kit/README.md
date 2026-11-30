@@ -13,13 +13,13 @@ node kit/sync.mjs --check   # does every app match the kit?
 | `server/` | `apps/<app>/server/kit/` | `users.js` (accounts table), `auth.js` (login: own accounts or a login proxy), `http.js` (Express setup, `/healthz`, account routes, frontend, errors), `links.js` (`HOMESTACK_APPS`), `errors.js`, tests |
 | `scripts/` | `apps/<app>/scripts/kit/` | `icons.js`: draws the app icon (white symbol on a rounded square in the app's colour) |
 
-Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do; Fernweh for its colours, icon, login and accounts (`server/accounts.js`, with `verifyLegacy` for its passwords from before) and the app switcher, and Stammbaum for its colours, icon, light/dark switch and the look of its tabs and sidebar (the list is at the top of `sync.mjs`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
+Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do, Start; Fernweh for its colours, icon, login and accounts (`server/accounts.js`, with `verifyLegacy` for its passwords from before) and the app switcher, and Stammbaum for its colours, icon, light/dark switch and the look of its tabs and sidebar (the list is at the top of `sync.mjs`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
 
 ## Phone and computer
 
 Phone first. From **1024px** wide:
 
-- the bottom tabs become a **bar across the top** (app icon and name, room for a switch like Watchlist's films/series next to it, the tabs, settings at the right end). `<AppShell nav="side">` would make it a sidebar instead; no app uses that any more. A page whose top bar would only repeat the app's name (Regal's and Watchlist's libraries) shows it on the phone only (`class="phone-only"` on its `TopBar`);
+- the bottom tabs become a **bar across the top** (app icon and name, room for a switch like Watchlist's films/series next to it, the tabs, settings at the right end). `<AppShell nav="side">` makes it a sidebar instead (Notizbuch and To-do, with their labels and lists in it). A page whose top bar would only repeat the app's name (Regal's and Watchlist's libraries) shows it on the phone only (`class="phone-only"` on its `TopBar`);
 - `<main class="wide">` uses up to 1180px (lists, grids, stats); plain `<main>` stays a 760px column (forms, settings);
 - cover grids get bigger tiles, stat cards sit side by side (`.stat-cards`);
 - a list with its entries as child routes (**SplitView**) shows the open entry **beside** the list. On the phone the entry replaces the list. `Esc` closes it, `/` focuses the search where a page sets that up (`useShortcut`).
@@ -93,12 +93,13 @@ A task's note shows its web addresses as links underneath; one of another homest
 | To-do → Stammtisch `/api/link/people` | Your friends' names for `@Anna` in To-do (kept on the device for offline) |
 | Stammtisch → To-do `/api/link/tasks` | A friend's tasks on their page in Stammtisch (the To-do account with your name) |
 | Fernweh → Stammtisch `/api/link/people` | Your friends' addresses on Fernweh's map |
+| Start → To-do, Stammtisch, Watchlist, Regal, Checkpoint `/api/link/today` | Start's *Heute*: tasks due, plans and birthdays, new episodes, what you read and play (each app's README, under *Start*) |
 
 A handoff can carry friends too (`people: [{ id, name }]`): Stammtisch's *In To-do* starts a task about them.
 
 ## Login
 
-By default each app has its own accounts: `ADMIN_USER`/`ADMIN_PASSWORD` create the first one, the session cookie lasts 400 days, logging out or changing the password ends the sessions on all devices, and wrong guesses are limited per address, per name and in total.
+By default each app has its own accounts: `ADMIN_USER`/`ADMIN_PASSWORD` create the first one, the session cookie lasts 400 days, logging out or changing the password ends the sessions on all devices, and wrong guesses are limited per address, per name and in total. Passwords are 8 to 1024 characters (longer ones get a 400 before scrypt sees them).
 
 Behind **Authelia** (for the apps with sensitive data), set `AUTH_PROXY_SECRET` in the app's `.env` and let nginx pass the user on:
 
@@ -122,6 +123,10 @@ Logging out on a device runs the steps apps register with `onLogout()` (`web/api
 
 The device keeps everything and syncs through `POST /api/sync`: `web/offline.js` on the device, `server/sync.js` on the server (how each works is at the top of the file).
 
+**A change the server doesn't take** (it fails the server's checks) leaves the outbox, and the device goes back to the server's version of that item (`current` in the answer), with a toast, so it doesn't quietly keep something no other device sees. An item the server never got is removed from the device.
+
+**A new local store** (an app adds one to `kinds` or `extraStores`) is made the next time the device opens its copy: `web/localdb.js` opens the database as it is and, when a store is missing, once more one version up. Other open tabs of the app let go of the old version and load again.
+
 **A backup put back, or a new database:** every database has its own name (made on its first start), and the counter of its changes only goes up. When a device's copy names another database, or has seen more of the counter than the server has (the server went back in time), the server asks it to start over. The device fetches everything, then sends back what the server lost (`web/startover.js`): items the server doesn't have, and the fields of items the device changed at least as late as the server did. Changes the server has made since win, and so do items deleted for good. Kinds a sync can't create (Notizbuch's files) are left out with `sendBack`. Only a device that missed so much that the server's counter has passed its copy again, before that device syncs, can't tell. It then gets what came after its copy, but not what the restore lost.
 
 ## Icons
@@ -140,4 +145,5 @@ The device keeps everything and syncs through `POST /api/sync`: `web/offline.js`
 | Notizbuch | a note slip with a folded corner | amber `#b07c00` |
 | To-do | a tick swinging out of a box | raspberry `#b02058` |
 | Stammbaum | the little tree from its top bar | walnut `#7a4e2d` |
+| Start | a house with a door | graphite `#41464f` |
 

@@ -24,6 +24,7 @@ export const APPS = {
   stammbaum: { name: 'Stammbaum', color: '#7a4e2d' },
   stammtisch: { name: 'Stammtisch', color: '#b2482a' },
   stapel: { name: 'Stapel', color: '#2f5fa8' },
+  start: { name: 'Start', color: '#41464f' },
   todo: { name: 'To-do', color: '#b02058' },
   watchlist: { name: 'Watchlist', color: '#14787a' },
 };

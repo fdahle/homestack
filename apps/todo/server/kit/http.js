@@ -4,7 +4,7 @@
 
 import express from 'express';
 import { existsSync } from 'node:fs';
-import { hashPassword, LoginLimitError } from './auth.js';
+import { hashPassword, LoginLimitError, MAX_PASSWORD_LENGTH } from './auth.js';
 import { BadRequest } from './errors.js';
 import { homestackApps } from './links.js';
 
@@ -72,9 +72,12 @@ const publicUser = ({ password_hash, session_version, ...u }) => u;
 export function mountAccount(app, { auth, users, protect = ['/api'], me = () => ({}) }) {
   app.post('/api/login', route(async (req, res) => {
     if (auth.viaProxy) return res.status(400).json({ error: 'login_via_proxy' });
+    const { username, password } = req.body;
+    if (typeof username !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'bad_request' });
+    if (password.length > MAX_PASSWORD_LENGTH) return res.status(400).json({ error: 'password_too_long' });
     let user;
     try {
-      user = await auth.login(req.body.username, req.body.password, req.ip);
+      user = await auth.login(username, password, req.ip);
     } catch (err) {
       if (err instanceof LoginLimitError) return res.status(429).json({ error: 'too_many_attempts', retryAt: err.retryAt });
       throw err;
@@ -96,15 +99,19 @@ export function mountAccount(app, { auth, users, protect = ['/api'], me = () => 
   app.patch('/api/me', route(async (req, res) => {
     const { lang, displayName, currentPassword, newPassword } = req.body;
     if (lang !== undefined && !LANGS.includes(lang)) return res.status(400).json({ error: 'bad_lang' });
+    if (displayName !== undefined && typeof displayName !== 'string') return res.status(400).json({ error: 'bad_request' });
     if (newPassword !== undefined) {
       if (req.user.via_proxy) return res.status(400).json({ error: 'login_via_proxy' });
+      // Text only ({} would pass as "[object Object]"), and not so long that scrypt chews on it
+      if (typeof newPassword !== 'string') return res.status(400).json({ error: 'bad_request' });
+      if (newPassword.length > MAX_PASSWORD_LENGTH) return res.status(400).json({ error: 'password_too_long' });
       if (!(await auth.checkPassword(req.user, currentPassword))) return res.status(400).json({ error: 'wrong_password' });
-      if (String(newPassword).length < 8) return res.status(400).json({ error: 'password_too_short' });
+      if (newPassword.length < 8) return res.status(400).json({ error: 'password_too_short' });
     }
     users.updateUser(req.user.id, {
       lang,
-      displayName: displayName !== undefined ? String(displayName).trim().slice(0, 80) || req.user.username : undefined,
-      passwordHash: newPassword !== undefined ? await hashPassword(String(newPassword)) : undefined,
+      displayName: displayName !== undefined ? displayName.trim().slice(0, 80) || req.user.username : undefined,
+      passwordHash: newPassword !== undefined ? await hashPassword(newPassword) : undefined,
     });
     const user = { ...users.getUser(req.user.id), via_proxy: req.user.via_proxy };
     if (newPassword !== undefined) auth.setSessionCookie(req, res, user); // keep this device logged in

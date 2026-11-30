@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { BadRequest } from './errors.js';
 import { createSync } from './sync.js';
 
 function start(db = new DatabaseSync(':memory:')) {
@@ -51,4 +52,38 @@ test('sync: a device that never named a database (first sync, older copy) goes o
   const { answer } = engine.sync(1, { since: 1, changes: [add('b')] });
   assert.equal(answer.start_over, undefined);
   assert.deepEqual(answer.items.thing.map((t) => t.name), ['b']);
+});
+
+test('sync: a rejected change comes back as the server has the item, so the device can go back to it', () => {
+  const db = new DatabaseSync(':memory:');
+  start(db);
+  const clean = (patch) => {
+    if ('name' in patch && typeof patch.name !== 'string') throw new BadRequest('bad_name');
+    return 'name' in patch ? { name: patch.name } : {};
+  };
+  const out = (row) => (row.purged ? { id: row.id, seq: row.seq, purged: true } : { id: row.id, name: row.name, seq: row.seq });
+  const engine = createSync(db, { kinds: { thing: { table: 'things', clean, out } } });
+  const kept = add('a');
+  const theirs = add('b');
+  const { answer: first } = engine.sync(1, { changes: [kept] });
+  engine.sync(2, { changes: [theirs] });
+  const fresh = randomUUID();
+  const { answer } = engine.sync(1, {
+    since: first.seq,
+    changes: [
+      { kind: 'thing', id: kept.id, patch: { name: 5 } },
+      { kind: 'thing', id: fresh, patch: { name: 5 } },
+      { kind: 'thing', id: theirs.id, patch: { name: 'mine now' } },
+      { kind: 'constructor', id: fresh, patch: {} },
+    ],
+  });
+  assert.deepEqual(answer.rejected.map((r) => r.error), ['bad_name', 'bad_name', 'bad_id', 'bad_kind']);
+  assert.deepEqual(answer.current, {
+    thing: [
+      { id: kept.id, name: 'a', seq: first.items.thing[0].seq },
+      { id: fresh, seq: 0, purged: true }, // the server has nothing under it
+      { id: theirs.id, seq: 0, purged: true }, // another user's: nothing given away
+    ],
+  });
+  assert.deepEqual(engine.sync(1, { changes: [add('c')] }).answer.current, {}, 'nothing rejected');
 });

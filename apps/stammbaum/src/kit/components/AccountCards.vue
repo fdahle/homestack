@@ -12,8 +12,9 @@ import { otherApps } from '../links.js';
 
 // Name, language, password and logout: the part of the settings every app has.
 // Behind a login proxy (session.user.via_proxy) there is no password or logout here.
+// Logging out empties session.user before the page changes: the template checks for it.
 const router = useRouter();
-const profile = ref({ displayName: session.user.display_name, lang: session.user.lang });
+const profile = ref({ displayName: session.user?.display_name, lang: session.user?.lang });
 const pw = ref({ currentPassword: '', newPassword: '' });
 
 async function saveProfile() {
@@ -73,8 +74,8 @@ async function logout() {
     <AppSwitcher />
   </section>
 
-  <p v-if="session.user.via_proxy" class="info">{{ t('account.viaProxy') }}</p>
-  <template v-else>
+  <p v-if="session.user?.via_proxy" class="info">{{ t('account.viaProxy') }}</p>
+  <template v-else-if="session.user">
     <form class="card form" @submit.prevent="changePassword">
       <h2>{{ t('account.password') }}</h2>
       <input type="text" :value="session.user.username" autocomplete="username" hidden />

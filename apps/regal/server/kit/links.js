@@ -12,7 +12,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 // its pages leave out their own address. It goes to the browser with GET /api/me, so it holds
 // public addresses only, never a token.
 
-export const APP_IDS = ['backlog', 'checkpoint', 'fernweh', 'notizbuch', 'regal', 'stammbaum', 'stammtisch', 'stapel', 'todo', 'watchlist'];
+export const APP_IDS = ['backlog', 'checkpoint', 'fernweh', 'notizbuch', 'regal', 'stammbaum', 'stammtisch', 'stapel', 'start', 'todo', 'watchlist'];
 
 export function parseApps(value = '', warn = console.warn) {
   const out = [];

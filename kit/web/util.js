@@ -22,10 +22,12 @@ export function formatPartial(value) {
   return new Intl.DateTimeFormat(lang.value, opts).format(toDate(value));
 }
 
-// "vor 3 Wochen", "in 2 Tagen" (an ISO timestamp or date)
+// "vor 3 Wochen", "in 2 Tagen" (an ISO timestamp or date). A timestamp counts by its day
+// here, not in UTC: 2026-11-30T23:30Z is already 1 December in Berlin.
 export function relativeDay(iso, today = isoDate()) {
   if (!iso) return '';
-  const days = Math.round((toDate(iso.slice(0, 10)) - toDate(today)) / 86_400_000);
+  const day = iso.length > 10 && !Number.isNaN(Date.parse(iso)) ? isoDate(new Date(iso)) : iso.slice(0, 10);
+  const days = Math.round((toDate(day) - toDate(today)) / 86_400_000);
   const rtf = new Intl.RelativeTimeFormat(lang.value, { numeric: 'auto' });
   const abs = Math.abs(days);
   if (abs < 7) return rtf.format(days, 'day');
