@@ -154,7 +154,7 @@ function emptyTrash() {
 
           <div v-if="mode === 'trash' && all.length" class="info trash-info">
             <Icon name="info" />
-            <span class="grow">{{ t('notes.trashHint', { days: store.settings.trashDays }) }}</span>
+            <span class="grow">{{ store.settings.trashDays > 0 ? t('notes.trashHint', { days: store.settings.trashDays }) : t('notes.trashKept') }}</span>
             <button class="btn small danger" @click="emptyTrash">{{ t('notes.emptyTrash') }}</button>
           </div>
 

@@ -307,3 +307,34 @@ test('export: the colour is in the front matter', () => {
   const md = noteMarkdown({ title: '', body: 'x', labels: [], color: 'teal', pinned: true, archived_at: null, created_at: at, updated_at: at });
   assert.match(md, /^---\ncolor: teal\npinned: true\n/);
 });
+
+test('the copy made when two devices change the text keeps the labels that came with it', () => {
+  const { notes, me } = setup();
+  const id = randomUUID();
+  const base = notes.sync(me, { changes: [create(id, { body: 'a', labels: ['Alt'] })] }).answer.seq;
+  notes.sync(me, { changes: [{ kind: 'note', id, base_seq: base, patch: { body: 'b' } }] });
+  const { answer } = notes.sync(me, { since: base, changes: [{ kind: 'note', id, base_seq: base, patch: { body: 'c', labels: ['Neu'] } }] });
+  assert.deepEqual(answer.items.note.find((n) => n.id === answer.conflicts[0].copy).labels, ['Neu']);
+  // Without labels in the change, the note's own
+  const id2 = randomUUID();
+  const base2 = notes.sync(me, { changes: [create(id2, { body: 'a', labels: ['Alt'] })] }).answer.seq;
+  notes.sync(me, { changes: [{ kind: 'note', id: id2, base_seq: base2, patch: { body: 'b' } }] });
+  const second = notes.sync(me, { since: base2, changes: [{ kind: 'note', id: id2, base_seq: base2, patch: { body: 'c' } }] }).answer;
+  assert.deepEqual(second.items.note.find((n) => n.id === second.conflicts[0].copy).labels, ['Alt']);
+});
+
+test('the trash empties deleted areas too', () => {
+  const { notes, me } = setup();
+  const old = randomUUID();
+  const kept = randomUUID();
+  notes.sync(me, {
+    changes: [
+      { kind: 'area', id: old, patch: { name: 'Alt', members: ['x'], deleted_at: '2026-01-01T00:00:00Z', created_at: at, updated_at: at } },
+      { kind: 'area', id: kept, patch: { name: 'Neu', members: [], created_at: at, updated_at: at } },
+    ],
+  });
+  assert.deepEqual(notes.emptyOldTrash(30), []);
+  const areas = notes.sync(me, { since: 0 }).answer.items.area;
+  assert.equal(areas.find((a) => a.id === old).purged, true);
+  assert.equal(areas.find((a) => a.id === kept).name, 'Neu');
+});

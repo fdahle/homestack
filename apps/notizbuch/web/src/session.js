@@ -27,7 +27,15 @@ function remember(user) {
 
 // Logging out: the service worker's copies of attached files (sw.js) leave the device too.
 // The notes themselves are deleted by the kit (offline.js).
-onLogout({ after: () => (globalThis.caches ? caches.delete('notizbuch-files') : null) });
+const forgetFiles = () => (globalThis.caches ? caches.delete('notizbuch-files') : null);
+onLogout({ after: forgetFiles });
+
+// So they do when the login ends without logging out here (logged out on another device, the
+// password changed: the server answers 401 or 403) or another account takes over this device:
+// the service worker hands out what it kept without asking the server.
+watch(() => session.user?.id, (id, old) => {
+  if (old && id !== old) Promise.resolve(forgetFiles()).catch(() => {});
+});
 
 export function restoreSession(router) {
   const user = remembered();

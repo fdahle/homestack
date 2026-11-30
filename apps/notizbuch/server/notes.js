@@ -109,7 +109,7 @@ export function createNoteStore(db) {
       if (row.body_seq > baseSeq) {
         // The text changed here since the device last saw it: keep both
         const copy = randomUUID();
-        insertNote(userId, { id: copy, title: patch.title ?? row.title, body: patch.body, labels: JSON.parse(row.labels), color: patch.color ?? row.color, created_at: now, updated_at: patch.updated_at || now }, seq);
+        insertNote(userId, { id: copy, title: patch.title ?? row.title, body: patch.body, labels: patch.labels ?? JSON.parse(row.labels), color: patch.color ?? row.color, created_at: now, updated_at: patch.updated_at || now }, seq);
         delete patch.body;
         result.conflict = copy;
       } else {
@@ -193,10 +193,16 @@ export function createNoteStore(db) {
     return row && row.user_id === userId && !row.purged ? row : null;
   }
 
-  // Notes in the trash for longer than `days` go for good. Returns the file ids to remove from the disk.
+  // Notes in the trash for longer than `days` go for good, and so do areas deleted that long ago.
+  // Returns the file ids to remove from the disk.
   function emptyOldTrash(days) {
     const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
-    return engine.transaction(() => db.prepare('SELECT * FROM notes WHERE purged = 0 AND deleted_at IS NOT NULL AND deleted_at < ?').all(cutoff).flatMap(purgeNote));
+    return engine.transaction(() => {
+      for (const row of db.prepare('SELECT id FROM areas WHERE purged = 0 AND deleted_at IS NOT NULL AND deleted_at < ?').all(cutoff)) {
+        db.prepare("UPDATE areas SET name = '', members = '[]', purged = 1, seq = ? WHERE id = ?").run(nextSeq(), row.id);
+      }
+      return db.prepare('SELECT * FROM notes WHERE purged = 0 AND deleted_at IS NOT NULL AND deleted_at < ?').all(cutoff).flatMap(purgeNote);
+    });
   }
 
   // For the export: the user's notes that aren't in the trash, with their files

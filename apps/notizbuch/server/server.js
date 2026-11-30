@@ -97,15 +97,15 @@ app.put('/api/files/:id', express.raw({ type: () => true, limit: `${MAX_FILE_MB}
 
 // Pictures show in the page; anything else downloads, so an uploaded HTML or SVG file can't
 // run as part of Notizbuch. The id changes with the content, so the browser may keep it for good.
+// PDFs open in the browser's own viewer, which runs apart from the page; a sandbox CSP would
+// stop Chromium's viewer from showing them at all.
 app.get('/files/:id', (req, res) => {
   const file = notes.fileFor(req.user.id, req.params.id);
   if (!file) return res.status(404).type('text').send('Not found');
-  const inline = IMAGE_TYPES.test(file.type) || file.type === 'application/pdf';
-  res.set({
-    'Cache-Control': 'private, max-age=31536000, immutable',
-    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
-    'X-Content-Type-Options': 'nosniff',
-  });
+  const pdf = file.type === 'application/pdf';
+  const inline = IMAGE_TYPES.test(file.type) || pdf;
+  res.set({ 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+  if (!pdf) res.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
   res.attachment(file.name);
   if (inline) res.set('Content-Disposition', res.get('Content-Disposition').replace(/^attachment/, 'inline'));
   res.sendFile(file.id, { root: FILE_DIR, headers: { 'Content-Type': file.type } }, (err) => {

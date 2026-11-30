@@ -24,7 +24,8 @@ const others = computed(() => props.files.filter((f) => !isImage(f)));
     </div>
     <ul v-if="others.length" class="file-list">
       <li v-for="file in others" :key="file.id">
-        <a :href="fileUrl(file)" target="_blank" rel="noopener" :download="file.name" class="file-row">
+        <!-- A PDF opens in the browser's viewer (once uploaded), anything else downloads -->
+        <a :href="fileUrl(file)" target="_blank" rel="noopener" :download="file.type === 'application/pdf' && !file.pending ? undefined : file.name" class="file-row">
           <Icon name="file" />
           <span class="grow">{{ file.name }}</span>
           <small class="muted">{{ formatSize(file.size) }}</small>

@@ -38,7 +38,9 @@ const checks = computed(() => checklistCount(props.note.body));
         </template>
       </div>
       <p v-else-if="!note.title && !image" class="muted small">{{ t('notes.untitled') }}</p>
-      <div v-if="note.labels.length || otherFiles || checks" class="note-card-foot">
+      <div v-if="note.labels.length || otherFiles || checks || (note.pinned && !note.title)" class="note-card-foot">
+        <!-- Without a title the pin shows here -->
+        <span v-if="note.pinned && !note.title" class="tag" :title="t('notes.pinned')"><Icon name="pin" /></span>
         <span v-if="checks" class="tag" :class="{ 'all-done': checks.done === checks.total }"><Icon name="check" />{{ checks.done }}/{{ checks.total }}</span>
         <span v-if="otherFiles" class="tag"><Icon name="paperclip" />{{ otherFiles }}</span>
         <span v-for="label in note.labels" :key="label" class="tag">{{ label }}</span>

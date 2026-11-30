@@ -9,7 +9,7 @@ import { t } from '../i18n.js';
 import { showToast } from '../util.js';
 import { createOffline } from '../kit/offline.js';
 import { createAreas } from '../kit/areas.js';
-import { prepareFile } from '../lib/files.js';
+import { isImage, prepareFile } from '../lib/files.js';
 import { readTakeout } from '../lib/keep.js';
 
 // A note's colours ('' is none). The server checks against the same list (server/notes.js);
@@ -18,6 +18,9 @@ export const NOTE_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 
 
 const uploads = new Map(); // id → { id, meta, blob }
 const blobUrls = new Map();
+// The server's limits (server/notes.js)
+const MAX_BODY = 500_000;
+const MAX_LABELS = 30;
 
 const off = createOffline({
   name: 'notizbuch',
@@ -41,6 +44,8 @@ const off = createOffline({
   afterChanges: uploadFiles,
   onAnswer(answer) {
     if (answer.conflicts?.length) showToast(t('sync.conflict', { n: answer.conflicts.length }));
+    // Files removed elsewhere (or with their note) leave the service worker's copies too
+    forgetCached((answer.items?.file || []).filter((f) => f.purged).map((f) => f.id));
   },
 });
 
@@ -73,11 +78,24 @@ export const areaLabel = () => areas.current.value?.members[0] || '';
 const now = () => new Date().toISOString();
 const CONTENT = ['title', 'body', 'labels'];
 
+// What the server would refuse is cut here, with a word, so the device's copy stays the server's
+function fit(fields) {
+  if (typeof fields.body === 'string' && fields.body.length > MAX_BODY) {
+    fields.body = fields.body.slice(0, MAX_BODY);
+    showToast(t('note.tooLong'));
+  }
+  if (Array.isArray(fields.labels) && fields.labels.length > MAX_LABELS) {
+    fields.labels = fields.labels.slice(0, MAX_LABELS);
+    showToast(t('note.tooManyLabels', { n: MAX_LABELS }));
+  }
+  return fields;
+}
+
 // --- notes ---
 
 export function createNote(fields = {}) {
   const at = now();
-  const note = { id: crypto.randomUUID(), title: '', body: '', labels: [], color: '', pinned: false, archived_at: null, deleted_at: null, created_at: at, updated_at: at, ...fields };
+  const note = { id: crypto.randomUUID(), title: '', body: '', labels: [], color: '', pinned: false, archived_at: null, deleted_at: null, created_at: at, updated_at: at, ...fit({ ...fields }) };
   store.notes.set(note.id, { ...note, seq: 0 });
   const { id, ...patch } = note;
   off.queue('note', store.notes.get(id), patch);
@@ -87,7 +105,7 @@ export function createNote(fields = {}) {
 export function updateNote(id, changes) {
   const note = store.notes.get(id);
   if (!note) return;
-  const patch = { ...changes };
+  const patch = fit({ ...changes });
   if (CONTENT.some((key) => key in changes)) patch.updated_at = now();
   Object.assign(note, patch);
   off.queue('note', note, patch);
@@ -152,6 +170,10 @@ export async function addFiles(noteId, list, { touch = true } = {}) {
       showToast(t('files.unreadable', { name: original.name }));
       continue;
     }
+    if (!prepared.blob.size) {
+      showToast(t('files.empty', { name: original.name }));
+      continue;
+    }
     if (prepared.blob.size > limit) {
       showToast(t('files.tooLarge', { name: original.name, mb: store.settings.maxFileMb }));
       continue;
@@ -178,14 +200,25 @@ export async function addFiles(noteId, list, { touch = true } = {}) {
   return added;
 }
 
+// The service worker keeps files it has shown (sw.js, cache "notizbuch-files"): a file that's
+// gone mustn't stay readable there
+export function forgetCached(ids) {
+  if (!ids.length || !globalThis.caches) return;
+  caches.open('notizbuch-files').then((cache) => Promise.all(ids.map((id) => cache.delete(`/files/${id}`)))).catch(() => {});
+}
+
+function revokeBlob(id) {
+  if (!blobUrls.has(id)) return;
+  URL.revokeObjectURL(blobUrls.get(id));
+  blobUrls.delete(id);
+}
+
 // Off this device; true when the server has it and needs telling
 function dropFile(id) {
   store.files.delete(id);
   off.removeLocal('file', id);
-  if (blobUrls.has(id)) {
-    URL.revokeObjectURL(blobUrls.get(id));
-    blobUrls.delete(id);
-  }
+  revokeBlob(id);
+  forgetCached([id]);
   if (uploads.has(id)) {
     uploads.delete(id);
     off.local()?.remove('uploads', id);
@@ -203,7 +236,12 @@ export function removeFile(id) {
 export function fileUrl(file) {
   const up = uploads.get(file.id);
   if (!up) return `/files/${file.id}`;
-  if (!blobUrls.has(file.id)) blobUrls.set(file.id, URL.createObjectURL(up.blob));
+  if (!blobUrls.has(file.id)) {
+    // Opened in a tab, a blob: address runs as part of Notizbuch. So only pictures keep their
+    // type; anything else (HTML, SVG) is plain bytes, as the server would send it to download.
+    const blob = isImage(up.blob) ? up.blob : new Blob([up.blob], { type: 'application/octet-stream' });
+    blobUrls.set(file.id, URL.createObjectURL(blob));
+  }
   return blobUrls.get(file.id);
 }
 
@@ -212,10 +250,17 @@ export function fileUrl(file) {
 async function uploadFiles({ local, isOwner, requeue }) {
   let uploaded = false;
   for (const up of [...uploads.values()]) {
+    if (!isOwner()) return false;
+    if (!uploads.has(up.id)) continue; // removed meanwhile
     const note = store.notes.get(up.meta.note_id);
-    if (!note || !note.seq) {
+    if (!note) {
+      // Its note is gone for good (deleted on another device): the file can't go up any more
+      dropFile(up.id);
+      continue;
+    }
+    if (!note.seq) {
       // Still in the outbox (made a moment ago): next round. Otherwise its note never made it.
-      if (note && off.isQueued('note', note.id)) requeue();
+      if (off.isQueued('note', note.id)) requeue();
       continue;
     }
     const { meta } = up;
@@ -226,12 +271,18 @@ async function uploadFiles({ local, isOwner, requeue }) {
       const file = await api(`/files/${up.id}?${query}`, { method: 'PUT', raw: up.blob });
       if (!isOwner()) return false;
       uploaded = true;
+      if (!uploads.has(up.id)) {
+        // Removed while it was going up: now the server has it, so it has to be told
+        off.queue('file', null, { purge: true }, up.id);
+        continue;
+      }
       uploads.delete(up.id);
       await local.remove('uploads', up.id);
       if (store.files.has(up.id)) {
         store.files.set(up.id, file);
         off.putLocal('file', file);
       }
+      revokeBlob(up.id);
     } catch (err) {
       // The server won't take it (too large, note gone): waiting won't change that
       if (!(err instanceof ApiError) || ![400, 413].includes(err.status)) throw err;
