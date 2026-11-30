@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -462,5 +462,42 @@ describe('the history', () => {
 
   it('leaves files alone that the server did not name', () => {
     expect(outdatedCopies(['changes.log', 'family-by-hand.md', 'family-2020-01-01.md'], NOW)).toEqual([]);
+  });
+});
+
+describe('tidying photos/', () => {
+  it('takes out only the old photos that neither family.md nor history/ names', async () => {
+    const data = await mkdtemp(path.join(tmpdir(), 'stammbaum-tidy-'));
+    folders.push(data);
+    await mkdir(path.join(data, 'photos', '.thumbs'), { recursive: true });
+    await mkdir(path.join(data, 'history'));
+    await writeFile(path.join(data, 'family.md'), '```family\nperson anna "Anna" photo=anna.jpg\n```\n');
+    await writeFile(path.join(data, 'history', 'family-2026-01-01T00-00-00-000Z.md'), 'person ben "Ben" photo=Ben.JPG\n');
+    const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    for (const name of ['Anna.jpg', 'ben.jpg', 'lost.jpg', 'notes.txt']) {
+      await writeFile(path.join(data, 'photos', name), 'x');
+      await utimes(path.join(data, 'photos', name), old, old);
+    }
+    await writeFile(path.join(data, 'photos', 'fresh.jpg'), 'x');
+    await writeFile(path.join(data, 'photos', '.thumbs', 'lost.jpg.jpg'), 'x');
+
+    const api = familyApi({ dataDir: data, user: () => 'anna', editors: [], writable: true });
+    expect(await api.tidyPhotos()).toEqual(['lost.jpg']);
+    // Named now, named in an earlier version, too new, or no picture: they stay.
+    expect((await readdir(path.join(data, 'photos'))).sort()).toEqual(['.thumbs', 'Anna.jpg', 'ben.jpg', 'fresh.jpg', 'notes.txt']);
+    expect(await readdir(path.join(data, 'photos', '.thumbs'))).toEqual([]);
+    expect(await readFile(path.join(data, 'history', 'changes.log'), 'utf8')).toContain('Foto lost.jpg entfernt');
+    expect(await api.tidyPhotos()).toEqual([]);
+  });
+
+  it('takes nothing out while there is no family.md', async () => {
+    const data = await mkdtemp(path.join(tmpdir(), 'stammbaum-tidy-'));
+    folders.push(data);
+    await mkdir(path.join(data, 'photos'));
+    const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    await writeFile(path.join(data, 'photos', 'someone.jpg'), 'x');
+    await utimes(path.join(data, 'photos', 'someone.jpg'), old, old);
+    const api = familyApi({ dataDir: data, user: () => 'anna', editors: [], writable: true });
+    expect(await api.tidyPhotos()).toEqual([]);
   });
 });

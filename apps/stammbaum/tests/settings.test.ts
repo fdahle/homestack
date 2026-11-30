@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { megabytes, missingSecret, switchedOn } from '../server/settings';
+import { megabytes, missingSecret, proxySecret, switchedOn } from '../server/settings';
 
 describe('the settings the server reads', () => {
   it('takes yes however a .env file writes it', () => {
@@ -10,12 +10,17 @@ describe('the settings the server reads', () => {
 
   it('will not start in production without the proxy secret, and says how to set it', () => {
     const refusal = missingSecret({ NODE_ENV: 'production' });
-    expect(refusal).toContain('STAMMBAUM_PROXY_SECRET=');
-    expect(refusal).toContain('proxy_set_header X-Stammbaum-Proxy');
-    expect(missingSecret({ NODE_ENV: 'production', STAMMBAUM_PROXY_SECRET: '' })).toBeDefined();
+    expect(refusal).toContain('AUTH_PROXY_SECRET=');
+    expect(refusal).toContain('proxy_set_header X-Auth-Proxy-Secret');
+    expect(missingSecret({ NODE_ENV: 'production', AUTH_PROXY_SECRET: '' })).toBeDefined();
     // The stand-in from deploy/ is public, so no secret at all.
-    expect(missingSecret({ NODE_ENV: 'production', STAMMBAUM_PROXY_SECRET: 'replace-with-the-secret' })).toBeDefined();
+    expect(missingSecret({ NODE_ENV: 'production', AUTH_PROXY_SECRET: 'replace-with-the-secret' })).toBeDefined();
+    expect(missingSecret({ NODE_ENV: 'production', AUTH_PROXY_SECRET: 'long-and-random' })).toBeUndefined();
+    // The old name still counts, until the server's .env says the new one.
     expect(missingSecret({ NODE_ENV: 'production', STAMMBAUM_PROXY_SECRET: 'long-and-random' })).toBeUndefined();
+    expect(proxySecret({ AUTH_PROXY_SECRET: 'new', STAMMBAUM_PROXY_SECRET: 'old' })).toBe('new');
+    expect(proxySecret({ STAMMBAUM_PROXY_SECRET: 'old' })).toBe('old');
+    expect(proxySecret({})).toBeUndefined();
     // `npm start` on a laptop, and the tests.
     expect(missingSecret({})).toBeUndefined();
     expect(missingSecret({ NODE_ENV: 'test' })).toBeUndefined();

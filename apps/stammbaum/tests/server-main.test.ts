@@ -24,7 +24,7 @@ beforeAll(async () => {
     STATIC_DIR: path.join(dir, 'dist'),
     HOST: '127.0.0.1',
     PORT: '0',
-    STAMMBAUM_PROXY_SECRET: SECRET,
+    AUTH_PROXY_SECRET: SECRET,
   });
   ({ server } = await import('../server/main'));
   if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
@@ -37,12 +37,12 @@ afterAll(async () => {
 });
 
 const proxied = (address: string, init: RequestInit = {}) =>
-  fetch(`${base}${address}`, { ...init, headers: { 'X-Stammbaum-Proxy': SECRET, ...init.headers } });
+  fetch(`${base}${address}`, { ...init, headers: { 'X-Auth-Proxy-Secret': SECRET, ...init.headers } });
 
 /** A request exactly as written, past what fetch would tidy up first. */
 const raw = (target: string) =>
   new Promise<number>((resolve, reject) => {
-    const sent = httpRequest({ hostname: '127.0.0.1', port: new URL(base).port, path: target, headers: { 'X-Stammbaum-Proxy': SECRET, 'Remote-User': 'anna' } }, (response) => {
+    const sent = httpRequest({ hostname: '127.0.0.1', port: new URL(base).port, path: target, headers: { 'X-Auth-Proxy-Secret': SECRET, 'Remote-User': 'anna' } }, (response) => {
       response.resume();
       resolve(response.statusCode ?? 0);
     });
@@ -54,8 +54,10 @@ describe('the server behind the proxy', () => {
   it('answers only what came through the proxy', async () => {
     expect((await fetch(`${base}/`)).status).toBe(403);
     expect((await fetch(`${base}/api/family`, { headers: { 'Remote-User': 'anna' } })).status).toBe(403);
-    expect((await fetch(`${base}/api/family`, { headers: { 'X-Stammbaum-Proxy': 'guessed' } })).status).toBe(403);
+    expect((await fetch(`${base}/api/family`, { headers: { 'X-Auth-Proxy-Secret': 'guessed' } })).status).toBe(403);
     expect((await proxied('/api/family', { headers: { 'Remote-User': 'anna' } })).status).toBe(200);
+    // The header's old name, until the server's nginx secret file says the new one.
+    expect((await fetch(`${base}/api/family`, { headers: { 'X-Stammbaum-Proxy': SECRET, 'Remote-User': 'anna' } })).status).toBe(200);
   });
 
   it('keeps the family from a request without a login, but not the page', async () => {

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, familyApi, parseAddress, sendFile } from './api';
-import { megabytes, missingSecret, switchedOn } from './settings';
+import { megabytes, missingSecret, proxySecret as proxySecretIn, switchedOn } from './settings';
 
 /**
  * The app and its family, behind the reverse proxy: the built page from
@@ -17,8 +17,10 @@ import { megabytes, missingSecret, switchedOn } from './settings';
  *   STAMMBAUM_EDITORS       logins that may edit, comma-separated  (everyone)
  *   STAMMBAUM_READONLY=1    nobody may edit (also true, yes, on)
  *   STAMMBAUM_MAX_PHOTOS_MB how much photos/ may hold, in MB      (2048)
- *   STAMMBAUM_PROXY_SECRET  if set, only requests whose X-Stammbaum-Proxy
+ *   AUTH_PROXY_SECRET       if set, only requests whose X-Auth-Proxy-Secret
  *                           header carries it are answered        (unset)
+ *                           (the old names STAMMBAUM_PROXY_SECRET and
+ *                           X-Stammbaum-Proxy still work, for now)
  *                           — and with NODE_ENV=production, as in the
  *                           docker image, the server will not start without it.
  *                           Behind the proxy the family, its photos and api/
@@ -40,7 +42,8 @@ const editors = (process.env.STAMMBAUM_EDITORS ?? '')
   .map((login) => login.trim().toLowerCase())
   .filter(Boolean);
 // Compared as hashes, so the comparison takes as long whatever was sent.
-const proxySecret = process.env.STAMMBAUM_PROXY_SECRET ? digest(process.env.STAMMBAUM_PROXY_SECRET) : undefined;
+const secretText = proxySecretIn(process.env);
+const proxySecret = secretText ? digest(secretText) : undefined;
 // A value it cannot read keeps the family safe rather than open.
 const readonly = switchedOn(process.env.STAMMBAUM_READONLY);
 if (readonly === undefined) console.warn(`STAMMBAUM_READONLY="${process.env.STAMMBAUM_READONLY}" is neither yes nor no — read-only, to be safe`);
@@ -102,10 +105,11 @@ function digest(text: string): Buffer {
   return createHash('sha256').update(text).digest();
 }
 
-/** Whether the request came through the proxy — always, unless STAMMBAUM_PROXY_SECRET says how to tell. */
+/** Whether the request came through the proxy — always, unless AUTH_PROXY_SECRET says how to tell. */
 function fromProxy(request: IncomingMessage): boolean {
   if (!proxySecret) return true;
-  const value = request.headers['x-stammbaum-proxy'];
+  // X-Stammbaum-Proxy is the header's old name, until the nginx secret file says the new one.
+  const value = request.headers['x-auth-proxy-secret'] ?? request.headers['x-stammbaum-proxy'];
   return typeof value === 'string' && timingSafeEqual(digest(value), proxySecret);
 }
 
@@ -165,9 +169,21 @@ export const server = createServer((request, response) => {
   }
 }).listen(port, host, () => {
   const who = !writable ? 'nobody (read-only)' : editors.length > 0 ? editors.join(', ') : 'everyone logged in';
-  const through = proxySecret ? 'only through the proxy' : 'from whatever reaches the port (no STAMMBAUM_PROXY_SECRET)';
+  const through = proxySecret ? 'only through the proxy' : 'from whatever reaches the port (no AUTH_PROXY_SECRET)';
   console.log(`Stammbaum on http://${host}:${(server.address() as AddressInfo).port} — family from ${dataDir}, editing: ${who}, answering ${through}`);
 });
+
+// Once a day, a minute after starting and then every 24 hours: the photos nothing names any
+// more go (unusedPhotos in api.ts). Not while the family is read-only.
+if (writable) {
+  const tidy = () =>
+    api.tidyPhotos().then(
+      (gone) => gone.length > 0 && console.log(`Removed photos nothing names: ${gone.join(', ')}`),
+      (error) => console.error('Tidying photos/ failed:', error),
+    );
+  setTimeout(tidy, 60 * 1000).unref();
+  setInterval(tidy, 24 * 60 * 60 * 1000).unref();
+}
 
 // `docker stop` and Ctrl-C: no new requests, and the saves under way are
 // written to the end before the server goes.

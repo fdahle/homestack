@@ -90,7 +90,7 @@ is logged in.
 | `STAMMBAUM_EDITORS=jonas,oma` | Only these logins may edit; everyone else reads. Empty: **everyone who can log in may edit** — so set it |
 | `STAMMBAUM_READONLY=1` | Nobody may edit (`true`, `yes`, `on` say the same) |
 | `STAMMBAUM_MAX_PHOTOS_MB=2048` | How much `photos/` may hold; an upload past it is turned away with a message in the app |
-| `STAMMBAUM_PROXY_SECRET` | A long random value the proxy sends along as `X-Stammbaum-Proxy` (see [`deploy/`](deploy/)) — `openssl rand -hex 32`. The server answers nobody else, not even another program on the host. Required: the container does not start without it |
+| `AUTH_PROXY_SECRET` | A long random value the proxy sends along as `X-Auth-Proxy-Secret`, as in the other homestack apps (the old names `STAMMBAUM_PROXY_SECRET` and `X-Stammbaum-Proxy` still work, for now) (see [`deploy/`](deploy/)) — `openssl rand -hex 32`. The server answers nobody else, not even another program on the host. Required: the container does not start without it |
 | `STAMMBAUM_UID`, `STAMMBAUM_GID` | Whose files the server writes (1000:1000) — make them yours, so `data/` stays yours to edit and back up |
 
 Put them into `.env` next to `docker-compose.yml` ([`.env.example`](.env.example) has
@@ -135,7 +135,11 @@ across — which also drops what the camera wrote into it, such as where it was
 taken — and the server keeps it in `photos/` as `klaus.jpg`, `klaus-2.jpg`.
 The first becomes the portrait, the rest the gallery; the sheet can make
 another one the portrait, choose the circle the bubble shows, or take one out
-again (the file stays in `photos/`). Each photo also gets a small version for
+again (the file stays in `photos/`). Once a day the server takes out the photos
+that neither `family.md` nor any copy in `history/` names and that haven't been
+touched for 30 days — an upload whose save never came through, mostly — and notes
+each in `changes.log`; a photo an earlier version still names stays, so putting
+that version back finds its pictures. Each photo also gets a small version for
 the bubbles, made by the browser — `photos/.thumbs/` — so a tree with hundreds
 of photos stays quick; photos from before, or put in by hand, get theirs the
 next time someone who may edit opens the app.

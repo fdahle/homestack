@@ -23,17 +23,25 @@ export function switchedOn(value: string | undefined): boolean | undefined {
  * in. Outside production (`npm start` on a laptop) no secret is needed.
  */
 export function missingSecret(env: NodeJS.ProcessEnv): string | undefined {
-  // The stand-in from deploy/nginx-stammbaum.conf is as good as none: it is public.
-  const secret = env.STAMMBAUM_PROXY_SECRET;
+  // The stand-in from deploy/family.fdahle.de.conf is as good as none: it is public.
+  const secret = proxySecret(env);
   if (env.NODE_ENV !== 'production' || (secret && secret !== 'replace-with-the-secret')) return undefined;
   return [
-    'STAMMBAUM_PROXY_SECRET is not set (or still the stand-in from deploy/), and without it anything that reaches the port could claim to be anyone.',
+    'AUTH_PROXY_SECRET is not set (or still the stand-in from deploy/), and without it anything that reaches the port could claim to be anyone.',
     'Make one with `openssl rand -hex 32`, put it into .env next to docker-compose.yml as',
-    '  STAMMBAUM_PROXY_SECRET=<the value>',
+    '  AUTH_PROXY_SECRET=<the value>',
     'and into the file the nginx site includes, /etc/nginx/homestack-secrets/stammbaum.conf, as',
-    '  proxy_set_header X-Stammbaum-Proxy "<the value>";',
-    '(see deploy/nginx-stammbaum.conf), then `docker compose up -d` and `systemctl reload nginx`.',
+    '  proxy_set_header X-Auth-Proxy-Secret "<the value>";',
+    '(see deploy/family.fdahle.de.conf), then `docker compose up -d` and `systemctl reload nginx`.',
   ].join('\n');
+}
+
+/**
+ * The secret the proxy sends along, under the same name as in the other homestack apps.
+ * STAMMBAUM_PROXY_SECRET is its old name, still read until the server's .env says the new one.
+ */
+export function proxySecret(env: NodeJS.ProcessEnv): string | undefined {
+  return env.AUTH_PROXY_SECRET || env.STAMMBAUM_PROXY_SECRET || undefined;
 }
 
 /**

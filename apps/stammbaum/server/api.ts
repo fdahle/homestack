@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFile, mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -102,6 +102,8 @@ const KEEP_ALL_DAYS = 30;
 /** After that, the first version of each day stays this long — and then the first of each month, for good. */
 const KEEP_DAILY_DAYS = 365;
 const DAY = 24 * 60 * 60 * 1000;
+/** How long a photo that nothing names stays in photos/ before the daily tidy-up takes it out. */
+const UNUSED_PHOTO_DAYS = 30;
 
 type Next = () => void;
 
@@ -109,6 +111,8 @@ export interface FamilyApi {
   (request: IncomingMessage, response: ServerResponse, next: Next): void;
   /** Resolves once every save that has begun is written — for the server to wait on before it stops. */
   idle(): Promise<void>;
+  /** Takes the photos out that nothing names any more (see unusedPhotos); the names of those that went. */
+  tidyPhotos(now?: Date): Promise<string[]>;
 }
 
 export function familyApi(options: ApiOptions): FamilyApi {
@@ -307,7 +311,51 @@ export function familyApi(options: ApiOptions): FamilyApi {
     }
   };
 
-  return Object.assign(handle, { idle: () => queue.then(() => undefined) });
+  // In the queue, so it never runs between an upload and the save that names the photo.
+  const tidyPhotos = (now = new Date()) => queued(() => removeUnusedPhotos(options.dataDir, now));
+
+  return Object.assign(handle, { idle: () => queue.then(() => undefined), tidyPhotos });
+}
+
+/**
+ * The pictures in photos/ that neither family.md nor any copy in history/ names, untouched for
+ * UNUSED_PHOTO_DAYS: an upload whose save never came through, or one put in by hand and
+ * forgotten. A photo taken off someone stays as long as an earlier version names it, so putting
+ * that version back by hand still finds its pictures. Names count anywhere in the text and
+ * whatever their case, so in doubt a photo stays; without a family.md nothing goes.
+ */
+export async function unusedPhotos(dataDir: string, now: Date): Promise<string[]> {
+  const folder = path.join(dataDir, 'photos');
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  const pictures = entries.filter((entry) => entry.isFile() && !entry.name.startsWith('.') && extension(entry.name) in IMAGE_TYPES).map((entry) => entry.name);
+  const family = await readFamily(path.join(dataDir, 'family.md'));
+  if (pictures.length === 0 || family.trim() === '') return [];
+  const texts = [family];
+  const history = path.join(dataDir, 'history');
+  for (const name of await readdir(history).catch(() => [] as string[])) {
+    if (name.endsWith('.md')) texts.push(await readFile(path.join(history, name), 'utf8'));
+  }
+  const named = texts.join('\n').toLowerCase();
+  const unused: string[] = [];
+  for (const name of pictures) {
+    if (named.includes(name.toLowerCase())) continue;
+    const { mtimeMs } = await stat(path.join(folder, name));
+    if (now.getTime() - mtimeMs >= UNUSED_PHOTO_DAYS * DAY) unused.push(name);
+  }
+  return unused;
+}
+
+/** unusedPhotos out of photos/, with their small versions, each noted in changes.log. */
+async function removeUnusedPhotos(dataDir: string, now: Date): Promise<string[]> {
+  const unused = await unusedPhotos(dataDir, now);
+  if (unused.length === 0) return [];
+  const log = path.join(await historyFolder(dataDir), 'changes.log');
+  for (const name of unused) {
+    await rm(path.join(dataDir, 'photos', name), { force: true });
+    await rm(path.join(thumbFolder(dataDir), thumbName(name)), { force: true });
+    await appendFile(log, `${now.toISOString()}\tserver\tFoto ${name} entfernt (seit ${UNUSED_PHOTO_DAYS} Tagen nirgends genannt)\n`, 'utf8');
+  }
+  return unused;
 }
 
 /**
