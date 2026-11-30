@@ -73,11 +73,23 @@ The nginx configs only changed in their comments and Stammtisch's secret file na
 - `journalctl -u homestack-deploy` shows what was deployed and why something failed.
 - Re-run a failed workflow on GitHub to try the same commit again, or run `homestack-deploy --all` on the server to rebuild every app (after a base image update, for example).
 - nginx configs (each app's `deploy/`) aren't applied automatically. Copy them yourself when they change. Regal and Stapel need the camera for their scanners and include `security-headers-camera.conf` instead of the server's `security-headers.conf`; install it once: `install -m 644 deploy/nginx/security-headers-camera.conf /etc/nginx/snippets/`.
+- Compression for all sites, once: `install -m 644 deploy/nginx/gzip.conf /etc/nginx/conf.d/homestack-gzip.conf` ([gzip.conf](nginx/gzip.conf) says what to do if `nginx -t` complains). The apps don't compress their answers themselves.
+- Stammbaum, once: its secret now has the same names as in the other apps, and its nginx config the same kind of file name. The server still takes the old names, so the order doesn't matter:
+
+  ```sh
+  sed -i 's/^STAMMBAUM_PROXY_SECRET=/AUTH_PROXY_SECRET=/' /srv/docker/homestack/apps/stammbaum/.env
+  sed -i 's/X-Stammbaum-Proxy/X-Auth-Proxy-Secret/' /etc/nginx/homestack-secrets/stammbaum.conf
+  rm /etc/nginx/sites-enabled/nginx-stammbaum.conf /etc/nginx/sites-available/nginx-stammbaum.conf
+  cp /srv/docker/homestack/apps/stammbaum/deploy/family.fdahle.de.conf /etc/nginx/sites-available/
+  ln -s /etc/nginx/sites-available/family.fdahle.de.conf /etc/nginx/sites-enabled/
+  nginx -t && systemctl reload nginx
+  cd /srv/docker/homestack/apps/stammbaum && docker compose up -d
+  ```
 - The apps that answer other apps (`/api/link/…`: To-do, Stammtisch, Watchlist, Regal, Checkpoint) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
 
 ## One login for all apps
 
-Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and each app behind it knows you. With "remember me" the login lasts 180 days (`remember_me` in [authelia.yml](authelia.yml)); the sensitive apps ask for the second factor once per login, not every time.
+Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and each app behind it knows you. With "remember me" the login lasts 30 days (`remember_me` in [authelia.yml](authelia.yml)); the sensitive apps ask for the second factor once per login, not every time.
 
 **Server, once:**
 
@@ -105,7 +117,7 @@ The app then has no login page of its own: it takes the user from Authelia and m
 |---|---|
 | Stammtisch | Behind Authelia with a second factor (only you, group `admin`, plus `AUTH_PROXY_USERS=felix`) |
 | Start | Behind Authelia with a second factor (only you, group `admin`, plus `AUTH_PROXY_USERS=felix`): its *Heute* shows the other apps' data |
-| Stammbaum | Behind Authelia, with its own `STAMMBAUM_PROXY_SECRET` |
+| Stammbaum | Behind Authelia, with `AUTH_PROXY_SECRET` like the others (its own server, not the kit's; the `family` group's rules are in its `deploy/authelia.yml`) |
 | Checkpoint, Watchlist, Regal | Their own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above whenever you want |
 | Fernweh | Its own account (`ADMIN_USER` / `ADMIN_PASSWORD`, the kit's login; an older install's password goes with `ADMIN_USER`); ready for Authelia with the steps above (conf in its `deploy/`) |
 | Stapel | Its own password; ready for Authelia with the steps above (the first account is the admin who can add people; behind Authelia everyone gets an account by logging in there) |

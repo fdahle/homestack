@@ -14,7 +14,7 @@ session:
     - domain: fdahle.de
       authelia_url: https://auth.fdahle.de
       # With "remember me" ticked, the login lasts that long. Tick it on your own devices only.
-      remember_me: 180d
+      remember_me: 30d
 
 access_control:
   default_policy: deny
