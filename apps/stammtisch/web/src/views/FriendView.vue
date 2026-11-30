@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import {
-  daysBetween, duration, errorText, FACT_CATEGORIES, formatBirthday, formatDate, formatPartial, fullAddress, guessCategory, isoDate, mapsLink,
-  relativeDay, showToast, whatsappLink,
+  duration, errorText, FACT_CATEGORIES, formatBirthday, formatDate, formatPartial, fullAddress, guessCategory, isoDate, isOverdue, mapsLink,
+  nextBirthday, relativeDay, showToast, whatsappLink,
 } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
@@ -65,20 +65,12 @@ const ideas = computed(() => data.value.events.filter((e) => e.status === 'idea'
 const upcoming = computed(() => data.value.events.filter((e) => e.status === 'planned' && e.date >= today).reverse());
 const past = computed(() => data.value.events.filter((e) => e.status !== 'idea' && !(e.status === 'planned' && e.date >= today)));
 
-const birthday = computed(() => {
-  const m = /^(\d{4}|-)-(\d{2})-(\d{2})$/.exec(friend.value?.birthday || '');
-  if (!m) return null;
-  const y = Number(today.slice(0, 4));
-  let next = `${y}-${m[2]}-${m[3]}`;
-  if (next < today) next = `${y + 1}-${m[2]}-${m[3]}`;
-  return { next, days: daysBetween(today, next), age: m[1] === '-' ? null : Number(next.slice(0, 4)) - Number(m[1]) };
-});
+const birthday = computed(() => nextBirthday(friend.value?.birthday, today));
 
 const contactState = computed(() => {
   const f = friend.value;
   if (!f.contact_weeks) return null;
-  const since = daysBetween(f.last_contact || f.created_at.slice(0, 10), today);
-  return { overdue: since > f.contact_weeks * 7 && !f.next_plan };
+  return { overdue: isOverdue(f, today) };
 });
 
 // --- facts ---

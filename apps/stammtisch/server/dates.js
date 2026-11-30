@@ -69,14 +69,15 @@ function findDate(text, ref) {
   // 24.11.2026, 24.11.26, 24.11. (the dot after the month tells it apart from 19.30 Uhr)
   for (const match of text.matchAll(/(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2}(?!\d))?/g)) {
     const [, d, mo, y] = match.map((v) => (v === undefined ? v : Number(v)));
-    const date = y ? validDate(fullYear(y), mo, d) : withYear(mo, d, ref);
+    // y can be 0 ("24.11.00"), so asked for as undefined, not as falsy
+    const date = y !== undefined ? validDate(fullYear(y), mo, d) : withYear(mo, d, ref);
     if (date) return date;
   }
   // 24/11, 24/11/2026; day first unless that can't be a date
   for (const match of text.matchAll(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![\d/])/g)) {
     const [, a, b, y] = match.map((v) => (v === undefined ? v : Number(v)));
     for (const [d, mo] of [[a, b], [b, a]]) {
-      const date = y ? validDate(fullYear(y), mo, d) : withYear(mo, d, ref);
+      const date = y !== undefined ? validDate(fullYear(y), mo, d) : withYear(mo, d, ref);
       if (date) return date;
     }
   }
@@ -128,8 +129,8 @@ function evening(h, text) {
 function findTime(text) {
   let m;
   const ok = (h, min = 0) => (h >= 0 && h <= 23 && min >= 0 && min <= 59 ? `${pad(h)}:${pad(min)}` : null);
-  // 7pm, 7:30 pm, 7 a.m.
-  if ((m = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?/.exec(text))) {
+  // 7pm, 7:30 pm, 7 a.m. (only 1 to 12: "25pm" is no time)
+  if ((m = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?/.exec(text)) && Number(m[1]) >= 1 && Number(m[1]) <= 12) {
     let h = Number(m[1]) % 12;
     if (m[3] === 'p') h += 12;
     const time = ok(h, Number(m[2] || 0));
@@ -145,10 +146,10 @@ function findTime(text) {
     const time = ok(evening(Number(m[1]), text));
     if (time) return time;
   }
-  // halb 8 = 7:30, viertel nach 7, viertel vor 8
-  if ((m = /\bhalb\s+(\d{1,2})\b/.exec(text))) return ok(evening(Number(m[1]) - 1, text), 30);
+  // halb 8 = 7:30, viertel nach 7, viertel vor 8 (an hour from 1 on: "halb 0" is no time)
+  if ((m = /\bhalb\s+(\d{1,2})\b/.exec(text)) && Number(m[1]) >= 1) return ok(evening(Number(m[1]) - 1, text), 30);
   if ((m = /\bviertel\s+nach\s+(\d{1,2})\b/.exec(text))) return ok(evening(Number(m[1]), text), 15);
-  if ((m = /\bviertel\s+vor\s+(\d{1,2})\b/.exec(text))) return ok(evening(Number(m[1]) - 1, text), 45);
+  if ((m = /\bviertel\s+vor\s+(\d{1,2})\b/.exec(text)) && Number(m[1]) >= 1) return ok(evening(Number(m[1]) - 1, text), 45);
   // um 7, ab 8, at 7
   if ((m = /\b(?:um|ab|gegen|at|around)\s+(\d{1,2})(?![\d.:/])/.exec(text))) return ok(evening(Number(m[1]), text));
   return null;

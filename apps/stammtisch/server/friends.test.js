@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextBirthday, overdueFriends, upcomingBirthdays } from './friends.js';
+import { isRealDay, nextBirthday, overdueFriends, upcomingBirthdays } from './friends.js';
 
 test('next birthday, with and without a year', () => {
   assert.deepEqual(nextBirthday('1990-11-20', '2026-11-13'), { date: '2026-11-20', days: 7, age: 36 });
@@ -36,4 +36,22 @@ test('overdue friends', () => {
   assert.deepEqual(overdue.map((o) => o.friend.id), [3, 1]);
   assert.equal(overdue[1].days, 43);
   assert.equal(overdue[0].days, null);
+});
+
+test('only days that exist are dates', () => {
+  assert.equal(isRealDay('2026-02-28'), true);
+  assert.equal(isRealDay('2024-02-29'), true);
+  assert.equal(isRealDay('--02-29'), true);
+  assert.equal(isRealDay('2026-02-29'), false);
+  assert.equal(isRealDay('2026-02-31'), false);
+  assert.equal(isRealDay('--04-31'), false);
+  assert.equal(isRealDay('2026-13-01'), false);
+  assert.equal(isRealDay('2026-2-1'), false);
+});
+
+test('overdue from the day the interval is reached', () => {
+  const friend = { id: 1, archived: false, created_at: '2026-01-01T10:00:00Z', next_plan: null, contact_weeks: 1, last_contact: '2026-11-06' };
+  assert.deepEqual(overdueFriends([friend], '2026-11-12'), []);
+  assert.equal(overdueFriends([friend], '2026-11-13')[0].overdue, 0);
+  assert.deepEqual(overdueFriends([{ ...friend, archived: true }], '2026-11-13'), []);
 });

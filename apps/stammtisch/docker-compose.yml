@@ -20,7 +20,9 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
-      # The other apps that ask for your friends (Fernweh, To-do): one token each, separated by spaces;
+      # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
+      # The other apps that ask Stammtisch (Fernweh, To-do, Start): one token each, separated by spaces;
       # Fernweh's address for the map links (README.md)
       LINK_TOKEN: ${LINK_TOKEN:-}
       FERNWEH_URL: ${FERNWEH_URL:-}

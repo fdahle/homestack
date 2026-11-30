@@ -9,6 +9,16 @@ const toDate = (iso) => {
 export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / DAY_MS);
 const pad = (n) => String(n).padStart(2, '0');
 
+// Whether 'YYYY-MM-DD' (or '--MM-DD', a birthday without the year) is a day that exists:
+// not 2026-02-31 or --04-31. Without a year 29 February counts, as some years have it.
+export function isRealDay(iso) {
+  const [, y, m, d] = /^(\d{4}|-)-(\d{2})-(\d{2})$/.exec(iso || '') || [];
+  if (!m) return false;
+  const date = new Date(0);
+  date.setUTCFullYear(y === '-' ? 2000 : Number(y), Number(m) - 1, Number(d));
+  return date.getUTCMonth() === Number(m) - 1 && date.getUTCDate() === Number(d);
+}
+
 // The next birthday on or after today: { date, days, age } (age null when the year is unknown).
 // Someone born on 29 February celebrates on 28 February in other years.
 export function nextBirthday(birthday, today) {
@@ -33,7 +43,8 @@ export function upcomingBirthdays(friends, today, withinDays = 30) {
     .sort((a, b) => a.days - b.days);
 }
 
-// Friends with a contact interval who haven't been in touch for longer than that:
+// Friends with a contact interval who haven't been in touch for that long (the day it is reached
+// counts, as in the app's isOverdue in web/src/util.js):
 // { friend, days (since last contact, null = never), overdue (days past the interval) }
 export function overdueFriends(friends, today) {
   const out = [];

@@ -67,3 +67,13 @@ test('times', () => {
   assert.equal(found('12 pm').time, '12:00');
   assert.equal(found('nur so').time, null);
 });
+
+test('a two-digit year 00 is a year, and impossible times are none', () => {
+  assert.equal(found('am 24.11.00').date, '2000-11-24');
+  assert.equal(found('24/11/00').date, '2000-11-24');
+  assert.equal(found('at 25pm').time, null);
+  assert.equal(found('halb 0').time, null);
+  assert.equal(found('viertel vor 0').time, null);
+  assert.equal(found('at 7pm').time, '19:00');
+  assert.equal(found('um halb 1').time, '12:30');
+});

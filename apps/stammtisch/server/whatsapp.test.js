@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatNameFromFile, draftFromText, matchFriend, mentionedFriends, parseChat } from './whatsapp.js';
+import { chatNameFromFile, draftFromText, guessKind, matchFriend, mentionedFriends, parseChat } from './whatsapp.js';
 
 const LRM = String.fromCharCode(0x200e);
 const NNBSP = String.fromCharCode(0x202f);
@@ -108,4 +108,11 @@ test('draft from plain text: no date makes it an idea', () => {
   assert.equal(party.status, 'done');
   assert.equal(party.kind, 'party');
   assert.deepEqual(party.friendIds, [3]);
+});
+
+test('a call is the word, not a part of one', () => {
+  assert.equal(guessKind('call me later'), 'call');
+  assert.equal(guessKind('two calls today'), 'call');
+  assert.equal(guessKind('kurz telefonieren?'), 'call');
+  assert.equal(guessKind('I recall that bar'), 'meet');
 });

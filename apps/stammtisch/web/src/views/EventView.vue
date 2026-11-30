@@ -68,7 +68,8 @@ function goBack(fallback) {
 async function save() {
   busy.value = true;
   try {
-    const body = { ...form.value, end_date: multiDay.value ? form.value.end_date : '' };
+    // Several days have no time (its field is hidden then); one day has no end
+    const body = { ...form.value, end_date: multiDay.value ? form.value.end_date : '', time: multiDay.value ? '' : form.value.time };
     delete body.friends;
     const saved = isNew.value
       ? await api('/events', { method: 'POST', body })

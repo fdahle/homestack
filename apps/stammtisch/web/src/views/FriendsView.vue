@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { daysBetween, errorText, eventChange, friendChange, isoDate, relativeDay, useShortcut } from '../util.js';
+import { errorText, eventChange, friendChange, isoDate, isOverdue, nextBirthday, relativeDay, useShortcut } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -65,14 +65,7 @@ const hasArchived = computed(() => (friends.value || []).some((f) => f.archived)
 const norm = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 // Days until the next birthday, for sorting (no birthday sorts last)
-function birthdayIn(f) {
-  const m = /^(\d{4}|-)-(\d{2})-(\d{2})$/.exec(f.birthday || '');
-  if (!m) return 9999;
-  const y = Number(today.slice(0, 4));
-  let next = `${y}-${m[2]}-${m[3]}`;
-  if (next < today) next = `${y + 1}-${m[2]}-${m[3]}`;
-  return daysBetween(today, next);
-}
+const birthdayIn = (f) => nextBirthday(f.birthday, today)?.days ?? 9999;
 
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
@@ -87,7 +80,7 @@ const shown = computed(() => {
   return [...list].sort(byName);
 });
 
-const overdue = (f) => f.contact_weeks && daysBetween(f.last_contact || f.created_at.slice(0, 10), today) > f.contact_weeks * 7 && !f.next_plan;
+const overdue = (f) => isOverdue(f, today);
 const isOpen = (f) => route.params.id === String(f.id) && route.name !== 'friend-event';
 </script>
 

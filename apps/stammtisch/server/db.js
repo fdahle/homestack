@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createUserStore } from './kit/users.js';
+import { addDays, upcomingBirthdays } from './friends.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
 export const PHOTO_DIR = join(DATA_DIR, 'photos');
@@ -166,7 +167,7 @@ export const FRIEND_FIELDS = ['name', 'nickname', 'birthday', 'met_on', 'met_sto
 function friendsQuery(where) {
   return `
     SELECT f.*,
-      (SELECT group_concat(c.name, '|') FROM friend_circles fc JOIN circles c ON c.id = fc.circle_id WHERE fc.friend_id = f.id) AS circle_names,
+      (SELECT json_group_array(c.name) FROM friend_circles fc JOIN circles c ON c.id = fc.circle_id WHERE fc.friend_id = f.id) AS circle_names,
       (SELECT MAX(e.date) FROM events e JOIN event_friends ef ON ef.event_id = e.id
         WHERE ef.friend_id = f.id AND e.status = 'done' AND e.kind IN ${SEEN_KINDS} AND e.date <= :today) AS last_seen,
       (SELECT MAX(e.date) FROM events e JOIN event_friends ef ON ef.event_id = e.id
@@ -184,7 +185,8 @@ function formatFriend(row) {
   if (!row) return row;
   const { circle_names, ...f } = row;
   f.archived = Boolean(f.archived);
-  f.circles = circle_names ? circle_names.split('|').sort((a, b) => a.localeCompare(b)) : [];
+  // A JSON array, so any character can be in a circle's name (a separator like '|' could not)
+  f.circles = circle_names ? JSON.parse(circle_names).sort((a, b) => a.localeCompare(b)) : [];
   return f;
 }
 
@@ -375,6 +377,20 @@ export const onThisDay = (today = localDate()) =>
 export const eventsOfFriend = (friendId) =>
   withFriends(db.prepare(`SELECT e.* FROM events e JOIN event_friends ef ON ef.event_id = e.id
     WHERE ef.friend_id = ? ORDER BY e.date IS NULL, e.date DESC, e.time DESC, e.id DESC`).all(friendId));
+
+// For Start's overview (server/link.js, /api/link/today): plans and birthdays from today through
+// `days` days out, 8 of each. Only what the overview shows: who comes by first name (as the app
+// shows them), whose birthday it is and the age they turn; no places, notes or birth dates.
+const firstName = (f) => f.nickname || f.name.split(' ')[0];
+export function linkToday(today = localDate(), days = 14) {
+  const until = addDays(today, days);
+  const events = withFriends(db.prepare("SELECT id, title, date, time FROM events WHERE status = 'planned' AND date >= ? AND date <= ? ORDER BY date, time IS NOT NULL, time, id LIMIT 8").all(today, until))
+    .map((e) => ({ id: e.id, title: e.title, date: e.date, time: e.time, people: e.friends.map(firstName), path: `/event/${e.id}` }));
+  const friends = db.prepare('SELECT id, name, birthday, archived FROM friends WHERE birthday IS NOT NULL ORDER BY name COLLATE NOCASE').all();
+  const birthdays = upcomingBirthdays(friends, today, days).slice(0, 8)
+    .map((b) => ({ id: b.friend.id, name: b.friend.name, date: b.date, age: b.age, path: `/friend/${b.friend.id}` }));
+  return { events, birthdays };
+}
 
 // Plans on a day, for the reminder the day before
 export const plansOn = (date) => withFriends(db.prepare("SELECT * FROM events WHERE status = 'planned' AND date = ? ORDER BY time, id").all(date));

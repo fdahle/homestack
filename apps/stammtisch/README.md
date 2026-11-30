@@ -53,7 +53,7 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 
 [Fernweh](../fernweh/) (your saved places) can show your friends on its map. It asks Stammtisch for them over a small API, server to server:
 
-`GET /api/link/people` with `Authorization: Bearer <LINK_TOKEN>` answers `{ "people": [{ "id", "name", "nickname", "city", "address", "archived", "updated_at" }] }` for all friends. Nothing else leaves Stammtisch: no phone numbers, e-mail addresses, birthdays or notes. Without `LINK_TOKEN` the API isn't there (404); a missing or wrong token gets a 401. It doesn't go through the login (Fernweh has none in Stammtisch), so the token is the only key: make it long.
+`GET /api/link/people` with `Authorization: Bearer <LINK_TOKEN>` answers `{ "people": [{ "id", "name", "nickname", "city", "address", "archived", "updated_at" }] }` for all friends. Nothing else of theirs leaves Stammtisch this way: no phone numbers, e-mail addresses, birthdays or notes. Without `LINK_TOKEN` the API isn't there (404); a missing or wrong token gets a 401. It doesn't go through the login (Fernweh has none in Stammtisch), so the token is the only key: make it long.
 
 1. Make a secret, `openssl rand -hex 32`, and put it into Stammtisch's `.env` as `LINK_TOKEN` and into Fernweh's as `STAMMTISCH_LINK_TOKEN`.
 2. Fernweh reaches Stammtisch over a shared Docker network, not through nginx. Create it once, `docker network create homestack`, and put a `docker-compose.override.yml` next to Stammtisch's `docker-compose.yml`:
@@ -82,6 +82,10 @@ With [To-do](../todo/) in `HOMESTACK_APPS` ([kit](../../kit/README.md#the-other-
 
 Stammtisch asks for the tasks of the To-do account with the same name as yours here (behind Authelia that's so by itself), or `TODO_USER`. To-do uses the same people API as Fernweh (below: names, nicknames, city and address) and keeps only the names and nicknames.
 
+## Start
+
+The home page ([Start](../start/)) shows what's coming up with friends on its *Heute*. It asks `GET /api/link/today` with its own token, next to the others in `LINK_TOKEN`, over the same Docker network, and gets the plans and birthdays of the next 14 days, 8 of each: a plan's title, day, time and who comes (first names), a birthday's name, day and the age they turn (not the birth date), and for each a link into Stammtisch. No places, notes or contact details.
+
 ## Configuration
 
 | Variable | Default | |
@@ -93,7 +97,8 @@ Stammtisch asks for the tasks of the To-do account with the same name as yours h
 | `DATA_DIR` | `/data` | Where `stammtisch.db` and `photos/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is |
 | `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Stammtisch's own account (see the [design kit](../../kit/README.md#login)) |
-| `LINK_TOKEN` | – | The secrets of the apps that may ask for your friends (Fernweh, To-do: `STAMMTISCH_LINK_TOKEN` there), separated by spaces; unset = no API |
+| `AUTH_PROXY_USERS` | – | Behind Authelia: the logins that may come in, comma-separated (`felix`); nobody else, even if a rule there is too wide |
+| `LINK_TOKEN` | – | The secrets of the apps that may ask Stammtisch (Fernweh, To-do: `STAMMTISCH_LINK_TOKEN` there; Start), separated by spaces; unset = no API |
 | `TODO_URL` / `TODO_LINK_TOKEN` / `TODO_USER` | – | To-do on the Docker network and a token in its `LINK_TOKEN`, for a friend's tasks; the To-do account (default: your name here) |
 | `FERNWEH_URL` | – | Fernweh's address, for the *Auf der Karte* link on a friend's page; unset = its address in `HOMESTACK_APPS`, or no link |
 
@@ -106,11 +111,11 @@ npm install
 cp .env.example .env    # set ADMIN_PASSWORD and DATA_DIR=./data
 npm run dev            # API on :3068, reads .env
 npm run dev:web        # Vue with hot reload on :5168
-npm test               # dates, WhatsApp, birthdays, the Fernweh link API, the kit's login
+npm test               # dates, WhatsApp, birthdays, the link API for Fernweh, To-do and Start, the kit's login
 ```
 
 `npm run build` builds the frontend into `dist/`, which the server serves when it exists.
 
-Code map: `server/db.js` holds all SQL, `server/server.js` the routes. `server/dates.js` finds dates and times in German and English text, `server/whatsapp.js` reads copied messages, matches senders to friends and builds draft events. `server/friends.js` works out birthdays and who is overdue, `server/reminders.js` sends the push notifications, `server/ics.js` writes the calendar feed, `server/link.js` is the API for Fernweh. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); `web/public/sw.js` shows push messages and takes shares: the manifest POSTs them to `/share`, the service worker keeps the text in a cache and `views/ShareView.vue` picks it up, so shared chats stay out of URLs and logs. `npm run icons` regenerates the app icons.
+Code map: `server/db.js` holds all SQL, `server/server.js` the routes. `server/dates.js` finds dates and times in German and English text, `server/whatsapp.js` reads copied messages, matches senders to friends and builds draft events. `server/friends.js` works out birthdays and who is overdue, `server/reminders.js` sends the push notifications, `server/ics.js` writes the calendar feed, `server/link.js` is the API for Fernweh, To-do and Start. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); `web/public/sw.js` shows push messages and takes shares: the manifest POSTs them to `/share`, the service worker keeps the text in a cache and `views/ShareView.vue` picks it up, so shared chats stay out of URLs and logs. `npm run icons` regenerates the app icons.
 
 The layout, login and common components come from the homestack [design kit](../../kit/): the files in `web/src/kit/`, `server/kit/` and `scripts/kit/` are copies. Change them in `kit/` and run `node kit/sync.mjs` from the repository root.

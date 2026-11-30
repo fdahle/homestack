@@ -28,7 +28,7 @@ const ben = store.createFriend({ name: 'Ben', archived: 1 });
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function start({ token = TOKEN, proxySecret = '' } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, people: store.linkPeople });
+  mountLinkApi(app, { token, people: store.linkPeople, today: store.linkToday });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'stammtisch_session', proxySecret }), users: store.users });
   app.get('/api/friends', (req, res) => res.json(store.listFriends()));
   const server = await new Promise((resolve) => {
@@ -104,4 +104,61 @@ test('behind Authelia it still answers Fernweh, which has no proxy secret', () =
     assert.equal((await call('/api/link/people', { authorization: `Bearer ${TOKEN}` })).status, 200);
     assert.equal((await call('/api/link/people')).status, 401);
     assert.equal((await call('/api/friends', { authorization: `Bearer ${TOKEN}` })).status, 403);
+  }));
+
+test("Start's overview: plans and birthdays of the next 14 days, 8 each, first names only", () => {
+  const carl = store.createFriend({ name: 'Carl Meier', birthday: '2000-11-30' });
+  const dora = store.createFriend({ name: 'Dora', birthday: '--12-01' });
+  const emil = store.createFriend({ name: 'Emil', birthday: '1980-12-14' });
+  store.createFriend({ name: 'Fritz', birthday: '1980-12-15' });
+  store.createFriend({ name: 'Gerd', birthday: '1990-12-03', archived: 1 });
+  store.createFriend({ name: 'Hanna', birthday: '1990-11-29' });
+  const plan = (title, date, time = null, status = 'planned', friends = []) =>
+    store.createEvent({ title, date, time, status, place: 'Secret place', notes: 'secret notes' }, friends);
+  const evening = plan('Abendessen', '2026-11-30', '19:00', 'planned', [anna, carl]);
+  plan('Ganzer Tag', '2026-11-30');
+  plan('Letzter Tag', '2026-12-14', '10:00');
+  plan('Zu spät', '2026-12-15');
+  plan('Gestern', '2026-11-29');
+  plan('Schon passiert', '2026-12-01', null, 'done');
+  plan('Abgesagt', '2026-12-02', null, 'cancelled');
+  plan('Idee', null, null, 'idea');
+
+  const { events, birthdays } = store.linkToday('2026-11-30');
+  assert.deepEqual(events.map((e) => e.title), ['Ganzer Tag', 'Abendessen', 'Letzter Tag']);
+  assert.deepEqual(events[1], { id: evening, title: 'Abendessen', date: '2026-11-30', time: '19:00', people: ['Anni', 'Carl'], path: `/event/${evening}` });
+  assert.deepEqual(birthdays, [
+    { id: carl, name: 'Carl Meier', date: '2026-11-30', age: 26, path: `/friend/${carl}` },
+    { id: dora, name: 'Dora', date: '2026-12-01', age: null, path: `/friend/${dora}` },
+    { id: emil, name: 'Emil', date: '2026-12-14', age: 46, path: `/friend/${emil}` },
+  ]);
+  // Over the turn of the year
+  assert.deepEqual(store.linkToday('2026-12-31').birthdays.map((b) => b.name), []);
+  assert.deepEqual(store.linkToday('2027-11-16').birthdays.map((b) => [b.name, b.date, b.age]), [['Anna Schmidt', '2027-11-20', 37], ['Hanna', '2027-11-29', 37], ['Carl Meier', '2027-11-30', 27]]);
+
+  for (let i = 0; i < 10; i++) {
+    plan(`Mehr ${i}`, '2026-12-05');
+    store.createFriend({ name: `Mehr ${i}`, birthday: '--12-05' });
+  }
+  const many = store.linkToday('2026-11-30');
+  assert.equal(many.events.length, 8);
+  assert.equal(many.birthdays.length, 8);
+});
+
+test('the overview over HTTP: the right token, only the fields Start shows', () =>
+  withApp({}, async (call) => {
+    assert.equal((await call('/api/link/today?user=me')).status, 401);
+    const res = await call('/api/link/today?user=me', { authorization: `Bearer ${TOKEN}` });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(Object.keys(body).sort(), ['birthdays', 'events']);
+    for (const e of body.events) assert.deepEqual(Object.keys(e).sort(), ['date', 'id', 'path', 'people', 'time', 'title']);
+    for (const b of body.birthdays) assert.deepEqual(Object.keys(b).sort(), ['age', 'date', 'id', 'name', 'path']);
+    const text = JSON.stringify(body);
+    for (const secret of ['Secret place', 'secret notes', '1234567', 'Musterstraße']) assert.ok(!text.includes(secret), secret);
+  }));
+
+test('without LINK_TOKEN the overview is not there either', () =>
+  withApp({ token: '' }, async (call) => {
+    assert.equal((await call('/api/link/today', { authorization: `Bearer ${TOKEN}` })).status, 404);
   }));

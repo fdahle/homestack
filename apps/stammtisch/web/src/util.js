@@ -28,6 +28,23 @@ export function formatBirthday(value) {
   return new Intl.DateTimeFormat(lang.value, opts).format(new Date(y === '-' ? 2000 : Number(y), Number(m) - 1, Number(d)));
 }
 
+// The next birthday on or after today: { next, days, age } (age null without a year), counted as
+// the server does (friends.js): someone born on 29 February celebrates on the 28th in other years.
+export function nextBirthday(birthday, today) {
+  const [, y, m, d] = /^(\d{4}|-)-(\d{2})-(\d{2})$/.exec(birthday || '') || [];
+  if (!m) return null;
+  const on = (year) => `${year}-${m}-${m === '02' && d === '29' && new Date(year, 1, 29).getMonth() !== 1 ? '28' : d}`;
+  const year = Number(today.slice(0, 4));
+  let next = on(year);
+  if (next < today) next = on(year + 1);
+  return { next, days: daysBetween(today, next), age: y === '-' ? null : Number(next.slice(0, 4)) - Number(y) };
+}
+
+// Due for getting in touch, as the server counts it (friends.js): not archived, the interval
+// reached, and nothing planned
+export const isOverdue = (f, today) =>
+  Boolean(!f.archived && f.contact_weeks && !f.next_plan && daysBetween(f.last_contact || f.created_at.slice(0, 10), today) >= f.contact_weeks * 7);
+
 // "3 Wochen", "5 Monate": a span without "ago"
 export function duration(days) {
   const unit = (n, u) => new Intl.NumberFormat(lang.value, { style: 'unit', unit: u, unitDisplay: 'long' }).format(n);

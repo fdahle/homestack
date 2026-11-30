@@ -157,7 +157,8 @@ export function titleFrom(text) {
 
 export function guessKind(text) {
   const t = String(text || '').toLowerCase();
-  if (/telefon|anruf|anrufen|call\b|facetime|videocall|skype|zoom/.test(t)) return 'call';
+  // A whole word: "recall" is no call
+  if (/telefon|anruf|anrufen|\bcalls?\b|facetime|videocall|skype|zoom/.test(t)) return 'call';
   if (/urlaub|reise|trip|ausflug|roadtrip|camping|festival|vacation|holiday/.test(t)) return 'trip';
   if (/party|feier|geburtstag|hochzeit|polterabend|silvester|birthday|wedding|housewarming|einweihung/.test(t)) return 'party';
   return 'meet';

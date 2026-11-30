@@ -6,8 +6,15 @@ import webpush from 'web-push';
 import * as store from './db.js';
 import { addDays, nextBirthday, overdueFriends } from './friends.js';
 
-const REMINDER_HOUR = Number(process.env.REMINDER_HOUR ?? 9);
+// An hour from 0 to 23; empty or anything else is 9 (Number('') would be 0, midnight)
+export function reminderHour(value) {
+  const hour = Number(value);
+  return String(value ?? '').trim() !== '' && Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : 9;
+}
+const REMINDER_HOUR = reminderHour(process.env.REMINDER_HOUR);
 const CHECK_EVERY_MS = 10 * 60_000;
+// A push service that doesn't answer doesn't hold up the others (or the next check)
+const PUSH_TIMEOUT_MS = 15_000;
 
 export const DEFAULT_REMINDERS = { birthdays: true, plans: true, contact: true };
 export const reminderSettings = () => ({ ...DEFAULT_REMINDERS, ...store.jsonSetting('reminders', DEFAULT_REMINDERS) });
@@ -55,7 +62,7 @@ export async function sendPush(message) {
   let delivered = false;
   for (const sub of store.listPushSubscriptions()) {
     try {
-      await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(message), { TTL: 24 * 3600 });
+      await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(message), { TTL: 24 * 3600, timeout: PUSH_TIMEOUT_MS });
       delivered = true;
     } catch (err) {
       if (err.statusCode === 404 || err.statusCode === 410) store.deletePushSubscription(sub.endpoint);
@@ -137,12 +144,20 @@ export function dueReminders(today = store.localDate()) {
   return due.filter((d) => d.keys || !store.wasSent(d.key));
 }
 
+// One check at a time: a slow one still sending when the next starts would send everything twice
+let checking = false;
+
 async function check() {
-  if (new Date().getHours() < REMINDER_HOUR || !store.countPushSubscriptions()) return;
-  for (const { key, keys, message } of dueReminders()) {
-    if (await sendPush(message)) for (const k of keys || [key]) store.markSent(k);
+  if (checking || new Date().getHours() < REMINDER_HOUR || !store.countPushSubscriptions()) return;
+  checking = true;
+  try {
+    for (const { key, keys, message } of dueReminders()) {
+      if (await sendPush(message)) for (const k of keys || [key]) store.markSent(k);
+    }
+    store.pruneSent(new Date(Date.now() - 400 * 86_400_000).toISOString());
+  } finally {
+    checking = false;
   }
-  store.pruneSent(new Date(Date.now() - 400 * 86_400_000).toISOString());
 }
 
 export function startReminders() {

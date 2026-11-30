@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
-import { overdueFriends, upcomingBirthdays } from './friends.js';
+import { isRealDay, overdueFriends, upcomingBirthdays } from './friends.js';
 import { buildCalendar } from './ics.js';
 import { mountLinkApi, sameSecret } from './link.js';
 import { askLink, homestackApps, linkTarget } from './kit/links.js';
@@ -40,7 +40,8 @@ const TODO_USER = (process.env.TODO_USER || '').trim();
 
 // Optional text: trimmed, cut to max, '' → null. undefined stays undefined (= not changed).
 const text = (v, max = 500) => (v === undefined ? undefined : String(v ?? '').trim().slice(0, max) || null);
-const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+// A day that exists (Date.parse would take 2026-02-31 as 3 March)
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && isRealDay(v);
 const isTime = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
 const app = createApp({ jsonLimit: '2mb' });
@@ -61,8 +62,8 @@ app.get('/ics/:file', (req, res) => {
   res.type('text/calendar; charset=utf-8').set('Cache-Control', 'private, no-store').send(calendar);
 });
 
-// Fernweh asks for your friends' places with its own token (server/link.js)
-mountLinkApi(app, { people: store.linkPeople });
+// Fernweh and To-do ask for your friends, Start for the next two weeks, each with its own token (server/link.js)
+mountLinkApi(app, { people: store.linkPeople, today: store.linkToday });
 
 // Login, logout, /api/me; everything under /api and /photos after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/photos'] });
@@ -94,11 +95,13 @@ function friendFields(body) {
   for (const key of ['met_story', 'notes']) f[key] = text(body[key], 10_000);
   if (body.birthday !== undefined) {
     f.birthday = text(body.birthday, 10);
-    if (f.birthday && !/^(\d{4}|-)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(f.birthday)) throw new BadRequest('bad_date');
+    // A day that exists, and with a year not one still to come (that would be a negative age)
+    if (f.birthday && (!isRealDay(f.birthday) || (f.birthday[0] !== '-' && f.birthday > store.localDate()))) throw new BadRequest('bad_date');
   }
   if (body.met_on !== undefined) {
     f.met_on = text(body.met_on, 10);
     if (f.met_on && !/^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(f.met_on)) throw new BadRequest('bad_date');
+    if (f.met_on?.length === 10 && !isRealDay(f.met_on)) throw new BadRequest('bad_date');
   }
   if (body.contact_weeks !== undefined) {
     const weeks = Number(body.contact_weeks);
