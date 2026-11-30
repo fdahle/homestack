@@ -19,12 +19,14 @@ services:
     environment:
       # Your account. APP_PASSWORD (the old name) still works instead of ADMIN_PASSWORD.
       ADMIN_USER: ${ADMIN_USER:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-${APP_PASSWORD:?Set ADMIN_PASSWORD in .env}}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-${APP_PASSWORD:-}}
       SCAN_INTERVAL_HOURS: ${SCAN_INTERVAL_HOURS:-12}
       READ_LANGUAGES: ${READ_LANGUAGES:-en,de}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - backlog-data:/data

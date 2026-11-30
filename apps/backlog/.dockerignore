@@ -8,3 +8,4 @@ deploy
 *.md
 *.test.js
 data-sample
+docker-compose.override.yml

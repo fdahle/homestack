@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { errorText, percent, useShortcut } from '../util.js';
-import { lastChange, rememberOpen, sameArticle } from '../articles.js';
+import { changeCount, lastChange, rememberOpen, sameArticle } from '../articles.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import ArticleRow from '../components/ArticleRow.vue';
@@ -34,6 +34,18 @@ watch([show, sort], () => {
   load();
 });
 watch(lastChange, (changed) => data.value && sameArticle(data.value.articles, changed));
+
+// After marking posts: the counts, the progress bar and the next post from the server
+watch(changeCount, async () => {
+  if (!data.value) return;
+  try {
+    const status = await api(`/blogs/${props.id}/status`);
+    Object.assign(data.value.blog, { total: status.total, read_count: status.read_count });
+    data.value.next = status.next;
+  } catch {
+    // the next visit brings them
+  }
+});
 
 // While it's being scanned: ask every few seconds, and load the posts when it's done
 let timer = null;

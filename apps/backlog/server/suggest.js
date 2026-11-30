@@ -97,9 +97,12 @@ async function substackRecommendations() {
       const [latest] = (await fetchJson(`${blog.config.apiUrl}?sort=new&offset=0&limit=1`)).data;
       const origin = new URL(blog.config.apiUrl).origin;
       const { data } = await fetchJson(`${origin}/api/v1/recommendations/from/${latest.publication_id}`);
-      for (const { recommendedPublication: p } of data) {
+      for (const { recommendedPublication: p } of Array.isArray(data) ? data.filter(Boolean) : []) {
+        // One without a usable address is skipped, not the whole run (host can't be empty)
+        if (!p?.custom_domain && !p?.subdomain) continue;
         const url = p.custom_domain ? `https://${p.custom_domain}` : `https://${p.subdomain}.substack.com`;
         const host = hostOf(url);
+        if (!host) continue;
         const entry = byHost.get(host) || { host, url, name: p.name, description: p.hero_text, by: [] };
         entry.by.push(blog.name);
         byHost.set(host, entry);

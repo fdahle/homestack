@@ -1,6 +1,6 @@
 // What you do with a post: read, read later, hide. The post object changes at once (so every
 // list showing it follows), the server is told, and the toast offers to undo it.
-import { shallowRef } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { api } from './api.js';
 import { t } from './i18n.js';
 import { errorText, openSheet, showToast } from './util.js';
@@ -8,11 +8,17 @@ import { errorText, openSheet, showToast } from './util.js';
 // The post that changed last, for lists showing another copy of it (see sameArticle)
 export const lastChange = shallowRef(null);
 
+// Goes up after every change the server took (also "read up to here" and its undo),
+// so pages can fetch their counts and progress bars again
+export const changeCount = ref(0);
+
 // Copies a change into the matching post of a list
 export function sameArticle(list, changed) {
   const mine = changed && list.find((a) => a.id === changed.id);
   if (mine && mine !== changed) Object.assign(mine, { read_at: changed.read_at, starred: changed.starred, ignored: changed.ignored });
 }
+
+const changesMade = () => changeCount.value++;
 
 async function patch(article, changes) {
   const before = { read_at: article.read_at, starred: article.starred, ignored: article.ignored };
@@ -22,6 +28,7 @@ async function patch(article, changes) {
   try {
     Object.assign(article, await api(`/articles/${article.id}`, { method: 'PATCH', body: changes }));
     lastChange.value = { ...article };
+    changesMade();
   } catch (err) {
     Object.assign(article, before);
     showToast(errorText(err));
@@ -45,11 +52,13 @@ export async function readOlder(article, all = []) {
   const now = new Date().toISOString();
   const changed = all.filter((a) => ids.includes(a.id) && !a.read_at);
   for (const a of changed) a.read_at = now;
+  changesMade();
   showToast(t('article.olderDone', { n: ids.length }), {
     label: t('undo'),
     run: async () => {
       await api('/read-many', { method: 'POST', body: { ids, read: false } });
       for (const a of changed) a.read_at = null;
+      changesMade();
     },
   });
 }

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
-import { checkBlogSettings, collect, detect, STRATEGIES } from './discover.js';
+import { collect, detect, editedBlogSettings, STRATEGIES } from './discover.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, toId } from './kit/http.js';
 import { isScanning, queueScan, startHarvester, startScheduler } from './scanner.js';
@@ -68,24 +68,15 @@ app.get('/api/blogs/:id', (req, res) => {
   res.json({ blog, articles: store.listArticles(blog.id, { show, sort }), scanning: isScanning(blog.id), next: store.nextUnread(blog.id) });
 });
 
+// Also the numbers and the next post, for the page to catch up after marking posts
 app.get('/api/blogs/:id/status', (req, res) => {
   const blog = blogOr404(req.params.id);
-  res.json({ scanning: isScanning(blog.id), total: blog.total, status: blog.last_scan_status });
+  res.json({ scanning: isScanning(blog.id), total: blog.total, read_count: blog.read_count, status: blog.last_scan_status, next: store.nextUnread(blog.id) ?? null });
 });
-
-// The blog's settings as sent, checked (not saved)
-function editedBlog(blog, body) {
-  return checkBlogSettings({
-    name: body.name || blog.name,
-    url: body.url || blog.url,
-    strategy: Object.hasOwn(STRATEGIES, body.strategy) ? body.strategy : blog.strategy,
-    config: body.config,
-  });
-}
 
 app.patch('/api/blogs/:id', (req, res) => {
   const blog = blogOr404(req.params.id);
-  store.updateBlog(blog.id, editedBlog(blog, req.body));
+  store.updateBlog(blog.id, editedBlogSettings(blog, req.body));
   queueScan(blog.id, { full: true });
   res.json({ blog: store.getBlog(blog.id) });
 });
@@ -93,7 +84,7 @@ app.patch('/api/blogs/:id', (req, res) => {
 // Tries the settings without saving them: what would be found
 app.post('/api/blogs/:id/test', route(async (req, res) => {
   const blog = blogOr404(req.params.id);
-  const edited = editedBlog(blog, req.body);
+  const edited = editedBlogSettings(blog, req.body);
   try {
     const items = await collect({ ...blog, ...edited }, { full: true });
     res.json({ count: items.length, items: items.slice(0, 15) });

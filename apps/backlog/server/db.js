@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkBlogSettings } from './discover.js';
 import { createUserStore } from './kit/users.js';
-import { normalizeUrl } from './urls.js';
+import { isHttpUrl, normalizeUrl, toIsoDate } from './urls.js';
 
 const DATA_DIR = process.env.DATA_DIR || './data';
 mkdirSync(DATA_DIR, { recursive: true });
@@ -83,7 +83,9 @@ const now = () => new Date().toISOString();
 
 // Runs fn in a transaction. Rolls back on any error, so a failed write never leaves
 // the connection inside an open transaction (where every later write would go uncommitted).
+// Inside another transaction it just runs: the outer one commits or rolls back all of it.
 function transaction(fn) {
+  if (db.isTransaction) return fn();
   db.exec('BEGIN');
   try {
     const result = fn();
@@ -411,21 +413,33 @@ export function importAll(data) {
       read_at = COALESCE(read_at, ?), starred = MAX(starred, ?), ignored = MAX(ignored, ?)
     WHERE blog_id = ? AND norm_url = ?`);
   let blogsAdded = 0;
-  for (const [i, blog] of data.blogs.entries()) {
-    const existing = findBlog.all().find((b) => normalizeUrl(b.url) === normalizeUrl(settings[i].url));
-    let blogId = existing?.id;
-    if (!blogId) {
-      blogId = createBlog(settings[i]);
-      db.prepare('UPDATE blogs SET backfilled_at = ? WHERE id = ?').run(now(), blogId);
-      blogsAdded++;
-    }
-    const articles = Array.isArray(blog.articles) ? blog.articles : [];
-    upsertArticles(blogId, articles.map((a) => ({ url: a.url, title: a.title, published: a.published })));
-    transaction(() => {
-      for (const a of articles) {
-        update.run(a.read_at || null, a.starred ? 1 : 0, a.ignored ? 1 : 0, blogId, normalizeUrl(a.url));
+  // All or nothing: a file that breaks halfway leaves the database as it was
+  transaction(() => {
+    for (const [i, blog] of data.blogs.entries()) {
+      const existing = findBlog.all().find((b) => normalizeUrl(b.url) === normalizeUrl(settings[i].url));
+      let blogId = existing?.id;
+      if (!blogId) {
+        blogId = createBlog(settings[i]);
+        db.prepare('UPDATE blogs SET backfilled_at = ? WHERE id = ?').run(now(), blogId);
+        blogsAdded++;
       }
-    });
-  }
+      const articles = importedArticles(blog.articles);
+      upsertArticles(blogId, articles);
+      for (const a of articles) update.run(a.read_at, a.starred, a.ignored, blogId, a.norm);
+    }
+  });
   return { blogsAdded };
+}
+
+// A backup's posts, checked and cleaned like the blog settings: entries without a web
+// address are skipped, other fields that aren't what they should be are left empty
+export function importedArticles(list) {
+  const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+  const date = (v) => (typeof v === 'string' || typeof v === 'number' ? toIsoDate(v) : null);
+  return (Array.isArray(list) ? list : []).flatMap((a) => {
+    const url = text(a?.url, 2048);
+    const norm = url && isHttpUrl(url) ? normalizeUrl(url) : null;
+    if (!norm) return [];
+    return [{ url, norm, title: text(a.title, 1000), published: date(a.published), read_at: date(a.read_at), starred: a.starred ? 1 : 0, ignored: a.ignored ? 1 : 0 }];
+  });
 }

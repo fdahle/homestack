@@ -167,7 +167,11 @@ export async function fetchJson(url) {
   return { data: JSON.parse(text), headers };
 }
 
-const decodeEntities = (s) => cheerio.load(`<p>${s ?? ''}</p>`)('p').text().trim();
+// As a fragment: wrapped in <p>, a </p> or <div> in the title would end the paragraph early
+export const decodeEntities = (s) => cheerio.load(String(s ?? ''), null, false).root().text().trim();
+
+// Only the entries that are objects (JSON from a site can hold anything)
+const objects = (list) => (Array.isArray(list) ? list.filter((p) => p && typeof p === 'object') : []);
 
 // Paginated sources stop early once a page brings nothing new (unless doing a full scan).
 const pageHasNew = (items, known) => items.some((it) => !known.has(normalizeUrl(it.url)));
@@ -206,7 +210,7 @@ async function wordpress(blog, { known, full, budget }) {
       if (page > 1 && /HTTP 400/.test(err.message)) break;
       throw err;
     }
-    const batch = result.data.map((p) => ({ url: p.link, title: decodeEntities(p.title?.rendered), published: toIsoDate(p.date) }));
+    const batch = objects(result.data).map((p) => ({ url: p.link, title: decodeEntities(p.title?.rendered), published: toIsoDate(p.date) }));
     items.push(...batch);
     const totalPages = Number(result.headers.get('x-wp-totalpages') || 0);
     if (!batch.length || (totalPages && page >= totalPages)) break;
@@ -224,7 +228,7 @@ async function substack(blog, { known, full, budget }) {
   // Substack caps the page size below what you ask for, so page until empty
   for (let offset = 0; offset < 20_000; ) {
     const { data } = await fetchJson(`${blog.config.apiUrl}?sort=new&offset=${offset}&limit=50`);
-    const batch = data.map((p) => ({ url: p.canonical_url, title: p.title, published: toIsoDate(p.post_date) }));
+    const batch = objects(data).map((p) => ({ url: p.canonical_url, title: p.title, published: toIsoDate(p.post_date) }));
     if (!batch.length) break;
     items.push(...batch);
     offset += batch.length;
@@ -258,6 +262,14 @@ async function findSitemaps(origin) {
   return [...new Set(candidates)];
 }
 
+// The child sitemaps of an index worth reading: post sitemaps if it names any, otherwise all.
+// A <loc> that isn't a web address is skipped instead of failing the whole index.
+export function postSitemaps(children) {
+  const usable = children.filter(isHttpUrl);
+  const posts = usable.filter((c) => !NON_POST_SITEMAP.test(new URL(c).pathname.split('/').pop()));
+  return posts.length ? posts : usable;
+}
+
 async function readSitemap(url, budget, depth = 0, seen = new Set()) {
   if (depth > 3 || seen.has(url) || seen.size > 300) return [];
   seen.add(url);
@@ -265,9 +277,8 @@ async function readSitemap(url, budget, depth = 0, seen = new Set()) {
   const $ = cheerio.load(text, { xml: true });
   const children = $('sitemapindex > sitemap > loc').map((_, el) => $(el).text().trim()).get();
   if (children.length) {
-    const postSitemaps = children.filter((c) => !NON_POST_SITEMAP.test(new URL(c).pathname.split('/').pop()));
     const entries = [];
-    for (const child of postSitemaps.length ? postSitemaps : children) {
+    for (const child of postSitemaps(children)) {
       if (budget.spent(entries.length)) break;
       await sleep(REQUEST_DELAY_MS / 2);
       try {
@@ -392,9 +403,83 @@ export function checkBlogSettings({ name, url, strategy, config }) {
   return checked;
 }
 
-// null when too long or not a valid regex
+// The settings of a blog after an edit: what the request leaves out stays as it was
+// (an unknown strategy is refused by checkBlogSettings, not quietly kept)
+export function editedBlogSettings(blog, body) {
+  return checkBlogSettings({
+    name: body.name || blog.name,
+    url: body.url || blog.url,
+    strategy: body.strategy === undefined ? blog.strategy : body.strategy,
+    config: body.config === undefined ? blog.config : body.config,
+  });
+}
+
+// The patterns run synchronously on every URL of a scan, and JavaScript regexes backtrack:
+// (a+)+ or .*.*.*x can take minutes on one long URL and stall the whole server. Rather than
+// a second regex engine, the forms that blow up are refused (URL filters hardly need them):
+// back-references, a repeated group that has a repeat or alternatives inside ((a+)+, (a|ab)*),
+// more than one open-ended repeat (*, +, {n,}: two already make .*a.*x take seconds), and
+// bounded ones (?, {1,4}) with more than 16 ways together. What is left stays within
+// milliseconds on URLs up to MAX_URL (urlFilter doesn't test longer ones).
+export function patternTooComplex(source) {
+  const groups = [{ risky: false }]; // per open group: has a repeat or | inside
+  let openEnded = 0;
+  let choices = 1;
+  let closed = null; // the group that ended just before, for a quantifier right after it
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    const before = closed;
+    closed = null;
+    let min = 1;
+    let max = 1;
+    if (c === '\\') {
+      if (/[1-9k]/.test(source[i + 1] ?? '')) return true;
+      i++;
+      continue;
+    } else if (c === '[') {
+      for (i++; i < source.length && source[i] !== ']'; i++) if (source[i] === '\\') i++;
+      continue;
+    } else if (c === '(') {
+      groups.push({ risky: false });
+      if (source[i + 1] === '?') i++; // (?: (?= (?<name> are groups too, not a quantifier
+      continue;
+    } else if (c === ')') {
+      if (groups.length > 1) {
+        closed = groups.pop();
+        if (closed.risky) groups.at(-1).risky = true;
+      }
+      continue;
+    } else if (c === '|') {
+      groups.at(-1).risky = true;
+      continue;
+    } else if (c === '*' || c === '+') {
+      [min, max] = [c === '+' ? 1 : 0, Infinity];
+    } else if (c === '?') {
+      [min, max] = [0, 1];
+    } else if (c === '{') {
+      const m = /^\{(\d+)(,(\d*))?\}/.exec(source.slice(i));
+      if (!m) continue; // a plain {
+      min = Number(m[1]);
+      max = m[2] === undefined ? min : m[3] === '' ? Infinity : Number(m[3]);
+      i += m[0].length - 1;
+    } else {
+      continue;
+    }
+    if (source[i + 1] === '?') i++; // lazy
+    if (max > 1 && before?.risky) return true;
+    if (max > min) {
+      groups.at(-1).risky = true;
+      if (max === Infinity) openEnded++;
+      else choices *= max - min + 1;
+    }
+    if (openEnded > 1 || choices > 16) return true;
+  }
+  return false;
+}
+
+// null when too long, too likely to backtrack for ages, or not a valid regex
 function compilePattern(source) {
-  if (source.length > MAX_PATTERN) return null;
+  if (source.length > MAX_PATTERN || patternTooComplex(source)) return null;
   try {
     return new RegExp(source, 'i');
   } catch {
@@ -406,7 +491,7 @@ function compilePattern(source) {
 function patternOrThrow(source, what) {
   if (!source) return null;
   const re = compilePattern(source);
-  if (!re) throw new Error(`The ${what} pattern is invalid or longer than ${MAX_PATTERN} characters (see blog settings)`);
+  if (!re) throw new Error(`The ${what} pattern is invalid, too complex or longer than ${MAX_PATTERN} characters (see blog settings)`);
   return re;
 }
 
@@ -484,6 +569,13 @@ const siteName = ($, url) =>
   $('title').first().text().split(/\s[|–—-]\s/)[0].trim() ||
   hostOf(url);
 
+// The posts endpoint below a page's advertised WordPress API root, which may be relative
+// ("/wp-json/"); null when there is none or it isn't a web address
+export function wpPostsUrl(apiRoot, pageUrl) {
+  const root = apiRoot && absoluteUrl(apiRoot, pageUrl);
+  return root ? new URL('wp/v2/posts', root.endsWith('/') ? root : `${root}/`).href : null;
+}
+
 async function tryJson(url) {
   try {
     return (await fetchJson(url)).data;
@@ -515,8 +607,8 @@ export async function detect(inputUrl) {
 
   // WordPress: self-hosted REST API, then the WordPress.com public API
   const wpCandidates = [];
-  const apiRoot = $('link[rel="https://api.w.org/"]').attr('href');
-  if (apiRoot) wpCandidates.push(new URL('wp/v2/posts', apiRoot.endsWith('/') ? apiRoot : `${apiRoot}/`).href);
+  const apiRoot = wpPostsUrl($('link[rel="https://api.w.org/"]').attr('href'), finalUrl);
+  if (apiRoot) wpCandidates.push(apiRoot);
   wpCandidates.push(`${origin}/wp-json/wp/v2/posts`);
   if (/wordpress\.com|wp-content/i.test(html)) wpCandidates.push(`https://public-api.wordpress.com/wp/v2/sites/${new URL(finalUrl).hostname}/posts`);
   for (const apiUrl of [...new Set(wpCandidates)]) {
@@ -618,7 +710,7 @@ export async function probeSite(url) {
   let samples = [];
   if (/substack/i.test(html)) {
     const data = await tryJson(`${origin}/api/v1/archive?sort=new&offset=0&limit=5`);
-    if (Array.isArray(data)) samples = data.map((p) => ({ url: p.canonical_url, title: p.title, published: toIsoDate(p.post_date) }));
+    if (Array.isArray(data)) samples = objects(data).map((p) => ({ url: p.canonical_url, title: p.title, published: toIsoDate(p.post_date) }));
   }
   if (!samples.length) {
     const advertised = $(FEED_LINK).first().attr('href');

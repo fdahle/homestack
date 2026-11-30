@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { errorText, percent, timeAgo } from '../util.js';
-import { lastChange, rememberOpen, sameArticle } from '../articles.js';
+import { changeCount, lastChange, rememberOpen, sameArticle } from '../articles.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import ArticleRow from '../components/ArticleRow.vue';
@@ -30,6 +30,16 @@ watch(lastChange, (changed) => {
   if (!data.value) return;
   sameArticle(data.value.fresh, changed);
   sameArticle(data.value.starred, changed);
+});
+// After marking posts: fresh counts, progress bars and next posts on the blog cards
+// (the post lists stay as they are, so a post just ticked off doesn't jump away)
+watch(changeCount, async () => {
+  if (!data.value) return;
+  try {
+    data.value.blogs = (await api('/home')).blogs;
+  } catch {
+    // the next visit brings them
+  }
 });
 
 const shown = (list) => list.filter((a) => !a.ignored);
