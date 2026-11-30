@@ -230,8 +230,8 @@ const snippetParts = (s) => String(s).split(/(\u0002[^\u0003]*\u0003)/).filter(B
       <section v-if="!ready && setup" class="card">
         <p v-if="setup.error" class="error small">{{ t('reader.failed', { error: errorText({ code: setup.error }) }) }}</p>
         <template v-else>
-          <p class="small">{{ t(`reader.states.${setup.state}`, { step: formatNumber(setup.step), steps: formatNumber(setup.steps) }) }}</p>
-          <div v-if="setup.steps" class="progress" :style="{ '--p': Math.round((100 * setup.step) / setup.steps) }"><span></span></div>
+          <p class="small">{{ setup.waitingForBatch ? t('reader.batchWaiting') : t(`reader.states.${setup.state}`, { step: formatNumber(setup.step), steps: formatNumber(setup.steps) }) }}</p>
+          <div v-if="setup.steps && !setup.waitingForBatch" class="progress" :style="{ '--p': Math.round((100 * setup.step) / setup.steps) }"><span></span></div>
         </template>
       </section>
 

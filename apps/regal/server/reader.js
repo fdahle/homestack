@@ -2,7 +2,7 @@
 // has Gemini make search vectors and go through it chapter by chapter (summary, characters,
 // terms), and then answers questions from it. Nothing it shows or says goes past where you are.
 
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import * as store from './db.js';
 import { BadRequest, datesForStatusChange, NOT_STARTED } from './books.js';
 import { findBookFile } from './calibre.js';
@@ -101,6 +101,9 @@ export const readerBooks = () => db.prepare(`SELECT r.*, b.title FROM reader_boo
 
 // --- reading the EPUB ---
 
+// An EPUB is read whole into memory; one beyond this is mostly pictures, not a novel
+const MAX_EPUB_BYTES = 200 * 1024 * 1024;
+
 async function loadBook(book) {
   const missing = readerReasons(book).find((r) => r !== 'no_key');
   if (missing) throw new BadRequest(missing);
@@ -108,8 +111,10 @@ async function loadBook(book) {
   if (!file) throw new BadRequest('no_epub');
   let buffer;
   try {
+    if ((await stat(file)).size > MAX_EPUB_BYTES) throw new BadRequest('epub_too_large');
     buffer = await readFile(file);
   } catch (err) {
+    if (err instanceof BadRequest) throw err;
     // Calibre lists an EPUB, but the file isn't in the library folder Regal reads
     console.warn(`Lesehilfe: ${file}: ${err.code || err.message}`);
     throw new BadRequest(err.code === 'ENOENT' ? 'epub_missing' : 'epub_unreadable');
@@ -136,10 +141,15 @@ export async function estimate(book) {
 // --- setting up, one book at a time, in the background ---
 
 const queued = new Set();
+// Asked for again while queued or running (removed and set up anew, say): one more run after it
+const again = new Set();
 let queue = Promise.resolve();
 
 function enqueue(bookId) {
-  if (queued.has(bookId)) return;
+  if (queued.has(bookId)) {
+    again.add(bookId);
+    return;
+  }
   queued.add(bookId);
   queue = queue.then(async () => {
     try {
@@ -148,12 +158,19 @@ function enqueue(bookId) {
       console.warn(`Lesehilfe for book ${bookId}: ${err.message}`);
     } finally {
       queued.delete(bookId);
+      if (again.delete(bookId)) enqueue(bookId);
     }
   });
 }
 
-// For the tests: waits until every setup has run
-export const setupsDone = () => queue;
+// For the tests: waits until every setup has run, the ones queued meanwhile too
+export async function setupsDone() {
+  let q;
+  do {
+    q = queue;
+    await q;
+  } while (q !== queue);
+}
 
 // again: start over (a new EPUB, say); your questions and position stay
 export function startSetup(book, { lang = 'de', again = false } = {}) {
@@ -179,7 +196,11 @@ export function resumeSetups() {
   for (const r of db.prepare("SELECT book_id FROM reader_books WHERE state != 'ready' AND error IS NULL").all()) enqueue(r.book_id);
 }
 
+// Counts up when a Lesehilfe is removed, so a setup still running for it stops
+const removals = new Map();
+
 export function removeReader(bookId) {
+  removals.set(bookId, (removals.get(bookId) || 0) + 1);
   store.transaction(() => {
     for (const table of ['reader_passages', 'reader_chapters', 'reader_questions', 'reader_books']) {
       db.prepare(`DELETE FROM ${table} WHERE book_id = ?`).run(bookId);
@@ -191,10 +212,13 @@ async function runSetup(bookId) {
   let r = getReader(bookId);
   const book = store.getBook(bookId);
   if (!r || !book) return;
+  // Still the same Lesehilfe: not removed meanwhile (and maybe set up anew, which runs on its own)
+  const removed = removals.get(bookId);
+  const alive = () => removals.get(bookId) === removed && Boolean(getReader(bookId));
   try {
     if (r.state === 'reading') {
       const { chapters, passages, words } = splitBook((await loadBook(book)).chapters);
-      if (!getReader(bookId)) return; // removed in the meantime
+      if (!alive()) return; // removed in the meantime
       store.transaction(() => {
         db.prepare('DELETE FROM reader_passages WHERE book_id = ?').run(bookId);
         db.prepare('DELETE FROM reader_chapters WHERE book_id = ?').run(bookId);
@@ -206,6 +230,7 @@ async function runSetup(bookId) {
       });
     }
 
+    if (!alive()) return;
     r = getReader(bookId);
     if (r?.state === 'embedding') {
       const total = db.prepare('SELECT count(*) AS n FROM reader_passages WHERE book_id = ?').get(bookId).n;
@@ -215,7 +240,7 @@ async function runSetup(bookId) {
       for (let i = 0; i < todo.length; i += 100) {
         const batch = todo.slice(i, i + 100);
         const vectors = await gemini.embed(batch.map((p) => p.text), 'document');
-        if (!getReader(bookId)) return;
+        if (!alive()) return;
         store.transaction(() => batch.forEach((p, j) => save.run(toBlob(vectors[j]), p.id)));
         done += batch.length;
         // The embedding API doesn't count tokens; an estimate from the length
@@ -226,6 +251,7 @@ async function runSetup(bookId) {
       setReader(bookId, { state: 'chapters', step: 0, steps: chapters, embed_model: gemini.embedModel });
     }
 
+    if (!alive()) return;
     r = getReader(bookId);
     if (r?.state === 'chapters') {
       const chapters = chaptersOf(bookId);
@@ -237,7 +263,7 @@ async function runSetup(bookId) {
         // chapter reveals about someone stays in that chapter (gatherNotes joins names as you read)
         const none = { people: [], terms: [] };
         const name = await gemini.submitBatch(todo.map((c) => chapterRequest(book, c, chapters.length, chapterText(bookId, c.idx), none, r.lang)), `regal-${bookId}`);
-        if (!getReader(bookId)) return;
+        if (!alive()) return;
         setReader(bookId, { batch: JSON.stringify({ name, chapters: todo.map((c) => c.idx), at: store.now() }), step: chapters.length - todo.length, steps: chapters.length, model: gemini.model });
         return;
       }
@@ -245,7 +271,7 @@ async function runSetup(bookId) {
       for (const c of todo) {
         const known = gatherNotes(chapters.filter((x) => x.idx < c.idx && x.notes));
         const { data, tokensIn, tokensOut } = await gemini.generate(chapterRequest(book, c, chapters.length, chapterText(bookId, c.idx), known, r.lang));
-        if (!getReader(bookId)) return;
+        if (!alive()) return;
         c.notes = saveChapter(bookId, c.idx, data);
         c.summary = '';
         addUsage(bookId, { tokensIn, tokensOut });
@@ -255,7 +281,7 @@ async function runSetup(bookId) {
     }
   } catch (err) {
     console.warn(`Lesehilfe for book ${bookId}: ${err.message}`);
-    if (getReader(bookId)) setReader(bookId, { error: err.code || 'setup_failed' });
+    if (alive()) setReader(bookId, { error: err.code || 'setup_failed' });
   }
 }
 
@@ -269,7 +295,14 @@ function saveChapter(bookId, idx, data) {
 
 // Collects the batches Google has finished. A chapter the batch failed on, or a batch that failed
 // as a whole (or came back in a shape Regal doesn't know), goes on as single requests.
-export async function pollBatches() {
+// One round at a time: a second call while one runs gets the same, so nothing is counted twice.
+let polling = null;
+export function pollBatches() {
+  polling ??= pollOnce().finally(() => (polling = null));
+  return polling;
+}
+
+async function pollOnce() {
   const rows = db.prepare("SELECT * FROM reader_books WHERE state = 'chapters' AND error IS NULL AND batch IS NOT NULL AND batch != 'off'").all();
   for (const r of rows) {
     const batch = batchOf(r);
@@ -284,7 +317,8 @@ export async function pollBatches() {
         continue; // try again next time
       }
     }
-    if (!status.done || !getReader(r.book_id)) continue;
+    // Removed (or set up anew) while asking: that batch isn't this one's any more
+    if (!status.done || getReader(r.book_id)?.batch !== r.batch) continue;
     if (status.results) {
       store.transaction(() => batch.chapters.forEach((idx, i) => {
         const res = status.results[i];

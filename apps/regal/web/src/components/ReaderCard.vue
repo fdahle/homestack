@@ -25,9 +25,10 @@ const progress = computed(() => (setup.value?.steps ? Math.round((100 * setup.va
 
 // While Gemini works, look again every few seconds
 let timer = null;
+let gone = false; // left the page while an answer was on its way: no new round
 function poll() {
   clearTimeout(timer);
-  if (!working.value) return;
+  if (gone || !working.value) return;
   timer = setTimeout(async () => {
     try {
       info.value = await api(`/books/${props.book.id}/reader`);
@@ -36,7 +37,10 @@ function poll() {
   }, 2000);
 }
 watch(working, poll, { immediate: true });
-onBeforeUnmount(() => clearTimeout(timer));
+onBeforeUnmount(() => {
+  gone = true;
+  clearTimeout(timer);
+});
 
 async function run(fn) {
   busy.value = true;

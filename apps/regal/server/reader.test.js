@@ -372,3 +372,67 @@ test('removing a Lesehilfe takes its passages and search index with it; deleting
   }
   assert.equal(store.db.prepare("SELECT count(*) AS n FROM reader_fts WHERE reader_fts MATCH 'kira'").get().n, 0);
 });
+
+test('removed and set up again while the first setup still runs: the old one stops, the new one runs', async () => {
+  const light = addBook(505, { title: 'Sternenlicht' });
+  let release;
+  const gate = new Promise((r) => (release = r));
+  let embeds = 0;
+  reader.useServices({
+    gemini: {
+      ...fake,
+      async embed(texts, kind) {
+        if (++embeds === 1) await gate; // the first setup waits here
+        return fake.embed(texts, kind);
+      },
+    },
+  });
+  try {
+    reader.startSetup(book(light));
+    while (embeds === 0) await new Promise((r) => setTimeout(r, 5));
+    reader.removeReader(light);
+    reader.startSetup(book(light));
+    release();
+    await reader.setupsDone();
+    const { setup } = reader.readerInfo(book(light));
+    assert.equal(setup.state, 'ready');
+    assert.equal(setup.chapters, 4);
+    assert.equal(setup.tokensOut, 400, 'each chapter counted once');
+    assert.equal(store.db.prepare('SELECT count(*) AS n FROM reader_passages WHERE book_id = ? AND vector IS NULL').get(light).n, 0);
+  } finally {
+    reader.useServices({ gemini: fake });
+    store.deleteBook(light);
+  }
+});
+
+test('two batch rounds at once collect a batch once, so its cost counts once', async () => {
+  const light = addBook(505, { title: 'Sternenlicht' });
+  let sent = null;
+  reader.useServices({
+    batch: true,
+    gemini: {
+      ...fake,
+      async submitBatch(reqs) {
+        sent = reqs;
+        return 'batches/b3';
+      },
+      async checkBatch() {
+        await new Promise((r) => setTimeout(r, 20));
+        return { state: 'SUCCEEDED', done: true, results: await Promise.all(sent.map((r) => fake.generate(r))) };
+      },
+    },
+  });
+  try {
+    reader.startSetup(book(light));
+    await reader.setupsDone();
+    const before = reader.readerInfo(book(light)).setup;
+    await Promise.all([reader.pollBatches(), reader.pollBatches()]);
+    await reader.setupsDone();
+    const { setup } = reader.readerInfo(book(light));
+    assert.equal(setup.state, 'ready');
+    assert.equal(setup.tokensOut - before.tokensOut, 400);
+  } finally {
+    reader.useServices({ gemini: fake, batch: false });
+    store.deleteBook(light);
+  }
+});

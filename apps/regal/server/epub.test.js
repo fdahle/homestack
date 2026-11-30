@@ -78,3 +78,40 @@ test("a part's short title page joins the chapter after it; a chapter split over
 test('a book with no text at all', () => {
   assert.throws(() => parseEpub(makeEpub({ chapters: [{ title: null, paragraphs: [] }] })), { code: 'epub_empty' });
 });
+
+test('zip: offsets and sizes past the end of the file are a broken EPUB, not a crash', () => {
+  const zip = makeZip([{ name: 'a.txt', data: 'stored', store: true }]);
+  const dir = zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  const farOffset = Buffer.from(zip);
+  farOffset.writeUInt32LE(0xfffffff0, dir + 42);
+  assert.throws(() => readZip(farOffset).get('a.txt')(), { code: 'epub_unreadable' });
+  const bigSize = Buffer.from(zip);
+  bigSize.writeUInt32LE(0xfffffff0, dir + 20);
+  assert.throws(() => readZip(bigSize).get('a.txt')(), { code: 'epub_unreadable' });
+  // Said to be deflated, but isn't
+  const notDeflate = makeZip([{ name: 'b.txt', data: 'plain text', store: true }]);
+  notDeflate.writeUInt16LE(8, notDeflate.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 10);
+  assert.throws(() => readZip(notDeflate).get('b.txt')(), { code: 'epub_unreadable' });
+});
+
+test('a link with a stray "%" to a file that is not there is skipped', () => {
+  const page = `<html><body><h1>Eins</h1><p>${words(200)}</p></body></html>`;
+  const book = parseEpub(makeZip([
+    { name: 'META-INF/container.xml', data: '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>' },
+    {
+      name: 'book.opf',
+      data: `<package><manifest><item id="a" href="100%.xhtml" media-type="application/xhtml+xml"/><item id="b" href="one.xhtml" media-type="application/xhtml+xml"/></manifest>
+        <spine><itemref idref="a"/><itemref idref="b"/></spine></package>`,
+    },
+    { name: 'one.xhtml', data: page },
+  ]));
+  assert.deepEqual(book.chapters.map((c) => c.title), ['Eins']);
+});
+
+test('unclosed tags, comments and scripts are read in one pass', () => {
+  const started = Date.now();
+  const html = `<body><p>Anfang hier.</p>${'<p class="x" '.repeat(20_000)}${'<!-- '.repeat(20_000)}`;
+  assert.deepEqual(pageParagraphs(html), ['Anfang hier.']);
+  assert.deepEqual(pageParagraphs(`<body><p>Vorher.</p>${'<script '.repeat(20_000)}`), ['Vorher.']);
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+});

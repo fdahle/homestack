@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUserStore } from './kit/users.js';
+import { chapterAt, readLimit } from './passages.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
 export const COVER_DIR = join(DATA_DIR, 'covers');
@@ -261,6 +262,36 @@ export function transaction(fn) {
     db.exec('ROLLBACK');
     throw err;
   }
+}
+
+// --- for Start (GET /api/link/today) ---
+
+// The books you're reading, the last one you touched first (updated_at only moves with your own
+// changes: starting it, the page). progress: { percent, chapter, chapters } as far as Regal knows:
+// the percent from the page (or the Lesehilfe's position), the chapter only with a Lesehilfe set up.
+export function readingNow(limit = 8) {
+  const rows = db.prepare(`SELECT b.id, b.title, b.authors, b.cover_file, b.status, b.pages, b.current_page, r.position, r.words
+    FROM books b LEFT JOIN reader_books r ON r.book_id = b.id
+    WHERE b.status = 'reading' ORDER BY b.updated_at DESC, b.id DESC LIMIT ?`).all(limit);
+  const chaptersOf = db.prepare('SELECT idx, start, words FROM reader_chapters WHERE book_id = ? ORDER BY idx');
+  return rows.map((b) => {
+    const chapters = b.words > 0 ? chaptersOf.all(b.id) : [];
+    let progress = null;
+    if (chapters.length) {
+      const at = readLimit(b, b.position, b.words);
+      progress = { percent: Math.round((100 * at) / b.words), chapter: chapterAt(chapters, at).idx + 1, chapters: chapters.length };
+    } else if (b.pages > 0 && b.current_page != null) {
+      progress = { percent: Math.max(0, Math.min(100, Math.round((100 * b.current_page) / b.pages))), chapter: null, chapters: null };
+    }
+    return {
+      id: b.id,
+      title: b.title,
+      authors: JSON.parse(b.authors || '[]'),
+      cover: b.cover_file ? `/covers/${b.cover_file}` : null,
+      path: `/book/${b.id}`,
+      progress,
+    };
+  });
 }
 
 // --- settings ---

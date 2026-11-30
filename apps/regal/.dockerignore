@@ -9,4 +9,5 @@ docker-compose.override.yml
 *.md
 *.test.js
 server/calibre-fixture.js
+server/epub-fixture.js
 data-sample

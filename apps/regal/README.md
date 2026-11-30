@@ -74,6 +74,10 @@ Google Books works without a key, but the keyless quota is shared by everyone an
 
 The ISBN scanner needs HTTPS and camera access for the site (the nginx config in `deploy/` allows it). Chrome on Android reads barcodes itself; other browsers load a small WebAssembly reader when the camera starts.
 
+## Start
+
+[Start](../start/), the home page for all the apps, shows what you're reading on its *Heute*: it asks `GET /api/link/today` for the books on *Lese ich*, the last one you changed first (at most 8), with title, authors, cover, how far you are (the percent from the page or the Lesehilfe, and the chapter if the book has a Lesehilfe) and the link to the book here; covers and links open in Regal itself, with your login there. Nothing else leaves Regal. It needs `LINK_TOKEN` (Start's `REGAL_LINK_TOKEN`; without it the API isn't there) and both apps on the shared Docker network, see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other).
+
 ## Deploy
 
 ```sh
@@ -102,6 +106,7 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `GEMINI_MODEL` / `GEMINI_EMBED_MODEL` | `gemini-3.8-flash` / `gemini-embedding-2` | The models it uses |
 | `GEMINI_BATCH` | 1 | The chapter pass as a batch at half the price (0: single requests, right away) |
 | `GEMINI_PRICE_IN` / `_OUT` / `_EMBED` | Google's list prices | Dollars per million tokens, for the costs shown |
+| `LINK_TOKEN` | – | The token Start asks for what you're reading with (its `REGAL_LINK_TOKEN`), several separated by spaces; unset = no API |
 | `PORT` | 3072 | |
 | `DATA_DIR` | `/data` | Where `regal.db` and `covers/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is for start and finish dates |
@@ -115,11 +120,11 @@ npm install
 cp .env.example .env    # set ADMIN_PASSWORD, DATA_DIR=./data and maybe CALIBRE_LIBRARY
 npm run dev            # API on :3072, reads .env
 npm run dev:web        # Vue with hot reload on :5172
-npm test               # input checks, ISBNs, catalog mapping, the Calibre reader and sync
+npm test               # input checks, ISBNs, catalog mapping, the Calibre reader and sync, the Lesehilfe
 ```
 
 `npm run build` builds the frontend into `dist/`, which the server serves when it exists.
 
-Code map: `server/db.js` holds all SQL, `server/server.js` the routes. `server/catalog.js` talks to Open Library and Google Books, `server/books.js` checks what the app sends and turns the catalogs' answers into books, `server/isbn.js` handles ISBNs. `server/calibre.js` reads a Calibre library and works out what a sync changes, `server/sync.js` applies it and copies the covers; `server/calibre-fixture.js` builds a small Calibre library for the tests. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); the library and the stats work on the full book list in the browser. `npm run icons` regenerates the app icons.
+Code map: `server/db.js` holds all SQL, `server/server.js` the routes, `server/link.js` the API for Start. `server/catalog.js` talks to Open Library and Google Books, `server/books.js` checks what the app sends and turns the catalogs' answers into books, `server/isbn.js` handles ISBNs. `server/calibre.js` reads a Calibre library and works out what a sync changes, `server/sync.js` applies it and copies the covers; `server/calibre-fixture.js` builds a small Calibre library for the tests. The Lesehilfe: `server/reader.js` sets a book up (the EPUB from Calibre, passages, search vectors, chapter by chapter summaries, characters and terms) and answers questions, `server/epub.js` unzips an EPUB and reads its chapters in order, `server/passages.js` cuts the text into passages and works out where you are and how far an answer may look, `server/gemini.js` talks to Gemini (also in batches); `server/epub-fixture.js` builds small EPUBs for the tests. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); the library and the stats work on the full book list in the browser. `npm run icons` regenerates the app icons.
 
 Book data and covers come from [Open Library](https://openlibrary.org) and [Google Books](https://books.google.com).

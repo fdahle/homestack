@@ -20,6 +20,8 @@ let detector = null;
 let timer = null;
 let lastCode = '';
 let lastCodeAt = 0;
+let starting = false; // a second tap while the camera starts doesn't open a second one
+let gone = false; // closed while the camera was starting: it is stopped right away
 
 async function makeDetector() {
   if ('BarcodeDetector' in window) {
@@ -36,17 +38,27 @@ async function makeDetector() {
 }
 
 async function startCamera() {
+  if (starting || cameraOn.value) return;
+  starting = true;
   cameraError.value = '';
   try {
     detector ??= await makeDetector();
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    const camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    if (gone) {
+      camera.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    stream = camera;
     video.value.srcObject = stream;
     await video.value.play();
+    if (gone) return stopCamera();
     cameraOn.value = true;
     scanLoop();
   } catch (err) {
     cameraError.value = !window.isSecureContext ? t('scan.needsHttps') : err?.name === 'NotAllowedError' ? t('scan.denied') : t('scan.noCamera');
     stopCamera();
+  } finally {
+    starting = false;
   }
 }
 
@@ -89,7 +101,10 @@ function close() {
 }
 
 onMounted(() => props.autostart && startCamera());
-onBeforeUnmount(stopCamera);
+onBeforeUnmount(() => {
+  gone = true;
+  stopCamera();
+});
 </script>
 
 <template>

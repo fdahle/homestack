@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api.js';
-import { t } from '../i18n.js';
+import { lang, t } from '../i18n.js';
 import {
   bookChange, COVER_SIZE, coverPhoto, errorText, formatIsbn, formatNumber, hasText, languageName, progressOf,
   NOT_STARTED, seriesText, showToast, STATUS_ICONS, STATUSES,
@@ -96,9 +96,10 @@ function notesInput() {
   clearTimeout(notesTimer);
   notesTimer = setTimeout(saveNotes, 1200);
 }
+let deleted = false; // after deleting, leaving the page saves nothing (it would only get a 404)
 function saveNotes() {
   clearTimeout(notesTimer);
-  if (book.value && form.value.notes !== (book.value.notes || '')) save({ notes: form.value.notes });
+  if (book.value && !deleted && form.value.notes !== (book.value.notes || '')) save({ notes: form.value.notes });
 }
 onBeforeUnmount(saveNotes);
 
@@ -198,6 +199,7 @@ async function remove() {
   if (!confirm(t(key, { title: book.value.title }))) return;
   try {
     await api(`/books/${book.value.id}`, { method: 'DELETE' });
+    deleted = true;
     bookChange.value = { id: book.value.id, deleted: true };
     showToast(t('book.deleted'));
     router.replace('/');
@@ -239,7 +241,7 @@ async function remove() {
           <p class="meta">
             <span v-if="book.year">{{ book.year }}</span>
             <span v-if="book.pages">{{ t('book.pagesN', { n: formatNumber(book.pages) }) }}</span>
-            <span v-if="book.language && book.language !== 'de'">{{ languageName(book.language) }}</span>
+            <span v-if="book.language && book.language !== lang">{{ languageName(book.language) }}</span>
           </p>
           <div v-if="book.in_calibre || book.calibre_id" class="tags">
             <span v-if="book.in_calibre && book.formats.length" class="tag ebook"><Icon name="tablet" />{{ t('book.ebook') }} · {{ book.formats.join(', ') }}</span>

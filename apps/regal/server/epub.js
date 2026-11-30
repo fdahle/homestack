@@ -44,11 +44,20 @@ export function readZip(buffer) {
     p += 46 + nameLength + extraLength + commentLength;
     if (flags & 1 || name.endsWith('/')) continue; // encrypted (DRM) or a folder
     entries.set(name, () => {
-      if (buffer.readUInt32LE(local) !== 0x04034b50) throw new EpubError('epub_unreadable', `Broken zip entry ${name}`);
+      const broken = () => new EpubError('epub_unreadable', `Broken zip entry ${name}`);
+      // Offsets and sizes come from the file: checked before anything is read there
+      if (local + 30 > buffer.length || buffer.readUInt32LE(local) !== 0x04034b50) throw broken();
       const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
+      if (start + size > buffer.length) throw broken();
       const data = buffer.subarray(start, start + size);
       if (method === 0) return data;
-      if (method === 8) return inflateRawSync(data, { maxOutputLength: MAX_ENTRY });
+      if (method === 8) {
+        try {
+          return inflateRawSync(data, { maxOutputLength: MAX_ENTRY });
+        } catch {
+          throw broken(); // not deflate after all, or more than MAX_ENTRY unpacked
+        }
+      }
       throw new EpubError('epub_unreadable', `Unknown compression in ${name}`);
     });
   }
@@ -56,6 +65,9 @@ export function readZip(buffer) {
 }
 
 // --- XML and XHTML, the little an EPUB needs ---
+//
+// The patterns let a tag, comment or element that is never closed end with the text ("(?:>|$)"),
+// so a broken page is read in one pass instead of once more for every unclosed "<".
 
 const ENTITIES = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", shy: '', zwnj: '', zwj: '',
@@ -87,31 +99,44 @@ const attr = (tag, name) => {
 
 // Every opening tag named name (with or without a namespace prefix) → [{ tag, index }]
 function tags(xml, name) {
-  const re = new RegExp(`<(?:[\\w-]+:)?${name}\\b[^>]*>`, 'gi');
+  const re = new RegExp(`<(?:[\\w-]+:)?${name}\\b[^>]*(?:>|$)`, 'gi');
   return [...xml.matchAll(re)].map((m) => ({ tag: m[0], index: m.index }));
 }
 
-const plain = (s) => decodeEntities(String(s || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+const plain = (s) => decodeEntities(String(s || '').replace(/<[^>]*(?:>|$)/g, ' ')).replace(/\s+/g, ' ').trim();
 
 const BLOCK = 'p|div|h[1-6]|li|blockquote|section|article|aside|header|footer|tr|dt|dd|pre|figcaption|table|ul|ol|hr';
 
 // A page of the book → its paragraphs, as plain text
 export function pageParagraphs(html) {
-  const body = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html;
+  const open = /<body\b[^>]*(?:>|$)/i.exec(html);
+  let body = html;
+  if (open) {
+    body = html.slice(open.index + open[0].length);
+    const end = body.search(/<\/body>/i);
+    if (end >= 0) body = body.slice(0, end);
+  }
   const text = body
-    .replace(/<(script|style|svg|math|head)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(rt|rp)\b[\s\S]*?<\/\1>/gi, '') // ruby annotations
-    .replace(/<br\b[^>]*>/gi, '\n')
-    .replace(new RegExp(`</?(?:${BLOCK})\\b[^>]*>`, 'gi'), '\n\n')
-    .replace(/<[^>]*>/g, '');
+    .replace(/<(script|style|svg|math|head)\b[\s\S]*?(?:<\/\1>|$)/gi, ' ')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<(rt|rp)\b[\s\S]*?(?:<\/\1>|$)/gi, '') // ruby annotations
+    .replace(/<br\b[^>]*(?:>|$)/gi, '\n')
+    .replace(new RegExp(`</?(?:${BLOCK})\\b[^>]*(?:>|$)`, 'gi'), '\n\n')
+    .replace(/<[^>]*(?:>|$)/g, '');
   return decodeEntities(text)
     .split(/\n\s*\n/)
     .map((p) => p.replace(/[ \t\r\f\v ]+/g, ' ').replace(/ *\n */g, ' ').trim())
     .filter((p) => p && /[\p{L}\p{N}]/u.test(p));
 }
 
-const firstHeading = (html) => plain(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i.exec(html)?.[1]) || null;
+// The first h1 to h3 that is closed somewhere after it
+function firstHeading(html) {
+  const open = /<h[1-3]\b[^>]*(?:>|$)/i.exec(html);
+  if (!open) return null;
+  const rest = html.slice(open.index + open[0].length);
+  const end = rest.search(/<\/h[1-3]>/i);
+  return end < 0 ? null : plain(rest.slice(0, end)) || null;
+}
 
 export const countWords = (s) => (String(s).match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
 
@@ -146,7 +171,7 @@ function tableOfContents(read, opfPath, manifest, spineToc) {
       if (tocNav) {
         const end = html.indexOf('</nav>', tocNav.index);
         const part = html.slice(tocNav.index, end < 0 ? undefined : end);
-        const out = [...part.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)]
+        const out = [...part.matchAll(/<a\b([^>]*)(?:>|$)([\s\S]*?)(?:<\/a>|$)/gi)]
           .map((m) => ({ title: plain(m[2]), href: attr(`<a ${m[1]}>`, 'href') }))
           .filter((e) => e.href && e.title)
           .map((e) => ({ title: e.title, file: resolveHref(nav.path, e.href), fragment: fragmentOf(e.href) }));
@@ -158,12 +183,22 @@ function tableOfContents(read, opfPath, manifest, spineToc) {
   const xml = ncx && read(ncx.path);
   if (!xml) return [];
   const out = [];
-  // navPoints nest; reading the labels and sources in document order keeps the book's order
-  const re = /<(?:\w+:)?navLabel\b[^>]*>([\s\S]*?)<\/(?:\w+:)?navLabel>[\s\S]*?<(?:\w+:)?content\b([^>]*)>/gi;
-  for (const m of xml.matchAll(re)) {
-    const title = plain(m[1]);
-    const src = attr(`<c ${m[2]}>`, 'src');
-    if (title && src) out.push({ title, file: resolveHref(ncx.path, src), fragment: fragmentOf(src) });
+  // navPoints nest; reading the labels and sources in document order keeps the book's order.
+  // Tag by tag: a label, then the first content tag after it is its source.
+  let labelAt = -1;
+  let title = '';
+  for (const m of xml.matchAll(/<(\/?)(?:\w+:)?(navLabel|content)\b[^>]*(?:>|$)/gi)) {
+    if (m[2].toLowerCase() === 'navlabel') {
+      if (!m[1]) labelAt = m.index + m[0].length;
+      else if (labelAt >= 0) {
+        title = plain(xml.slice(labelAt, m.index));
+        labelAt = -1;
+      }
+    } else if (!m[1] && title) {
+      const src = attr(m[0], 'src');
+      if (src) out.push({ title, file: resolveHref(ncx.path, src), fragment: fragmentOf(src) });
+      title = '';
+    }
   }
   return out;
 }
@@ -181,8 +216,15 @@ const MIN_CHAPTER_WORDS = 150;
 // buffer → { title, language, chapters: [{ title, paragraphs }] }
 export function parseEpub(buffer) {
   const zip = readZip(buffer);
+  const decoded = (path) => {
+    try {
+      return decodeURI(path);
+    } catch {
+      return path; // a stray "%": as written
+    }
+  };
   const read = (path) => {
-    const get = zip.get(path) || zip.get(decodeURI(path));
+    const get = zip.get(path) || zip.get(decoded(path));
     return get ? get().toString('utf8').replace(/^﻿/, '') : null;
   };
   const container = read('META-INF/container.xml');
@@ -272,7 +314,7 @@ export function parseEpub(buffer) {
   }
   if (!chapters.length) throw new EpubError('epub_empty', 'No text found');
 
-  const title = plain(/<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i.exec(opf)?.[1]) || null;
-  const language = plain(/<dc:language\b[^>]*>([\s\S]*?)<\/dc:language>/i.exec(opf)?.[1]) || null;
+  const title = plain(/<dc:title\b[^>]*(?:>|$)([\s\S]*?)(?:<\/dc:title>|$)/i.exec(opf)?.[1]) || null;
+  const language = plain(/<dc:language\b[^>]*(?:>|$)([\s\S]*?)(?:<\/dc:language>|$)/i.exec(opf)?.[1]) || null;
   return { title, language, chapters: chapters.map((c, i) => ({ title: c.title || null, paragraphs: c.paragraphs, index: i })) };
 }

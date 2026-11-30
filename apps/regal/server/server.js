@@ -12,12 +12,16 @@ import { CALIBRE_LIBRARY, CALIBRE_SYNC_HOURS, CALIBRE_WEB_URL, defaultStatus, la
 import * as reader from './reader.js';
 import { gemini, GeminiError, geminiPrices } from './gemini.js';
 import { EpubError } from './epub.js';
+import { mountLinkApi } from './link.js';
 
 const PORT = Number(process.env.PORT || 3072);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
 const app = createApp();
 const auth = createAuth({ users: store.users, cookie: 'regal_session' });
+
+// Start asks for what you're reading (link.js); before the login, the token is the key
+mountLinkApi(app, { books: store.readingNow });
 
 // Login, logout, /api/me; everything under /api and /covers after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/covers'] });
@@ -95,13 +99,18 @@ async function removeCover(file) {
 async function fetchCatalogCover(bookId) {
   const book = store.getBook(bookId);
   if (!book?.cover_url || book.cover_source === 'photo' || book.cover_source === 'calibre') return;
+  let file;
   try {
-    const file = await saveCover(bookId, await fetchImage(book.cover_url));
-    store.updateBook(bookId, { cover_file: file, cover_source: 'catalog' }, { touch: false });
-    await removeCover(book.cover_file);
+    file = await saveCover(bookId, await fetchImage(book.cover_url));
   } catch (err) {
     console.warn(`Cover for book ${bookId}: ${err.message}`);
+    return;
   }
+  // Asked again after the download: a photo, Calibre's cover or the book gone meanwhile wins
+  const current = store.getBook(bookId);
+  if (!current || current.cover_source === 'photo' || current.cover_source === 'calibre' || current.cover_url !== book.cover_url) return removeCover(file);
+  store.updateBook(bookId, { cover_file: file, cover_source: 'catalog' }, { touch: false });
+  await removeCover(current.cover_file);
 }
 
 // --- catalog search ---
@@ -212,8 +221,14 @@ app.put('/api/books/:id/cover', express.raw({ type: 'image/jpeg', limit: '5mb' }
   if (!book) return res.status(404).json({ error: 'not_found' });
   if (!Buffer.isBuffer(req.body) || req.body.length < 100 || req.body[0] !== 0xff || req.body[1] !== 0xd8) return res.status(400).json({ error: 'bad_image' });
   const file = await saveCover(book.id, req.body);
+  // Asked again after writing: the cover may have changed (or the book gone) meanwhile
+  const current = store.getBook(book.id);
+  if (!current) {
+    await removeCover(file);
+    return res.status(404).json({ error: 'not_found' });
+  }
   store.updateBook(book.id, { cover_file: file, cover_source: 'photo', calibre_cover: null });
-  await removeCover(book.cover_file);
+  await removeCover(current.cover_file);
   res.json({ book: store.getBook(book.id) });
 }));
 
