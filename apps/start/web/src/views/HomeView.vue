@@ -7,6 +7,7 @@ import { isoDate } from '../kit/util.js';
 import { cardFor } from '../today.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
+import PulsCard from '../components/PulsCard.vue';
 
 // The apps from HOMESTACK_APPS as big tiles, and "Heute" from the apps that answer it.
 const sections = ref(null); // null while loading
@@ -63,10 +64,15 @@ const dateLine = computed(() => new Intl.DateTimeFormat(lang.value, { weekday: '
 
 const appUrl = (id) => otherApps.value.find((a) => a.id === id)?.url ?? null;
 
+// Puls draws its own card (PulsCard: logging from here), always there: food is logged every day
 const cards = computed(() => (sections.value || [])
   .filter((s) => s.data)
-  .map((s) => ({ app: s.app, name: APPS[s.app]?.name || s.app, url: appUrl(s.app), ...cardFor(s, appUrl(s.app), today.value) }))
-  .filter((c) => c.rows.length || c.note));
+  .map((s) => ({ app: s.app, name: APPS[s.app]?.name || s.app, url: appUrl(s.app), data: s.data, ...cardFor(s, appUrl(s.app), today.value) }))
+  .filter((c) => c.app === 'puls' || c.rows.length || c.note));
+// A card that wrote something comes back from its app: it takes the old one's place
+function replaceSection(app, data) {
+  sections.value = sections.value.map((s) => (s.app === app ? { app, data } : s));
+}
 const unreachable = computed(() => (sections.value || []).filter((s) => s.error));
 </script>
 
@@ -105,7 +111,8 @@ const unreachable = computed(() => (sections.value || []).filter((s) => s.error)
               <span v-if="c.count" class="count" :class="{ overdue: c.countOverdue }">{{ c.count }}</span>
             </component>
             <p v-if="c.note" class="muted small">{{ c.note }}</p>
-            <ul class="today-rows">
+            <PulsCard v-if="c.app === 'puls'" :data="c.data" :url="c.url" @update="(data) => replaceSection('puls', data)" />
+            <ul v-else class="today-rows">
               <li v-for="r in c.rows" :key="r.key">
                 <component :is="r.href ? 'a' : 'div'" v-bind="r.href ? { href: r.href, target: '_blank', rel: 'noopener' } : {}" class="today-row" :class="{ overdue: r.overdue }">
                   <img v-if="r.image" :src="r.image" alt="" class="thumb" :class="{ 'wide-thumb': r.imageWide }" loading="lazy" @error="(e) => (e.target.style.visibility = 'hidden')" />

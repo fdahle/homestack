@@ -1,0 +1,111 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { openDatabase } from './db.js';
+import { estimateMeal, EstimateError, toPatch } from './estimate.js';
+import { cleanMealPatch, cleanSessionPatch, isRealDate } from './puls.js';
+
+function setup() {
+  const store = openDatabase(':memory:');
+  store.users.createUser({ username: 'me', displayName: 'Me', passwordHash: 'x' });
+  return { store };
+}
+
+const at = '2026-11-30T10:00:00.000Z';
+const change = (kind, id, fields = {}) => ({ kind, id, patch: { created_at: at, updated_at: at, ...fields } });
+
+test('a meal written offline arrives, and its estimate follows as a second change', () => {
+  const { store } = setup();
+  const id = randomUUID();
+  let r = store.puls.sync({ since: 0, changes: [change('meal', id, { date: '2026-11-30', time: '08:15', slot: 'breakfast', text: '2 Brötchen mit Käse' })] });
+  assert.deepEqual(r.rejected, []);
+  assert.equal(r.items.meal[0].estimate, 'pending');
+  assert.equal(r.items.meal[0].kcal, null);
+  assert.deepEqual(r.items.meal[0].items, []);
+
+  r = store.puls.sync({ since: r.seq, changes: [{ kind: 'meal', id, base_seq: r.seq, patch: { kcal: 520, protein: 22, quality: 'ok', quality_note: 'viel Weißmehl', items: [{ name: 'Brötchen', kcal: 300, protein: 10 }], estimate: 'done' } }] });
+  const meal = r.items.meal[0];
+  assert.equal(meal.kcal, 520);
+  assert.equal(meal.quality, 'ok');
+  assert.equal(meal.text, '2 Brötchen mit Käse');
+  assert.deepEqual(meal.items, [{ name: 'Brötchen', kcal: 300, protein: 10 }]);
+  assert.equal(store.puls.mealsOn('2026-11-30').length, 1);
+});
+
+test('what the server refuses comes back as rejected, with its own version', () => {
+  const { store } = setup();
+  const id = randomUUID();
+  const r = store.puls.sync({ since: 0, changes: [
+    change('meal', id, { date: '2026-02-31', text: 'x' }),
+    change('meal', randomUUID(), { slot: 'brunch' }),
+    change('session', randomUUID(), { effort: 7 }),
+    change('nope', randomUUID(), {}),
+  ] });
+  assert.deepEqual(r.rejected.map((x) => x.error), ['bad_date', 'bad_slot', 'bad_effort', 'bad_kind']);
+  assert.deepEqual(r.current.meal[0], { id, seq: 0, purged: true });
+});
+
+test('sessions keep their sets, ticks their habit and day', () => {
+  const { store } = setup();
+  const sport = randomUUID();
+  const habit = randomUUID();
+  const r = store.puls.sync({ since: 0, changes: [
+    change('sport', sport, { name: '  Gym ', icon: '🏋️', position: 1 }),
+    change('session', randomUUID(), { date: '2026-11-30', sport_id: sport, minutes: 60, effort: 4, sets: [{ exercise: 'Bankdrücken', reps: 8, weight: 70.25 }] }),
+    change('habit', habit, { name: 'Dehnen', position: 1 }),
+    change('tick', randomUUID(), { habit_id: habit, date: '2026-11-30' }),
+    change('measurement', randomUUID(), { date: '2026-11-30', kind: 'weight', value: 74.35 }),
+  ] });
+  assert.deepEqual(r.rejected, []);
+  assert.equal(r.items.sport[0].name, 'Gym');
+  assert.deepEqual(r.items.session[0].sets, [{ exercise: 'Bankdrücken', reps: 8, weight: 70.3 }]);
+  assert.equal(r.items.tick[0].habit_id, habit);
+  assert.equal(r.items.measurement[0].value, 74.4);
+});
+
+test('the trash empties after its days: only the id is left', () => {
+  const { store } = setup();
+  const id = randomUUID();
+  const old = new Date(Date.now() - 10 * 86_400_000).toISOString();
+  store.puls.sync({ since: 0, changes: [change('meal', id, { date: '2026-11-30', text: 'Pizza', deleted_at: old })] });
+  store.puls.emptyOldTrash(7);
+  const r = store.puls.sync({ since: 0 });
+  assert.deepEqual(r.items.meal, [{ id, seq: r.items.meal[0].seq, purged: true }]);
+});
+
+test('checks: dates, numbers, the garmin id', () => {
+  assert.equal(isRealDate('2026-11-30'), true);
+  assert.equal(isRealDate('2026-02-29'), false);
+  assert.throws(() => cleanMealPatch({ kcal: -5 }), /bad_kcal/);
+  assert.throws(() => cleanMealPatch({ kcal: 12.5 }), /bad_kcal/);
+  assert.deepEqual(cleanMealPatch({ quality: null, time: null }), { quality: null, time: null });
+  assert.throws(() => cleanSessionPatch({ garmin_id: 'abc' }), /bad_garmin_id/);
+  assert.equal(cleanSessionPatch({ garmin_id: 25246456144 }).garmin_id, '25246456144');
+});
+
+test('the target: defaults, changes, limits', () => {
+  const { store } = setup();
+  assert.deepEqual(store.target(), { goal: 'hold', offsetKcal: 0, baseKcal: 2200, proteinPerKg: 1.6 });
+  assert.deepEqual(store.setTarget({ goal: 'lose', offsetKcal: -300 }), { goal: 'lose', offsetKcal: -300, baseKcal: 2200, proteinPerKg: 1.6 });
+  assert.throws(() => store.setTarget({ goal: 'bulk' }), /bad_goal/);
+  assert.throws(() => store.setTarget({ baseKcal: 200 }), /bad_baseKcal/);
+  assert.throws(() => store.setTarget({ other: 1 }), /bad_target/);
+});
+
+// --- estimates, with a stand-in for the Anthropic client ---
+
+const fakeClient = (response) => ({ beta: { messages: { parse: async (params) => ({ params, ...response }) } } });
+
+test('an estimate becomes a meal patch: rounded and in range', async () => {
+  const patch = await estimateMeal({ text: '2 Brötchen mit Käse', slot: 'breakfast' }, {
+    client: fakeClient({ stop_reason: 'end_turn', parsed_output: { kcal: 523.4, protein: 21.6, quality: 'ok', quality_note: ' viel Weißmehl ', items: [{ name: 'Brötchen', kcal: 300.4, protein: 9.6 }] } }),
+  });
+  assert.deepEqual(patch, { kcal: 520, protein: 22, quality: 'ok', quality_note: 'viel Weißmehl', items: [{ name: 'Brötchen', kcal: 300, protein: 10 }] });
+  assert.deepEqual(toPatch({ kcal: -40, protein: 1e9, quality: 'good', quality_note: '', items: [] }).kcal, 0);
+});
+
+test('an estimate that does not work says why', async () => {
+  await assert.rejects(estimateMeal({ text: 'x' }, { client: fakeClient({ stop_reason: 'refusal', parsed_output: null }) }), (e) => e instanceof EstimateError && e.code === 'ai_declined');
+  await assert.rejects(estimateMeal({ text: 'x' }, { client: fakeClient({ stop_reason: 'max_tokens', parsed_output: null }) }), (e) => e.code === 'ai_failed');
+  await assert.rejects(estimateMeal({ text: '  ' }, { client: fakeClient({}) }), (e) => e.code === 'bad_text');
+});

@@ -31,6 +31,8 @@ services:
       REGAL_URL: ${REGAL_URL:-}
       CHECKPOINT_LINK_TOKEN: ${CHECKPOINT_LINK_TOKEN:-}
       CHECKPOINT_URL: ${CHECKPOINT_URL:-}
+      PULS_LINK_TOKEN: ${PULS_LINK_TOKEN:-}
+      PULS_URL: ${PULS_URL:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - start-data:/data

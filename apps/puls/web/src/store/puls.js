@@ -1,0 +1,276 @@
+// Everything Puls keeps, offline first: the kit's engine (kit/offline.js) keeps it on the
+// device and in step with the server; this file is what Puls does with it.
+//
+// A meal is saved at once, even offline. Then: a meal you logged before gets its numbers from
+// your library (no need to ask), a new one is sent to Claude (POST /api/estimate) as soon as
+// there is a connection, and the answer is written into the meal like any other change.
+
+import { computed, ref, watch } from 'vue';
+import { api, ApiError, errorText, showToast } from '../api.js';
+import { t } from '../i18n.js';
+import { createOffline } from '../kit/offline.js';
+import { isoDate } from '../kit/util.js';
+import { dayTarget, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, slotFor } from '../lib/food.js';
+import { bySessionTime, sessionDefaults, sportOrder } from '../lib/training.js';
+import { doneDates, lastWeighIn, streak } from '../lib/habits.js';
+
+const off = createOffline({
+  name: 'puls',
+  kinds: { meal: 'meals', sport: 'sports', session: 'sessions', measurement: 'measurements', habit: 'habits', tick: 'ticks', day: 'days' },
+});
+
+// What the pages read (reactive through off.state)
+export const store = {
+  get ready() { return off.state.ready; },
+  get meals() { return off.state.items.meal; },
+  get measurements() { return off.state.items.measurement; },
+  get sports() { return off.state.items.sport; },
+  get sessions() { return off.state.items.session; },
+  get habits() { return off.state.items.habit; },
+  get days() { return off.state.items.day; },
+  get ticks() { return off.state.items.tick; },
+  get pending() { return off.state.pending; },
+  get status() { return off.state.status; },
+  get lastSync() { return off.state.lastSync; },
+  get settings() { return off.state.settings || { trashDays: 7, ai: false, target: { goal: 'hold', offsetKcal: 0, baseKcal: 2200, proteinPerKg: 1.6 }, garmin: null }; },
+};
+
+export const { sync, whenReady, loadSettings } = off;
+
+// Today, kept current (the app may stay open past midnight)
+export const today = ref(isoDate());
+setInterval(() => (today.value = isoDate()), 60_000);
+
+const now = () => new Date().toISOString();
+const pad = (n) => String(n).padStart(2, '0');
+export const nowTime = () => {
+  const d = new Date();
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+function add(kind, map, fields) {
+  const at = now();
+  const item = { ...fields, id: crypto.randomUUID(), created_at: at, updated_at: at, deleted_at: null };
+  map.set(item.id, { ...item, seq: 0 });
+  const { id, ...patch } = item;
+  off.queue(kind, map.get(id), patch);
+  return map.get(id);
+}
+
+function update(kind, map, id, changes) {
+  const item = map.get(id);
+  if (!item) return;
+  const patch = { ...changes, updated_at: now() };
+  Object.assign(item, patch);
+  off.queue(kind, item, patch);
+}
+
+// --- meals ---
+
+export const liveMeals = computed(() => [...store.meals.values()].filter((m) => !m.deleted_at));
+export const library = computed(() => mealLibrary(liveMeals.value));
+const libraryByKey = computed(() => new Map(library.value.map((e) => [e.key, e])));
+
+export const mealsOn = (date) => liveMeals.value.filter((m) => m.date === date)
+  .sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.created_at.localeCompare(b.created_at));
+
+export const updateMeal = (id, changes) => update('meal', store.meals, id, changes);
+
+// A new meal from what you typed (or a library entry). Known meals get their numbers at once.
+export function addMeal(text, { date = today.value, time = date === today.value ? nowTime() : null, slot = null } = {}) {
+  const clean = String(text).trim().slice(0, 1000);
+  if (!clean) return null;
+  const known = libraryByKey.value.get(mealKey(clean));
+  const meal = add('meal', store.meals, {
+    date, time, slot: slot || slotFor(time || '12:00'), text: clean,
+    kcal: null, protein: null, quality: null, quality_note: '', items: [], estimate: 'pending',
+    ...(known ? fromLibrary(known) : {}),
+  });
+  if (!known) estimate(meal.id);
+  return meal;
+}
+
+// The meals of one slot on another day, again ("Wie gestern")
+export function repeatMeals(meals, date = today.value) {
+  for (const m of meals) {
+    add('meal', store.meals, {
+      date, time: m.time, slot: m.slot, text: m.text,
+      kcal: m.kcal, protein: m.protein, quality: m.quality, quality_note: m.quality_note, items: m.items,
+      estimate: m.kcal == null ? 'pending' : m.estimate,
+    });
+  }
+  showToast(t('meal.repeated', { n: meals.length }));
+}
+
+export function deleteMeal(id) {
+  updateMeal(id, { deleted_at: now() });
+  showToast(t('meal.deleted'), { label: t('undo'), run: () => updateMeal(id, { deleted_at: null }) });
+}
+
+// Numbers typed in by hand win over Claude's
+export const correctMeal = (id, changes) => updateMeal(id, { ...changes, estimate: 'manual' });
+
+// --- training ---
+
+export const liveSports = computed(() => [...store.sports.values()].filter((s) => !s.deleted_at));
+export const liveSessions = computed(() => [...store.sessions.values()].filter((s) => !s.deleted_at && s.date).sort(bySessionTime));
+// Your sports in the order to offer them (most used lately first)
+export const sports = computed(() => sportOrder(liveSports.value, liveSessions.value, today.value));
+export const sportOf = (id) => store.sports.get(id) || null;
+
+export function addSport(name, icon = '') {
+  const clean = String(name).trim().slice(0, 200);
+  if (!clean) return null;
+  // The same name twice is the same sport
+  const same = liveSports.value.find((s) => s.name.toLowerCase() === clean.toLowerCase());
+  if (same) return same;
+  const position = Math.max(0, ...liveSports.value.map((s) => s.position)) + 1;
+  return add('sport', store.sports, { name: clean, icon, position });
+}
+
+export const updateSport = (id, changes) => update('sport', store.sports, id, changes);
+export const sessionCount = (sportId) => liveSessions.value.filter((s) => s.sport_id === sportId).length;
+
+export function deleteSport(id) {
+  updateSport(id, { deleted_at: now() });
+  showToast(t('sport.deleted'), { label: t('undo'), run: () => updateSport(id, { deleted_at: null }) });
+}
+
+// A session of a sport, today and now unless said otherwise, starting like the last one
+export function addSession(sportId, { date = today.value, time = date === today.value ? nowTime() : null } = {}) {
+  return add('session', store.sessions, {
+    date, time, sport_id: sportId, ...sessionDefaults(liveSessions.value, sportId),
+    note: '', sets: [], source: 'manual', garmin_id: null, distance_m: null, avg_hr: null, kcal: null,
+  });
+}
+
+export const updateSession = (id, changes) => update('session', store.sessions, id, changes);
+
+// The same session twice, once yours and once from Garmin (same day and sport)
+export const twinsOf = (session) => liveSessions.value.filter((s) => s.id !== session.id && s.date === session.date
+  && s.sport_id === session.sport_id && (s.source === 'garmin') !== (session.source === 'garmin'));
+
+// … made one: Garmin's numbers, your effort, note and sets. Returns the id that stays.
+export function mergeSessions(a, b) {
+  const [g, m] = store.sessions.get(a)?.source === 'garmin' ? [store.sessions.get(a), store.sessions.get(b)] : [store.sessions.get(b), store.sessions.get(a)];
+  if (!g || !m) return null;
+  updateSession(g.id, { effort: m.effort ?? g.effort, note: m.note || g.note, sets: m.sets?.length ? m.sets : g.sets });
+  updateSession(m.id, { deleted_at: now() });
+  showToast(t('session.merged'), { label: t('undo'), run: () => updateSession(m.id, { deleted_at: null }) });
+  return g.id;
+}
+
+export function deleteSession(id) {
+  updateSession(id, { deleted_at: now() });
+  showToast(t('session.deleted'), { label: t('undo'), run: () => updateSession(id, { deleted_at: null }) });
+}
+
+// --- estimates ---
+
+const asking = ref(new Set());
+export const isEstimating = (id) => asking.value.has(id);
+
+// Asks Claude about a meal that has no numbers yet (or again: force). Offline it stays
+// pending and is asked about later; a refusal or a failure is marked so the page offers a retry.
+export async function estimate(id, { force = false } = {}) {
+  const meal = store.meals.get(id);
+  if (!meal || meal.deleted_at || asking.value.has(id)) return;
+  if (!force && meal.estimate !== 'pending') return;
+  if (!store.settings.ai) return;
+  const text = meal.text;
+  asking.value = new Set(asking.value).add(id);
+  try {
+    const patch = await api('/estimate', { method: 'POST', body: { text, slot: meal.slot } });
+    const current = store.meals.get(id);
+    // Changed meanwhile (typed over, corrected by hand): keep what you did
+    if (current && current.text === text && (force || current.estimate === 'pending')) updateMeal(id, { ...patch, estimate: 'done' });
+  } catch (err) {
+    if (err instanceof ApiError && err.status !== 503) {
+      updateMeal(id, { estimate: 'failed' });
+      if (force) showToast(errorText(err));
+    }
+    // No connection, or no key: stays pending
+  } finally {
+    const next = new Set(asking.value);
+    next.delete(id);
+    asking.value = next;
+  }
+}
+
+// Meals still waiting for an estimate, asked about when the app is ready and after each sync
+function estimatePending() {
+  for (const m of liveMeals.value) if (m.estimate === 'pending') estimate(m.id);
+}
+watch(() => [off.state.ready, off.state.lastSync, store.settings.ai], () => {
+  if (off.state.ready) estimatePending();
+});
+
+// --- body ---
+
+export const weight = computed(() => latestWeight([...store.measurements.values()]));
+export const weighIn = computed(() => lastWeighIn([...store.measurements.values()]));
+
+export function logWeight(value, date = today.value) {
+  // One weight per day: a second one that day replaces the first
+  const same = [...store.measurements.values()].find((m) => !m.deleted_at && m.kind === 'weight' && m.date === date);
+  if (same) return update('measurement', store.measurements, same.id, { value });
+  return add('measurement', store.measurements, { date, kind: 'weight', value, source: 'manual' });
+}
+
+// --- habits: set up by you, ticked once a day ---
+
+export const habits = computed(() => [...store.habits.values()].filter((h) => !h.deleted_at)
+  .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)));
+const done = computed(() => doneDates([...store.ticks.values()]));
+export const isDone = (habitId, date = today.value) => !!done.value.get(habitId)?.has(date);
+export const streakOf = (habitId) => streak(done.value.get(habitId), today.value);
+
+export function addHabit(name, icon = '') {
+  const clean = String(name).trim().slice(0, 200);
+  if (!clean) return null;
+  const same = habits.value.find((h) => h.name.toLowerCase() === clean.toLowerCase());
+  if (same) return same;
+  const position = Math.max(0, ...habits.value.map((h) => h.position)) + 1;
+  return add('habit', store.habits, { name: clean, icon, position });
+}
+
+export const updateHabit = (id, changes) => update('habit', store.habits, id, changes);
+
+export function deleteHabit(id) {
+  updateHabit(id, { deleted_at: now() });
+  showToast(t('habit.deleted'), { label: t('undo'), run: () => updateHabit(id, { deleted_at: null }) });
+}
+
+// Done ↔ not done on a day. Unticking deletes every tick of that day (two devices may have made one each).
+export function toggleHabit(habitId, date = today.value) {
+  const ticks = [...store.ticks.values()].filter((x) => !x.deleted_at && x.habit_id === habitId && x.date === date);
+  if (ticks.length) for (const x of ticks) update('tick', store.ticks, x.id, { deleted_at: now() });
+  else add('tick', store.ticks, { habit_id: habitId, date });
+}
+
+// --- Garmin: its days come with the sync (read only); login and "now" go to the server ---
+
+export const garminDays = computed(() => [...store.days.values()].filter((d) => !d.deleted_at && d.date));
+export const garminDay = (date) => store.days.get(date) || null;
+
+async function garminCall(path, body) {
+  const settings = await api(`/garmin/${path}`, { method: 'POST', body });
+  off.state.settings = { ...off.state.settings, ...settings };
+  if (!settings.mfa) sync(); // what came from Garmin, onto this device
+  return settings;
+}
+export const garminLogin = (email, password) => garminCall('login', { email, password });
+export const garminCode = (code) => garminCall('code', { code });
+export const garminLogout = () => garminCall('logout');
+export const garminSync = () => garminCall('sync');
+
+// --- the target: what you burn (Garmin's, else the settings' base) + the goal's offset ---
+
+export const targetOn = (date) => dayTarget(store.settings.target, weight.value, garminBurn(garminDays.value, date));
+export const target = computed(() => targetOn(today.value));
+
+export async function saveTarget(changes) {
+  const settings = await api('/settings', { method: 'PATCH', body: { target: changes } });
+  off.state.settings = settings;
+  return settings;
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askToday, todayTargets } from './today.js';
+import { actToday, askToday, todayTargets } from './today.js';
 
 test('only apps with a token are asked, at their container by default', () => {
   const targets = todayTargets({ TODO_LINK_TOKEN: 'a', REGAL_LINK_TOKEN: 'b', REGAL_URL: 'http://books:3000/', WATCHLIST_URL: 'http://watchlist:3000' });
@@ -38,4 +38,22 @@ test('every app is asked with the name; a broken one shows as an error, the rest
   } finally {
     console.warn = warn;
   }
+});
+
+test("a card writes only through the actions listed; the app's no comes back as its code", async () => {
+  const targets = todayTargets({ PULS_LINK_TOKEN: 'p', TODO_LINK_TOKEN: 't' });
+  const asked = [];
+  const fetch = async (url, init) => {
+    asked.push([url, init.method, init.body]);
+    const body = JSON.parse(init.body);
+    if (!body.text) return new Response(JSON.stringify({ error: 'bad_text' }), { status: 400, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ food: { kcal: 420 } }), { headers: { 'content-type': 'application/json' } });
+  };
+  assert.deepEqual(await actToday(targets, 'puls', 'meal', { text: 'Müsli' }, 'felix', { fetch }), { app: 'puls', data: { food: { kcal: 420 } } });
+  assert.deepEqual(asked[0], ['http://puls:3000/api/link/meal?user=felix', 'POST', '{"text":"Müsli"}']);
+  await assert.rejects(actToday(targets, 'puls', 'meal', {}, 'felix', { fetch }), (e) => e.status === 400 && e.code === 'bad_text');
+  await assert.rejects(actToday(targets, 'todo', 'meal', {}, 'felix', { fetch }), (e) => e.status === 404);
+  await assert.rejects(actToday(targets, 'puls', 'delete', {}, 'felix', { fetch }), (e) => e.status === 404);
+  await assert.rejects(actToday(todayTargets({}), 'puls', 'meal', { text: 'x' }, 'felix', { fetch }), (e) => e.status === 404);
+  assert.equal(asked.length, 2);
 });

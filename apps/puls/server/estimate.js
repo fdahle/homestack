@@ -1,0 +1,107 @@
+// Meal estimates by Claude: "2 Brötchen mit Käse, Kaffee mit Milch" → about 520 kcal, 22 g
+// protein, quality ok ("viel Weißmehl, kein Gemüse"). Rough on purpose: the trend over weeks
+// matters, not the gram. Only the meal's text and its slot go to Anthropic.
+//
+// The device asks (POST /api/estimate) and writes the numbers into the meal itself. Meals you
+// logged before are copied on the device without asking again (the meal library).
+
+import Anthropic from '@anthropic-ai/sdk';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { z } from 'zod';
+import { cleanItems } from './puls.js';
+
+const AI_MODEL = process.env.AI_MODEL || 'claude-opus-5-5';
+
+export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
+
+// Why an estimate didn't work, as the frontend's error codes
+export class EstimateError extends Error {
+  constructor(code, message = code) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const Estimate = z.object({
+  items: z.array(z.object({ name: z.string(), kcal: z.number(), protein: z.number() })),
+  kcal: z.number(),
+  protein: z.number(),
+  quality: z.enum(['good', 'ok', 'poor']),
+  quality_note: z.string(),
+});
+
+const SYSTEM = `You estimate meals for a personal food log. The person writes in a few words what they ate, \
+usually in German, sometimes in English or Dutch. They want it rough and quick, never exact: \
+the trend over weeks matters to them, not single grams.
+
+- Split the meal into its parts (items) and estimate kcal and protein (grams) for each, then the totals.
+- Where no amount is given, assume a typical adult portion as eaten in Germany or the Netherlands. \
+"Kaffee" is black coffee unless milk or sugar is mentioned.
+- Round kcal to the nearest 10 and protein to whole grams. Never ask back; always give your best guess.
+- quality: how good the meal is for a healthy, active adult who runs and trains regularly.
+  good = mostly whole foods, vegetables or fruit, a fair amount of protein;
+  ok = an ordinary meal: some processed food, white flour, or little vegetables;
+  poor = mostly sugar, sweets, fried food, alcohol, or a very large amount.
+  Judge the meal as a whole and for what it is: a black coffee or water on its own is good; one piece of \
+fruit as a snack is good.
+- quality_note: one short phrase (at most 60 characters) with the main reason, in the language the \
+person wrote in. No full sentence, no advice.
+- Item names in the person's language, short ("Brötchen", "Gouda", "Kaffee mit Milch").`;
+
+const SLOT_NAMES = { breakfast: 'Frühstück', lunch: 'Mittagessen', dinner: 'Abendessen', snack: 'Snack' };
+
+const round = (v, step = 1) => Math.round(v / step) * step;
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+// Claude's answer as a meal patch: whole numbers in range, a short note
+export function toPatch(answer) {
+  return {
+    kcal: clamp(round(answer.kcal, 10), 0, 20_000),
+    protein: clamp(round(answer.protein), 0, 2000),
+    quality: answer.quality,
+    quality_note: String(answer.quality_note || '').trim().slice(0, 120),
+    items: cleanItems((answer.items || []).slice(0, 40).map((it) => ({
+      name: it.name,
+      kcal: clamp(round(it.kcal), 0, 20_000),
+      protein: clamp(round(it.protein), 0, 2000),
+    }))),
+  };
+}
+
+let defaultClient = null;
+
+// → { kcal, protein, quality, quality_note, items } (a meal patch). Throws EstimateError:
+// ai_off (no key), ai_declined (Claude wouldn't), ai_failed (anything else, worth trying again).
+export async function estimateMeal({ text, slot }, { client } = {}) {
+  if (!client && !aiEnabled()) throw new EstimateError('ai_off');
+  const meal = String(text || '').trim().slice(0, 1000);
+  if (!meal) throw new EstimateError('bad_text');
+  client ??= defaultClient ??= new Anthropic({ timeout: 60_000, maxRetries: 1 });
+
+  let response;
+  try {
+    response = await client.beta.messages.parse({
+      model: AI_MODEL,
+      max_tokens: 8000,
+      // Server-side fallback: if a safety classifier declines, another model answers instead
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      // A quick everyday estimate: little thinking needed
+      output_config: { effort: 'low', format: betaZodOutputFormat(Estimate) },
+      system: SYSTEM,
+      messages: [{ role: 'user', content: `${SLOT_NAMES[slot] || 'Mahlzeit'}: ${meal}` }],
+    });
+  } catch (err) {
+    if (err instanceof Anthropic.APIError || err instanceof Anthropic.APIConnectionError) {
+      console.warn(`Meal estimate: ${err.message}`);
+      throw new EstimateError('ai_failed', err.message);
+    }
+    throw err;
+  }
+  if (response.stop_reason === 'refusal') throw new EstimateError('ai_declined');
+  if (!response.parsed_output) {
+    console.warn(`Meal estimate: no usable answer (${response.stop_reason})`);
+    throw new EstimateError('ai_failed');
+  }
+  return toPatch(response.parsed_output);
+}

@@ -1,0 +1,137 @@
+// Puls on Start: what the card shows (GET /api/link/today) and what Start may write
+// (POST /api/link/meal, /habit, /weight), server to server with a token (kit/links.js).
+// Every write goes through the same checks as a device's sync, and the devices get it with
+// their next sync. Each answer is the card again, so Start shows the change at once.
+//
+// The day's numbers come from the same functions the pages use (web/src/lib, copied into the
+// image by the Dockerfile), so Start and Puls never disagree about the target or the quality.
+
+import { randomUUID } from 'node:crypto';
+import { BadRequest } from './kit/errors.js';
+import { UUID } from './kit/sync.js';
+import { localDate } from './db.js';
+import { dayTarget, dayTotals, fromLibrary, garminBurn, kcalState, mealKey, mealLibrary, slotFor, usual } from '../web/src/lib/food.js';
+import { doneDates, lastWeighIn, streak } from '../web/src/lib/habits.js';
+import { addDays, weekStart } from '../web/src/lib/training.js';
+
+const pad = (n) => String(n).padStart(2, '0');
+const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const WEIGH_IN_DAYS = 7; // ask for the weight on Start when the last one is older than this
+
+// estimate({ text, slot }) → the numbers (estimate.js), or throws; aiOn() whether to ask at all.
+// waitMs: how long a new meal's answer waits for Claude before it goes out as "wird geschätzt".
+export function createLink({ puls, target, estimate, aiOn, now = () => new Date(), waitMs = 8000 }) {
+  const day = () => localDate(now());
+
+  // The meals logged before, from the last months (enough for the usual ones)
+  const library = (today) => mealLibrary(puls.live('meal', 'date >= ?', addDays(today, -180)));
+
+  function card() {
+    const date = day();
+    const meals = puls.live('meal', 'date = ?', date);
+    const totals = dayTotals(meals);
+    const weighIn = lastWeighIn(puls.live('measurement', "kind = 'weight'"));
+    const burn = garminBurn(puls.live('day', 'date >= ? AND date <= ?', addDays(date, -7), date), date);
+    const goal = dayTarget(target(), weighIn?.value ?? null, burn);
+    const slot = slotFor(clock(now()));
+
+    const start = weekStart(date);
+    const sessions = puls.live('session', 'date >= ? AND date <= ?', start, date);
+    const sports = new Map(puls.live('sport', '1').map((s) => [s.id, s]));
+    const habits = puls.live('habit', '1').sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+    const done = doneDates(puls.live('tick', 'date >= ?', addDays(date, -400)));
+
+    return {
+      date,
+      path: '/',
+      food: {
+        kcal: totals.kcal,
+        protein: totals.protein,
+        quality: totals.quality,
+        meals: totals.meals,
+        pending: totals.pending,
+        target: { low: goal.low, high: goal.high, protein: goal.protein, garmin: burn ? { resting: burn.resting, active: burn.active, as_of: burn.asOf } : null },
+        state: kcalState(totals.kcal, goal),
+        slot,
+        usual: usual(library(date), slot).map((e) => e.text),
+        path: '/food',
+      },
+      training: {
+        week: { count: sessions.length, minutes: sessions.reduce((sum, s) => sum + (s.minutes || 0), 0) },
+        today: sessions.filter((s) => s.date === date).map((s) => {
+          const sport = sports.get(s.sport_id);
+          return { id: s.id, sport: sport?.name || '', icon: sport?.icon || '', minutes: s.minutes, path: `/training/session/${s.id}` };
+        }),
+        path: '/training',
+      },
+      habits: habits.map((h) => ({ id: h.id, name: h.name, icon: h.icon, done: !!done.get(h.id)?.has(date), streak: streak(done.get(h.id), date) })),
+      weight: weighIn,
+      weigh_in: !weighIn || weighIn.date <= addDays(date, -WEIGH_IN_DAYS),
+    };
+  }
+
+  const stamp = () => {
+    const at = now().toISOString();
+    return { created_at: at, updated_at: at };
+  };
+
+  // A meal from Start: a known one gets its numbers from the library, a new one is asked about.
+  // The answer waits a few seconds for Claude; if it takes longer, the meal is written when it comes.
+  async function logMeal(body) {
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text || text.length > 1000) throw new BadRequest('bad_text');
+    const date = day();
+    const time = clock(now());
+    const slot = slotFor(time);
+    const known = library(date).find((e) => e.key === mealKey(text));
+    const id = randomUUID();
+    puls.write([{
+      kind: 'meal', id, patch: {
+        date, time, slot, text, kcal: null, protein: null, quality: null, quality_note: '', items: [], estimate: 'pending',
+        ...(known ? fromLibrary(known) : {}), ...stamp(),
+      },
+    }]);
+    if (!known && aiOn()) {
+      const asked = estimate({ text, slot }).then((numbers) => {
+        // Changed meanwhile on a device (corrected, deleted): leave it
+        const [meal] = puls.live('meal', 'id = ?', id);
+        if (meal?.estimate === 'pending' && meal.text === text) {
+          puls.write([{ kind: 'meal', id, patch: { ...numbers, estimate: 'done', updated_at: now().toISOString() } }]);
+        }
+      }).catch((err) => {
+        // Stays "pending": Puls asks again when it's next opened
+        console.warn(`Meal from Start not estimated (${err.code || err.message})`);
+      });
+      await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, waitMs).unref())]);
+    }
+    return card();
+  }
+
+  // A habit done (or not) today. Unticking removes every tick of the day, as on the devices.
+  function tickHabit(body) {
+    const habitId = String(body.habit_id ?? '');
+    if (!UUID.test(habitId) || !puls.live('habit', 'id = ?', habitId).length) throw new BadRequest('bad_habit');
+    if (typeof body.done !== 'boolean') throw new BadRequest('bad_done');
+    const date = day();
+    const ticks = puls.live('tick', 'habit_id = ? AND date = ?', habitId, date);
+    if (body.done && !ticks.length) puls.write([{ kind: 'tick', id: randomUUID(), patch: { habit_id: habitId, date, ...stamp() } }]);
+    if (!body.done && ticks.length) {
+      const at = now().toISOString();
+      puls.write(ticks.map((x) => ({ kind: 'tick', id: x.id, patch: { deleted_at: at, updated_at: at } })));
+    }
+    return card();
+  }
+
+  // Today's weight; a second one the same day replaces the first
+  function logWeight(body) {
+    const value = Math.round(Number(body.value) * 10) / 10;
+    if (typeof body.value !== 'number' || !Number.isFinite(value) || value < 20 || value > 400) throw new BadRequest('bad_weight');
+    const date = day();
+    const [same] = puls.live('measurement', "kind = 'weight' AND date = ?", date);
+    if (same) puls.write([{ kind: 'measurement', id: same.id, patch: { value, updated_at: now().toISOString() } }]);
+    else puls.write([{ kind: 'measurement', id: randomUUID(), patch: { date, kind: 'weight', value, source: 'manual', ...stamp() } }]);
+    return card();
+  }
+
+  return { card, logMeal, tickHabit, logWeight };
+}

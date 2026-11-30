@@ -73,6 +73,8 @@ const APPS = {
     sampleEnv: { TMDB_TOKEN: '', TMDB_API_KEY: '' },
   },
   start: KIT(3074),
+  // No Garmin in the sample: your real activities don't belong among the made-up ones
+  puls: { ...KIT(3075), sampleEnv: { GARMIN_SECRET: '' } },
 };
 
 const args = process.argv.slice(2);
@@ -118,8 +120,8 @@ const together = chosen.map((n) => `${n}=http://localhost:${portOf(n)}`).join(' 
 
 // Server-to-server links (kit/server/links.js): who asks whom, and the asked app's prefix
 // Start asks every app it shows in "Heute"; Fernweh asks Stammtisch for the friends' places
-const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'], fernweh: ['stammtisch'], start: ['todo', 'stammtisch', 'watchlist', 'regal', 'checkpoint'] };
-const PREFIX = { todo: 'TODO', stammtisch: 'STAMMTISCH', watchlist: 'WATCHLIST', regal: 'REGAL', checkpoint: 'CHECKPOINT' };
+const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'], fernweh: ['stammtisch'], start: ['todo', 'stammtisch', 'watchlist', 'regal', 'checkpoint', 'puls'] };
+const PREFIX = { todo: 'TODO', stammtisch: 'STAMMTISCH', watchlist: 'WATCHLIST', regal: 'REGAL', checkpoint: 'CHECKPOINT', puls: 'PULS' };
 const runTokens = Object.fromEntries(chosen.map((n) => [n, randomBytes(24).toString('hex')]));
 function linkEnv(name) {
   const env = {};

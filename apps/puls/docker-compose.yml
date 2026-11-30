@@ -1,0 +1,37 @@
+services:
+  puls:
+    build: .
+    container_name: puls
+    restart: unless-stopped
+    # Only reachable through nginx on the same machine (see deploy/)
+    ports:
+      - "127.0.0.1:${PORT:-3075}:3000"
+    # A small init as PID 1, so `docker stop` shuts the server down cleanly
+    init: true
+    # The other homestack apps (HOMESTACK_APPS), listed once for all of them in homestack.env at
+    # the top of the repository; without it the app simply doesn't link to others (deploy/README.md)
+    env_file:
+      - path: ../../homestack.env
+        required: false
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      TRASH_DAYS: ${TRASH_DAYS:-7}
+      # Meal estimates (kcal, protein, quality) by Claude; without a key meals are entered by hand
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      # Set to log in through Authelia instead of the own account (kit/README.md)
+      AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
+      # Garmin: the key the Garmin login is kept encrypted with (openssl rand -hex 32); without it no Garmin
+      GARMIN_SECRET: ${GARMIN_SECRET:-}
+      # Start: the token it asks for the day's card with, and logs meals, habits and weight (README.md)
+      LINK_TOKEN: ${LINK_TOKEN:-}
+      # Days begin and end in this time zone
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - puls-data:/data
+
+volumes:
+  puls-data:

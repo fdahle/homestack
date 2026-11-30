@@ -12,6 +12,11 @@
   --accent-soft: light-dark(#e6e7eb, #2e3036);
   --bar: light-dark(#6b717c, #8d939e);
   --overdue: light-dark(#b3261e, #f2a29b);
+  /* Puls's card: the food quality and the target band */
+  --q-good: light-dark(#2e8b57, #6cc48d);
+  --q-ok: light-dark(#d29a1a, #e8c060);
+  --q-poor: light-dark(#d0603a, #f0906c);
+  --puls: light-dark(#c8322f, #e86b62);
 }
 
 /* One page: no tab bar at the bottom of the phone, and on a computer no tab beside the name */
@@ -92,3 +97,33 @@ a.today-row:hover { background: color-mix(in srgb, var(--line) 55%, transparent)
 
 .today-quiet { margin: 0 0 14px; }
 .today-errors { margin: 4px 0 0; }
+
+/* --- Puls's card: food against the target, quick logging, habits, the week's training --- */
+
+.puls-card { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 8px; }
+.puls-food { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--text); }
+.puls-kcal { color: var(--muted); font-weight: 600; }
+.puls-kcal strong { color: var(--text); font-size: 1.5rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.puls-bar { position: relative; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--line) 75%, transparent); overflow: hidden; }
+.puls-range { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--q-good) 28%, transparent); }
+.puls-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px; background: var(--puls); }
+.puls-bar.state-in .puls-fill { background: var(--q-good); }
+.puls-bar.state-over .puls-fill { background: var(--q-ok); }
+.puls-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
+.puls-facts > span { display: inline-flex; align-items: center; gap: 6px; }
+.q-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+.q-dot.q-good { background: var(--q-good); }
+.q-dot.q-ok { background: var(--q-ok); }
+.q-dot.q-poor { background: var(--q-poor); }
+.puls-meal { display: flex; gap: 8px; margin-top: 2px; }
+.puls-meal input { flex: 1; min-width: 0; }
+.puls-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.puls-chips .chip { gap: 6px; font-size: 0.86rem; }
+.puls-checks { padding-top: 6px; border-top: 1px solid var(--line); }
+.puls-checks .habit.done { background: color-mix(in srgb, var(--q-good) 16%, var(--surface)); border-color: color-mix(in srgb, var(--q-good) 55%, transparent); }
+.puls-checks .streak { padding: 0 6px; border-radius: 999px; background: var(--accent-soft); font-size: 0.74rem; font-weight: 700; }
+.puls-weight input { width: 64px; min-height: 0; padding: 0; border: 0; background: none; font-size: 0.9rem; }
+.puls-weight input:focus { outline: none; }
+.puls-weight:focus-within { border-color: var(--accent); }
+.puls-training { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+.puls-session { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 0.9rem; font-weight: 550; }

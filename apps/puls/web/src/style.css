@@ -1,0 +1,274 @@
+/* Puls on top of the homestack kit (kit/tokens.css, kit/base.css): a warm pulse red, the day
+   card with its target band, the meal line and the meal rows with their quality dots. */
+
+:root {
+  --bg: light-dark(#f7f4f2, #191615);
+  --surface: light-dark(#fffdfc, #231f1e);
+  --text: light-dark(#1f1a19, #eee9e7);
+  --muted: light-dark(#6f6663, #a89f9c);
+  --line: light-dark(#e8e1de, #3a3432);
+  --accent: light-dark(#b52a27, #f2857c);
+  --accent-text: light-dark(#ffffff, #3b0d0a);
+  --accent-soft: light-dark(#f8e2df, #45221f);
+  --bar: light-dark(#c8322f, #e86b62);
+  /* How good a meal was: green, amber, a soft red (kept apart from the accent) */
+  --q-good: light-dark(#2e8b57, #6cc48d);
+  --q-ok: light-dark(#d29a1a, #e8c060);
+  --q-poor: light-dark(#d0603a, #f0906c);
+}
+
+.small-empty { padding: 32px 0; }
+.danger-text { color: var(--danger); }
+
+.q-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.q-dot.q-good { background: var(--q-good); }
+.q-dot.q-ok { background: var(--q-ok); }
+.q-dot.q-poor { background: var(--q-poor); }
+.q-dot.q-none { background: transparent; border: 2px solid var(--line); }
+
+/* --- sync state in the top bar (as in To-do) --- */
+
+.sync-state { position: relative; }
+.sync-state.warn { color: var(--warn); }
+.sync-state.error { color: var(--danger); }
+.sync-state.muted { color: var(--muted); }
+.sync-state.busy .icon { animation: pulse 1.2s ease-in-out infinite; }
+.sync-count { position: absolute; top: 5px; right: 3px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 0.68rem; font-weight: 700; line-height: 17px; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .sync-state.busy .icon, .meal-status.busy .icon { animation: none; } }
+.form h2 .sync-state { margin: -8px -8px -8px 0; }
+.sync-facts { display: flex; flex-direction: column; gap: 2px; font-size: 0.92rem; }
+
+/* --- the day: date, target card --- */
+
+.date-nav { display: flex; align-items: center; gap: 2px; margin: 0 0 10px -8px; }
+.date-nav .date-line { font-size: 0.95rem; color: var(--muted); }
+.date-nav .link-btn { margin-left: auto; }
+.date-nav .icon-btn:disabled { opacity: 0.3; }
+
+.day-card { margin-bottom: 14px; padding: 14px 16px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.day-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.day-kcal strong { font-size: 2rem; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.day-kcal span { color: var(--muted); font-weight: 600; }
+.day-goal { display: inline-flex; align-items: center; gap: 5px; }
+.day-goal .icon { width: 15px; height: 15px; }
+
+.kcal-bar { position: relative; height: 12px; margin: 10px 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
+.kcal-range { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--ok) 28%, transparent); }
+.kcal-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px; background: var(--bar); transition: width 0.3s; }
+.state-in .kcal-fill { background: var(--ok); }
+.state-over .kcal-fill { background: var(--warn); }
+@media (prefers-reduced-motion: reduce) { .kcal-fill { transition: none; } }
+
+.day-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 0.88rem; }
+.day-facts > span { display: inline-flex; align-items: center; gap: 6px; }
+.protein-bar { display: inline-block; width: 42px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
+.protein-bar span { display: block; height: 100%; background: var(--accent); }
+
+/* --- the meal line --- */
+
+.meal-input { position: relative; margin-bottom: 18px; padding: 4px 6px 4px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.meal-input:focus-within { border-color: var(--accent); }
+.meal-line { display: flex; align-items: center; gap: 10px; }
+.meal-plus { flex: none; color: var(--accent); }
+.meal-line input { flex: 1; min-width: 0; min-height: 50px; padding: 8px 0; border: 0; background: none; font-size: 1.05rem; }
+.meal-line input:focus { outline: none; }
+.slot-select { width: auto; flex: none; min-height: 36px; padding: 4px 26px 4px 10px; border-radius: 999px; font-size: 0.85rem; }
+.meal-suggest { list-style: none; margin: 0 0 6px -8px; padding: 4px 0 0; border-top: 1px solid var(--line); }
+.meal-suggest button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.meal-suggest button:hover, .meal-suggest button.active { background: var(--accent-soft); }
+.usual-meals { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 10px; }
+.usual-meals .chip { gap: 6px; padding: 5px 11px; font-size: 0.86rem; }
+.meal-hint { margin: 0 0 8px; }
+
+/* --- meals of the day --- */
+
+.meal-section + .meal-section { margin-top: 4px; }
+h2.section .count { margin-left: 6px; font-size: 0.85rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.meals { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.meals > * + * { border-top: 1px solid var(--line); }
+.meal-row { display: flex; align-items: center; }
+.meal-row.selected { background: var(--accent-soft); }
+.meal-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 14px; color: var(--text); }
+.meal-main:hover { background: color-mix(in srgb, var(--line) 30%, transparent); }
+.meal-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.meal-numbers { flex: none; font-size: 0.86rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.meal-numbers strong { color: var(--text); font-weight: 650; }
+.meal-numbers .sep { margin: 0 5px; }
+.meal-status { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 0.82rem; }
+.meal-status.muted { color: var(--muted); }
+.meal-status.warn { color: var(--warn); }
+.meal-status.busy { color: var(--accent); }
+.meal-status.busy .icon { width: 15px; height: 15px; animation: pulse 1.2s ease-in-out infinite; }
+.icon-btn.small-btn { width: 36px; height: 36px; margin-right: 6px; color: var(--muted); }
+.icon-btn.small-btn .icon { width: 17px; height: 17px; }
+
+.again { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px; border: 1px dashed var(--line); border-radius: var(--radius); background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.again:hover { border-color: var(--accent); color: var(--accent); }
+.again .icon { flex: none; width: 18px; height: 18px; }
+.again .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --- a meal --- */
+
+.meal-page { padding-top: 10px; }
+.meal-title-input { width: 100%; min-height: 0; margin-bottom: 12px; padding: 4px 0; border: 0; background: none; resize: none; font-size: 1.3rem; font-weight: 650; line-height: 1.3; field-sizing: content; }
+.meal-title-input:focus { outline: none; }
+.meal-estimate { display: flex; flex-direction: column; gap: 12px; }
+.estimate-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.estimate-head > span { display: inline-flex; align-items: center; gap: 6px; }
+.estimate-head .icon { width: 16px; height: 16px; }
+.estimate-head .link-btn { display: inline-flex; align-items: center; gap: 4px; }
+.estimate-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.estimate-numbers label, .when-row label, .setting-grid label { display: flex; flex-direction: column; gap: 4px; }
+.estimate-numbers label span, .when-row label span, .setting-grid label span { font-size: 0.82rem; color: var(--muted); font-weight: 550; }
+.estimate-numbers input { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.quality-picker button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.quality-note { margin: 0; font-style: italic; color: var(--muted); }
+.meal-items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.meal-items li { display: flex; gap: 10px; padding: 7px 0; font-size: 0.9rem; border-bottom: 1px solid var(--line); }
+.meal-items li:last-child { border-bottom: 0; }
+.when-row { display: grid; grid-template-columns: 1.4fr 1fr 1.2fr; gap: 10px; }
+
+/* --- training: sports, the weeks, a session row --- */
+
+.emoji { font-size: 1.05rem; line-height: 1; }
+.emoji.big { font-size: 1.6rem; }
+.training-start { margin-bottom: 14px; }
+.sport-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sport-chip { gap: 7px; min-height: 40px; padding: 6px 14px; font-size: 0.95rem; }
+.sport-chip.idea { border-style: dashed; color: var(--muted); }
+.sport-chip.new { color: var(--accent); border-style: dashed; }
+.sport-chip.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.sport-new { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
+.emoji-grid button { height: 40px; border: 1px solid transparent; border-radius: 10px; background: none; font-size: 1.3rem; cursor: pointer; }
+.emoji-grid button:hover { background: color-mix(in srgb, var(--line) 50%, transparent); }
+.emoji-grid button.active { border-color: var(--accent); background: var(--accent-soft); }
+.sport-new-line { display: flex; align-items: center; gap: 8px; }
+.sport-new-line input { flex: 1; min-width: 0; }
+
+.sport-filter { display: flex; gap: 6px; margin: 4px 0 2px; overflow-x: auto; scrollbar-width: none; }
+.sport-filter .chip { flex: none; gap: 6px; }
+.week-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 0; margin: -4px 0 10px; font-size: 0.9rem; }
+.week-minutes { margin-left: 5px; }
+.week-sport { display: inline-flex; gap: 4px; margin-left: 14px; color: var(--muted); }
+.week-none { margin: -4px 0 0; }
+
+.sessions { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.sessions > * + * { border-top: 1px solid var(--line); }
+.session-row.selected { background: var(--accent-soft); }
+.session-row.selected .sport-badge { background: var(--surface); }
+.session-main { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; color: var(--text); }
+.session-main:hover { background: color-mix(in srgb, var(--line) 30%, transparent); }
+.session-main > .grow { display: flex; flex-direction: column; gap: 2px; }
+.sport-badge { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--accent-soft); font-size: 1.2rem; line-height: 1; }
+.sport-badge.big { width: 54px; height: 54px; border-radius: 16px; font-size: 1.8rem; }
+.session-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.session-title strong { font-weight: 650; }
+.session-numbers { flex: none; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.session-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 0.84rem; color: var(--muted); }
+.session-detail { font-size: 0.86rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effort-dots { display: inline-flex; gap: 3px; }
+.effort-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.effort-dots span.on { background: var(--accent); }
+.garmin-tag { padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.74rem; }
+
+/* --- Heute: food and training of the day --- */
+
+.home-date { margin: 0 0 4px; }
+.home-part > h2.section { align-items: center; gap: 8px; }
+.home-part > h2.section .icon { width: 20px; height: 20px; color: var(--accent); }
+.home-part .meal-input { margin-bottom: 12px; }
+.home-none { margin: 0 0 12px; }
+.home-week { margin: -2px 0 10px; color: var(--muted); }
+.home-sessions { margin-bottom: 12px; }
+.home-part .card-title { font-size: 0.95rem; }
+
+.check-ins { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 6px; }
+.habit-chip, .weight-chip, .weight-edit { gap: 7px; min-height: 40px; padding: 6px 14px; font-size: 0.93rem; }
+.habit-chip .icon, .weight-chip .icon, .weight-edit .icon { width: 16px; height: 16px; }
+.habit-chip.done, .weight-chip.done { background: color-mix(in srgb, var(--ok) 16%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+.habit-chip.done .icon { color: var(--ok); }
+.streak { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 700; line-height: 20px; text-align: center; }
+.weight-chip { color: var(--muted); }
+.weight-chip.done { color: var(--text); }
+.weight-edit { border-color: var(--accent); }
+.weight-edit input { width: 70px; min-height: 0; padding: 0; border: 0; background: none; font-size: 0.95rem; }
+.weight-edit input:focus { outline: none; }
+.form > form.habit-new { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.habit-new input { flex: 1; min-width: 0; }
+
+.garmin-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 2px 0 8px; color: var(--muted); }
+.garmin-line .icon { width: 15px; height: 15px; color: var(--accent); }
+.garmin-line .warn { color: var(--warn); }
+.day-burn { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; }
+.day-burn .icon { width: 14px; height: 14px; color: var(--accent); }
+.garmin-form { display: flex; flex-direction: column; gap: 10px; }
+.garmin-form label { display: flex; flex-direction: column; gap: 4px; }
+.garmin-form .field-label { margin-bottom: 0; }
+.garmin-form p { margin: 0; }
+.garmin-form .btn { align-self: flex-start; }
+.garmin-card .sync-facts .icon { width: 16px; height: 16px; vertical-align: -3px; }
+.twin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.twin p { flex: 1 1 220px; margin: 0; font-size: 0.92rem; }
+
+/* --- a session --- */
+
+.session-page { padding-top: 10px; }
+.session-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.session-head p { margin: 2px 0 0; }
+.session-name { margin: 0; font-size: 1.4rem; font-weight: 700; }
+.when-row.two { grid-template-columns: 1fr 1fr; }
+.field-block { display: flex; flex-direction: column; gap: 6px; }
+.field-block .field-label, .session-page label > .field-label { margin-bottom: 0; }
+.session-page .form > label { display: flex; flex-direction: column; gap: 4px; }
+.minutes-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.minutes-input { width: 84px; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.minutes-row .muted { margin-right: 6px; }
+.effort-picker button { font-variant-numeric: tabular-nums; font-weight: 650; }
+.distance input { max-width: 140px; }
+.session-note { min-height: 70px; resize: vertical; field-sizing: content; }
+
+.gym-sets { display: flex; flex-direction: column; gap: 14px; }
+.exercise { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.exercise-head { display: flex; align-items: center; gap: 6px; }
+.exercise-name { flex: 1; min-width: 0; padding: 4px 0; border: 0; border-bottom: 1px dashed transparent; border-radius: 0; background: none; font-weight: 650; font-size: 1rem; }
+.exercise-name:hover, .exercise-name:focus { border-bottom-color: var(--line); outline: none; }
+.last-time { margin: -4px 0 2px; }
+.set-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.set-list li { display: flex; align-items: center; gap: 8px; }
+.set-list label { display: inline-flex; align-items: center; gap: 5px; font-size: 0.85rem; color: var(--muted); }
+.set-list input { width: 64px; min-height: 40px; padding: 6px 8px; text-align: right; font-variant-numeric: tabular-nums; font-size: 1rem; color: var(--text); }
+.set-no { width: 18px; font-size: 0.82rem; font-weight: 650; color: var(--muted); text-align: right; }
+.set-list .small-btn { margin: 0 0 0 auto; }
+.exercise > .link-btn { align-self: flex-start; }
+.exercise-add { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.exercise-add input { flex: 1; min-width: 0; }
+
+/* --- settings --- */
+
+.setting-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.target-summary { margin: 0; font-weight: 550; }
+.sport-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sport-list li { display: flex; align-items: center; gap: 8px; }
+.sport-list input { flex: 1; min-width: 0; }
+.emoji-select { width: 76px; flex: none; padding: 4px 26px 4px 12px; font-size: 1.2rem; line-height: 1.4; }
+.sport-count { flex: none; min-width: 74px; text-align: right; }
+.sport-list .small-btn { margin: 0; }
+.sport-list .small-btn:disabled { opacity: 0.3; cursor: default; }
+
+@media (max-width: 420px) {
+  .when-row { grid-template-columns: 1fr 1fr; }
+  .when-row label:last-child { grid-column: 1 / -1; }
+  .when-row.two label:last-child { grid-column: auto; }
+  .sport-count { display: none; }
+  .setting-grid { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 1024px) {
+  .home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; align-items: start; }
+  .meal-page { padding-top: 16px; }
+  .split-detail .meal-page { padding-top: 12px; }
+  .session-page { padding-top: 16px; }
+  .split-detail .session-page { padding-top: 12px; }
+}

@@ -1,8 +1,9 @@
 // Copied from kit/server/links.test.js by kit/sync.mjs. Change it there, not here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askLink, linkTarget, linkTokens, mountLink, parseApps } from './links.js';
-import { createApp } from './http.js';
+import { askLink, linkTarget, linkTokens, mountLink, mountLinkAction, parseApps } from './links.js';
+import { createApp, errorHandler } from './http.js';
+import { BadRequest } from './errors.js';
 
 test('reads names and addresses, separated by spaces, commas or lines', () => {
   const apps = parseApps('todo=https://tasks.example.org/, Notizbuch=https://notes.example.org\nregal=http://localhost:3072', () => {});
@@ -34,6 +35,11 @@ test('the first address of an app counts', () => {
 async function serve(tokens) {
   const app = createApp();
   mountLink(app, '/api/link/hello', (req) => ({ hello: req.query.name || 'you' }), { tokens });
+  mountLinkAction(app, '/api/link/greet', (req) => {
+    if (typeof req.body.name !== 'string') throw new BadRequest('bad_name');
+    return { greeted: req.body.name, user: req.query.user };
+  }, { tokens });
+  app.use(errorHandler());
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
@@ -74,6 +80,22 @@ test('askLink: the answer, or an error in plain words', async () => {
     await assert.rejects(askLink({ ...good, token: 'nope' }, '/api/link/hello'), /rejected the link token/);
     await assert.rejects(askLink(linkTarget('TODO', 'To-do', {}), '/x'), /isn't set up/);
     await assert.rejects(askLink({ ...good, url: 'http://127.0.0.1:1' }, '/x'), /can't be reached/);
+  } finally {
+    s.close();
+  }
+});
+
+test('a link action takes a JSON body with the same token, and says no in its own words', async () => {
+  const s = await serve(['tok']);
+  try {
+    const target = linkTarget('PULS', 'Puls', { PULS_URL: s.url, PULS_LINK_TOKEN: 'tok' });
+    assert.deepEqual(await askLink(target, '/api/link/greet?user=felix', { body: { name: 'Anna' } }), { greeted: 'Anna', user: 'felix' });
+    const err = await askLink(target, '/api/link/greet', { body: { name: 3 } }).catch((e) => e);
+    assert.equal(err.status, 400);
+    assert.equal(err.code, 'bad_name');
+    await assert.rejects(askLink({ ...target, token: 'nope' }, '/api/link/greet', { body: {} }), /rejected the link token/);
+    // A GET doesn't reach an action
+    assert.equal((await fetch(`${s.url}/api/link/greet`, { headers: { Authorization: 'Bearer tok' } })).status, 404);
   } finally {
     s.close();
   }

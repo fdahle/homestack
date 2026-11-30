@@ -13,7 +13,7 @@ node kit/sync.mjs --check   # does every app match the kit?
 | `server/` | `apps/<app>/server/kit/` | `users.js` (accounts table), `auth.js` (login: own accounts or a login proxy), `http.js` (Express setup, `/healthz`, account routes, frontend, errors), `links.js` (`HOMESTACK_APPS`), `errors.js`, tests |
 | `scripts/` | `apps/<app>/scripts/kit/` | `icons.js`: draws the app icon (white symbol on a rounded square in the app's colour) |
 
-Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do, Start; Fernweh for its colours, icon, login and accounts (`server/accounts.js`, with `verifyLegacy` for its passwords from before) and the app switcher, and Stammbaum for its colours, icon, light/dark switch and the look of its tabs and sidebar (the list is at the top of `sync.mjs`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
+Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do, Start, Puls; Fernweh for its colours, icon, login and accounts (`server/accounts.js`, with `verifyLegacy` for its passwords from before) and the app switcher, and Stammbaum for its colours, icon, light/dark switch and the look of its tabs and sidebar (the list is at the top of `sync.mjs`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
 
 ## Phone and computer
 
@@ -86,7 +86,7 @@ Not everyone runs every app, so an app only links to the others it's told about:
 
 A task's note shows its web addresses as links underneath; one of another homestack app is called *In Notizbuch öffnen*.
 
-**Reading another app's data** goes server to server instead, container to container with a token (`server/links.js`; setup in [deploy/](../deploy/README.md#apps-that-talk-to-each-other)): the asked app answers `mountLink(app, '/api/link/…', handler)` before the login, for any token in its `LINK_TOKEN`; the asking app reads `linkTarget('STAMMTISCH', 'Stammtisch')` (`STAMMTISCH_URL`, `STAMMTISCH_LINK_TOKEN`) and calls `askLink(target, path)`, which throws an error that says what's wrong. Without the settings, the route answers 404 and the asking side shows nothing.
+**Reading another app's data** goes server to server instead, container to container with a token (`server/links.js`; setup in [deploy/](../deploy/README.md#apps-that-talk-to-each-other)): the asked app answers `mountLink(app, '/api/link/…', handler)` before the login, for any token in its `LINK_TOKEN`; the asking app reads `linkTarget('STAMMTISCH', 'Stammtisch')` (`STAMMTISCH_URL`, `STAMMTISCH_LINK_TOKEN`) and calls `askLink(target, path)`, which throws an error that says what's wrong. **Writing** works the same way: the asked app answers `mountLinkAction(app, '/api/link/…', handler)` (POST, a small JSON body in `req.body`, its own checks), and the asking app sends `askLink(target, path, { body })`; when the app says no, the error carries its `status` and `code` (Start's Puls card logs meals this way). Without the settings, the route answers 404 and the asking side shows nothing.
 
 | Link | What it's for |
 |---|---|
@@ -119,7 +119,7 @@ Every server from `createApp()` refuses changes under `/api` (anything but GET/H
 
 Logging out on a device runs the steps apps register with `onLogout()` (`web/api.js`): the offline apps send what's waiting, then delete the device's copy; To-do also ends the device's reminders.
 
-## Offline (Notizbuch, To-do)
+## Offline (Notizbuch, To-do, Puls)
 
 The device keeps everything and syncs through `POST /api/sync`: `web/offline.js` on the device, `server/sync.js` on the server (how each works is at the top of the file).
 
@@ -146,4 +146,5 @@ The device keeps everything and syncs through `POST /api/sync`: `web/offline.js`
 | To-do | a tick swinging out of a box | raspberry `#b02058` |
 | Stammbaum | the little tree from its top bar | walnut `#7a4e2d` |
 | Start | a house with a door | graphite `#41464f` |
+| Puls | a heartbeat line | pulse red `#c8322f` |
 

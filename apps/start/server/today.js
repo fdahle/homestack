@@ -8,6 +8,9 @@
 // shape (its README says which); Start passes the answers on as they are and the page draws them.
 // One slow or broken app doesn't hold up the rest: each gets a few seconds, then shows as unreachable.
 // Why it failed goes to the log only: the message names internal addresses and the token setup.
+//
+// Some cards also write: Puls's logs a meal, ticks a habit, enters the weight. Those go the same
+// way as POST /api/link/<action> (ACTIONS lists which), and the app answers with its card again.
 
 import { askLink, linkTarget } from './kit/links.js';
 
@@ -18,6 +21,7 @@ export const SOURCES = [
   { id: 'watchlist', prefix: 'WATCHLIST', name: 'Watchlist' },
   { id: 'regal', prefix: 'REGAL', name: 'Regal' },
   { id: 'checkpoint', prefix: 'CHECKPOINT', name: 'Checkpoint' },
+  { id: 'puls', prefix: 'PULS', name: 'Puls' },
 ];
 
 // The apps set up for "Heute": a token is enough, the address defaults to the container's
@@ -39,4 +43,30 @@ export async function askToday(targets, username, { fetch, timeoutMs = 5000 } = 
       return { app: id, error: 'unreachable' };
     }
   }));
+}
+
+// What the page may do in an app's card: app → its actions (POST /api/link/<action> there)
+export const ACTIONS = { puls: ['meal', 'habit', 'weight'] };
+
+export class ActionError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// → { app, data }: the app's card after the change. Throws ActionError: 404 for an action that
+// isn't listed (or an app not set up), 400 with the app's own code when it said no, 502 otherwise.
+export async function actToday(targets, app, action, body, username, { fetch, timeoutMs = 15_000 } = {}) {
+  const source = ACTIONS[app]?.includes(action) ? targets.find((t) => t.id === app) : null;
+  if (!source) throw new ActionError(404, 'not_found');
+  try {
+    const data = await askLink(source.target, `/api/link/${action}?user=${encodeURIComponent(username)}`, { body, fetch, timeoutMs });
+    return { app, data };
+  } catch (err) {
+    if (err.status >= 400 && err.status < 500 && err.status !== 401 && err.code) throw new ActionError(400, err.code);
+    console.warn(`Heute (${action}): ${err.message}`);
+    throw new ActionError(502, 'unreachable');
+  }
 }

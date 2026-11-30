@@ -32,6 +32,7 @@ access_control:
         - books.fdahle.de
         - comics.fdahle.de
         - read.fdahle.de
+        - health.fdahle.de
       resources:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
       policy: bypass
@@ -54,13 +55,14 @@ access_control:
 
     # --- all your personal apps: only you (group:admin) ---
 
-    # Personal data (friends, home overview, tasks, notes, places): second factor (asked once per login).
+    # Personal data (friends, home overview, tasks, notes, places, health): second factor (asked once per login).
     - domain:
         - home.fdahle.de
         - friends.fdahle.de
         - tasks.fdahle.de
         - notes.fdahle.de
         - places.fdahle.de
+        - health.fdahle.de
       subject: 'group:admin'
       policy: two_factor
 

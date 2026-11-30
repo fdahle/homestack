@@ -19,6 +19,7 @@ export const APPS = {
   checkpoint: { name: 'Checkpoint', color: '#5448c8' },
   fernweh: { name: 'Fernweh', color: '#7b3fa0' },
   notizbuch: { name: 'Notizbuch', color: '#b07c00' },
+  puls: { name: 'Puls', color: '#c8322f' },
   regal: { name: 'Regal', color: '#3d7a3a' },
   stammbaum: { name: 'Stammbaum', color: '#7a4e2d' },
   stammtisch: { name: 'Stammtisch', color: '#b2482a' },

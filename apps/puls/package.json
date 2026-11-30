@@ -1,0 +1,30 @@
+{
+  "name": "puls",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted sport and health: meals in one sentence (Claude estimates them), training, body and habits; works offline",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=../../homestack.env --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/server.js",
+    "dev": "node --env-file-if-exists=../../homestack.env --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch server/server.js",
+    "dev:web": "vite",
+    "build": "vite build",
+    "test": "node --disable-warning=ExperimentalWarning --test \"server/*.test.js\" \"server/kit/*.test.js\" \"web/src/lib/*.test.js\" \"web/src/kit/*.test.js\"",
+    "icons": "node scripts/make-icons.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.3.0",
+    "express": "^5.3.0",
+    "garminconnect-js": "0.13.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.11",
+    "vite": "^8.4.0",
+    "vue": "^3.5.46",
+    "vue-router": "^5.6.0"
+  }
+}
