@@ -155,9 +155,14 @@
 .reader { max-width: 860px; }
 .reader-book { margin: 0 0 12px; }
 .reader-book a { color: var(--text); }
-.reader-where select { width: 100%; }
+.reader-chapter { display: flex; flex-direction: column; gap: 2px; }
+.reader-chapter-head { display: flex; align-items: baseline; gap: 10px; }
+.reader-chapter-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-chapter-head .small { flex: none; font-variant-numeric: tabular-nums; }
+.reader-chapter-row { display: flex; align-items: center; gap: 4px; margin: 0 -8px; }
+.reader-chapter-row .icon-btn { flex: none; }
 .reader-slider { display: flex; flex-direction: column; gap: 4px; }
-.reader-slider input[type='range'] { width: 100%; accent-color: var(--accent); padding: 0; min-height: 0; border: 0; background: none; }
+.reader-range, .reader-slider input[type='range'] { width: 100%; accent-color: var(--accent); padding: 0; min-height: 0; border: 0; background: none; }
 .reader-where-line { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0; }
 .reader-where-line > span + span::before { content: '·'; margin-right: 6px; }
 .reader-where .warn-box { margin: 0; }
@@ -230,8 +235,16 @@
 .entry.open .entry-chevron { transform: rotate(90deg); }
 .entry-detail { padding: 0 0 14px; }
 .entry.person .entry-detail { padding-left: 48px; }
-.relation-tags { margin: 0 0 10px; }
-.relation-tags .tag { font-weight: 550; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.relations { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0 0 14px; }
+/* Name and relation in two columns; on a wide screen two pairs side by side */
+.relation-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; font-size: 0.9rem; width: 100%; }
+.relation-list li { display: contents; }
+.relation-name { font-weight: 600; text-align: left; }
+.relation-name.link-btn { padding: 0; font-size: inherit; }
+.relation-what { color: var(--muted); }
+@media (min-width: 700px) {
+  .relation-list { grid-template-columns: max-content 1fr max-content 1fr; }
+}
 .timeline { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; }
 .timeline li { display: flex; gap: 10px; }
 .timeline-gap { padding: 0; }

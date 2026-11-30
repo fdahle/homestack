@@ -1,7 +1,7 @@
 <script setup>
 // The Lesehilfe of a book: where you are at the top, then Fragen, Bisher, Personen, Begriffe and
 // Suche. The server only ever hands out what lies before where you are.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
@@ -63,10 +63,24 @@ const aboutPage = computed(() => {
   return pages && total.value ? Math.round((pages * pos.value) / total.value) : null;
 });
 
+// The chapter slider and the arrows beside it put you at a chapter's start. Dragging shows the
+// chapter as you go and saves on letting go; the arrows wait a moment, so a few taps are one save.
+let stepTimer = null;
+function toChapter(idx) {
+  const c = chapters.value[Math.max(0, Math.min(chapters.value.length - 1, idx))];
+  if (c) pos.value = c.start;
+}
 function pickChapter(idx) {
-  pos.value = chapters.value[idx].start;
+  clearTimeout(stepTimer);
+  toChapter(idx);
   savePosition();
 }
+function stepChapter(by) {
+  toChapter((posChapter.value?.idx ?? 0) + by);
+  clearTimeout(stepTimer);
+  stepTimer = setTimeout(savePosition, 600);
+}
+onBeforeUnmount(() => clearTimeout(stepTimer));
 function slide(percent) {
   const c = posChapter.value;
   if (c) pos.value = Math.round(c.start + (c.words * percent) / 100);
@@ -152,6 +166,23 @@ const matches = (entry) => {
   return !f || [entry.name, ...(entry.otherNames || [])].some((n) => n.toLowerCase().includes(f));
 };
 const people = computed(() => (data.value?.people || []).filter(matches));
+// Every name a character goes by → that character, weighed by how much the book has said about them
+const knownPeople = computed(() => {
+  const map = new Map();
+  for (const p of data.value?.people || []) {
+    const value = { name: p.name, weight: p.notes?.length || 0 };
+    for (const n of [p.name, ...(p.otherNames || [])]) if (!map.has(n.toLowerCase())) map.set(n.toLowerCase(), value);
+  }
+  return map;
+});
+// A relation tapped: show that person, opened (null first, so the same person twice works too)
+const focusName = ref(null);
+async function goTo(name) {
+  filter.value = '';
+  focusName.value = null;
+  await nextTick();
+  focusName.value = name;
+}
 const KINDS = ['place', 'group', 'concept', 'thing'];
 const termGroups = computed(() => KINDS
   .map((kind) => ({ kind, terms: (data.value?.terms || []).filter((x) => x.kind === kind && matches(x)) }))
@@ -211,12 +242,24 @@ const snippetParts = (s) => String(s).split(/(\u0002[^\u0003]*\u0003)/).filter(B
           <div class="row-buttons"><button type="button" class="btn small" @click="readAgain"><Icon name="refresh" />{{ t('reader.readAgain') }}</button></div>
         </template>
         <template v-else-if="chapters.length">
-          <select :value="posChapter?.idx" :aria-label="t('reader.where')" @change="pickChapter(Number($event.target.value))">
-            <option v-for="c in chapters" :key="c.idx" :value="c.idx">{{ chapterLabel(c.idx, c.title) }}</option>
-          </select>
+          <div class="reader-chapter">
+            <div class="reader-chapter-head">
+              <strong class="reader-chapter-name">{{ posChapter ? chapterLabel(posChapter.idx, posChapter.title) : '' }}</strong>
+              <span class="muted small">{{ t('reader.chapterOf', { n: (posChapter?.idx ?? 0) + 1, total: chapters.length }) }}</span>
+            </div>
+            <div class="reader-chapter-row">
+              <button type="button" class="icon-btn" :disabled="!posChapter || posChapter.idx === 0" :aria-label="t('reader.prevChapter')" :title="t('reader.prevChapter')" @click="stepChapter(-1)"><Icon name="back" /></button>
+              <input
+                type="range" class="reader-range" min="0" :max="chapters.length - 1" step="1" :value="posChapter?.idx ?? 0"
+                :aria-label="t('reader.chapterSlider')" :aria-valuetext="posChapter ? chapterLabel(posChapter.idx, posChapter.title) : undefined"
+                @input="toChapter(Number($event.target.value))" @change="pickChapter(Number($event.target.value))"
+              />
+              <button type="button" class="icon-btn" :disabled="!posChapter || posChapter.idx === chapters.length - 1" :aria-label="t('reader.nextChapter')" :title="t('reader.nextChapter')" @click="stepChapter(1)"><Icon name="forward" /></button>
+            </div>
+          </div>
           <label class="reader-slider">
             <span class="field-label">{{ t('reader.inChapter') }}</span>
-            <input type="range" min="0" max="100" step="1" :value="inChapter" @input="slide(Number($event.target.value))" @change="savePosition" />
+            <input type="range" min="0" max="100" step="1" :value="inChapter" @input="slide(Number($event.target.value))" @change="savePosition()" />
           </label>
           <p class="muted small reader-where-line">
             <span>{{ t('reader.percent', { p: percentOf(pos) }) }}</span>
@@ -304,7 +347,7 @@ const snippetParts = (s) => String(s).split(/(\u0002[^\u0003]*\u0003)/).filter(B
         <p v-if="!data.people.length" class="muted small">{{ t('reader.peopleEmpty') }}</p>
         <section v-else class="card entry-card">
           <ul class="card-list">
-            <ReaderEntry v-for="p in people" :key="p.name" :entry="p" person />
+            <ReaderEntry v-for="p in people" :key="p.name" :entry="p" person :known="knownPeople" :focus="focusName === p.name" @go="goTo" />
           </ul>
         </section>
       </template>
