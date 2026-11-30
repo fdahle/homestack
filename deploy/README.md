@@ -89,41 +89,41 @@ The nginx configs only changed in their comments and Stammtisch's secret file na
 
 ## One login for all apps
 
-Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and each app behind it knows you. With "remember me" the login lasts 30 days (`remember_me` in [authelia.yml](authelia.yml)); the sensitive apps ask for the second factor once per login, not every time.
+Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and every app behind it knows you. With "remember me" the login lasts 30 days (`remember_me` in [authelia.yml](authelia.yml)); the sensitive apps ask for the second factor once per login, not every time.
+
+Every personal app keeps **one library for you alone** (no multi-user accounts inside the apps). Exceptions stay strictly isolated:
+
+- **Read-only sharing:** Fernweh's secret share links (`/share/…`, optional password & expiry) work without an Authelia account, and Stammbaum lets Authelia's `group:family` view while `STAMMBAUM_EDITORS=felix` keeps editing to you.
+- **Standalone / GitHub use:** If someone runs an app on its own without Authelia, leaving the proxy secret empty enables its built-in single-owner `ADMIN_USER` / `ADMIN_PASSWORD` login.
+- **Someone else wanting their own comic collection (Stapel):** Run a second Stapel container with its own port, data volume, subdomain (e.g. `comics-papa.fdahle.de`), Authelia rule (`subject: 'user:papa'`) and `AUTH_PROXY_USERS=papa` in its `.env`.
 
 **Server, once:**
 
 1. Merge [authelia.yml](authelia.yml) into Authelia's configuration (adjust the domains marked "yours") and put yourself into the `admin` group. Restart Authelia.
-2. `install -m 644 deploy/nginx/homestack-authelia.conf /etc/nginx/snippets/` (next to Authelia's own `authelia-location.conf` and `authelia-authrequest.conf`, which Stammbaum already uses).
-3. `install -d -m 750 -o root -g www-data /etc/nginx/homestack-secrets`
-
-**Per app** that uses the [design kit](../kit/README.md#login) (Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do, Start) or follows it (Fernweh), shown for Stammtisch:
+2. `install -m 644 deploy/nginx/homestack-authelia.conf /etc/nginx/snippets/` (next to Authelia's own `authelia-location.conf` and `authelia-authrequest.conf`).
+3. Create **one** shared proxy secret for all apps in `homestack.env` and nginx:
 
 ```sh
+install -d -m 750 -o root -g www-data /etc/nginx/homestack-secrets
 secret=$(openssl rand -hex 32)
-echo "AUTH_PROXY_SECRET=$secret" >> /srv/docker/homestack/apps/stammtisch/.env
-echo "proxy_set_header X-Auth-Proxy-Secret \"$secret\";" > /etc/nginx/homestack-secrets/stammtisch.conf
-chmod 640 /etc/nginx/homestack-secrets/stammtisch.conf
-cp apps/stammtisch/deploy/friends.fdahle.de.conf /etc/nginx/sites-available/   # the Authelia version
-nginx -t && systemctl reload nginx
-cd /srv/docker/homestack/apps/stammtisch && docker compose up -d
+printf 'HOMESTACK_AUTH_PROXY_SECRET=%s\nHOMESTACK_AUTH_PROXY_USERS=felix\n' "$secret" >> /srv/docker/homestack/homestack.env
+echo "proxy_set_header X-Auth-Proxy-Secret \"$secret\";" > /etc/nginx/homestack-secrets/homestack.conf
+chmod 640 /etc/nginx/homestack-secrets/homestack.conf
 ```
 
-The app then has no login page of its own: it takes the user from Authelia and makes an account for them the first time. The apps are for one person and their data doesn't belong to an account, so nothing is lost when you switch; only the language setting starts again at German. Fernweh too, like the apps with one library. That's why the apps with one shared library (Watchlist, Checkpoint, Regal, Backlog, Fernweh) need an Authelia rule for you alone, plus `AUTH_PROXY_USERS=felix` in their `.env` (names separated by commas): with it the app lets nobody else in, even if a rule is too wide. [authelia.yml](authelia.yml) has the rules ready. When the Authelia login runs out, the app reloads itself and lands on Authelia's login page.
+4. Copy each app's nginx config from `apps/<app>/deploy/*.conf` into `/etc/nginx/sites-available/`, `nginx -t && systemctl reload nginx`, and run `homestack-deploy --all` (or `docker compose up -d` per app) so every container picks up `homestack.env`.
+
+An app's own `AUTH_PROXY_SECRET` and `AUTH_PROXY_USERS` in `apps/<app>/.env` still override `homestack.env` — so existing per-app secret files (like `stammtisch.conf`, `start.conf`, `fernweh.conf`, `stammbaum.conf`) keep working as they are until you want to switch them to `homestack.conf` too.
+
+With the proxy secret set, the app has no login page of its own: it takes the user from Authelia, restricts access to `HOMESTACK_AUTH_PROXY_USERS` / `AUTH_PROXY_USERS` even if an Authelia rule is too wide, and keeps all your existing data across the switch (every app is single-library, including To-do, Notizbuch and Stapel). When the Authelia login runs out, the app reloads itself and lands on Authelia's login page.
 
 **Where each app stands:**
 
-| App | Login |
+| App | Login & sharing |
 |---|---|
-| Stammtisch | Behind Authelia with a second factor (only you, group `admin`, plus `AUTH_PROXY_USERS=felix`) |
-| Start | Behind Authelia with a second factor (only you, group `admin`, plus `AUTH_PROXY_USERS=felix`): its *Heute* shows the other apps' data |
-| Stammbaum | Behind Authelia, with `AUTH_PROXY_SECRET` like the others (its own server, not the kit's; the `family` group's rules are in its `deploy/authelia.yml`) |
-| Checkpoint, Watchlist, Regal | Their own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above whenever you want |
-| Fernweh | Its own account (`ADMIN_USER` / `ADMIN_PASSWORD`, the kit's login; an older install's password goes with `ADMIN_USER`); ready for Authelia with the steps above (conf in its `deploy/`) |
-| Stapel | Its own password; ready for Authelia with the steps above (the first account is the admin who can add people; behind Authelia everyone gets an account by logging in there) |
-| Backlog | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above. The Android share target and the bookmarklet go through the login like everything else |
-| Notizbuch | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above. Opens offline with the account it last saw |
-| To-do | Its own password (`ADMIN_PASSWORD`); ready for Authelia with the steps above, with a bypass for `/ics/` like Stammtisch's. Opens offline with the account it last saw |
+| Start, Stammtisch, To-do, Notizbuch, Fernweh | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Bypass rules for `/ics/` (Stammtisch, To-do) and `/share/` (Fernweh read-only share links). Notizbuch and To-do open offline with the session they last saw |
+| Watchlist, Checkpoint, Regal, Stapel, Backlog | Behind Authelia (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). All single-library; any app can also run standalone with `ADMIN_USER` / `ADMIN_PASSWORD` |
+| Stammbaum | Behind Authelia (`group:family` in `apps/stammbaum/deploy/authelia.yml`) with `STAMMBAUM_EDITORS=felix` so relatives are read-only |
 
 ## Which apps you run
 

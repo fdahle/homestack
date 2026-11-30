@@ -50,13 +50,22 @@ export class LoginLimitError extends Error {
 }
 
 // users: from createUserStore(). cookie: the session cookie's name, e.g. 'checkpoint_session'.
-// proxyUsers: who may come in through the proxy (AUTH_PROXY_USERS, names separated by commas).
-// Empty: whoever the proxy lets through. Set it for apps whose data everyone with an account shares.
+// proxySecret / proxyUsers: AUTH_PROXY_SECRET / AUTH_PROXY_USERS in the app's own .env, falling
+// back to HOMESTACK_AUTH_PROXY_SECRET / HOMESTACK_AUTH_PROXY_USERS from homestack.env so all apps
+// behind one Authelia can share one setup and an app's .env can still override it.
+// proxyUsers (comma-separated names, empty = whoever the proxy lets through) restricts who may
+// come in: every app keeps one library, so set it to your login behind a shared Authelia.
 // proxySecret and proxyUsers may be functions, read on every request (tests switch them).
 // verifyLegacy(password, storedHash) → bool: for an app that had its own password hashes before
 // (Fernweh: bcrypt). A hash that isn't the kit's own is checked with it, and after a login that
 // passes, stored again the kit's way.
-export function createAuth({ users, cookie, proxySecret = process.env.AUTH_PROXY_SECRET || '', proxyUsers = process.env.AUTH_PROXY_USERS || '', verifyLegacy = null }) {
+export function createAuth({
+  users,
+  cookie,
+  proxySecret = () => process.env.AUTH_PROXY_SECRET || process.env.HOMESTACK_AUTH_PROXY_SECRET || '',
+  proxyUsers = () => process.env.AUTH_PROXY_USERS || process.env.HOMESTACK_AUTH_PROXY_USERS || '',
+  verifyLegacy = null,
+}) {
   const secretNow = () => String((typeof proxySecret === 'function' ? proxySecret() : proxySecret) || '');
   const allowedNow = () => new Set(String((typeof proxyUsers === 'function' ? proxyUsers() : proxyUsers) || '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean));
   const passwordMatches = async (password, stored) =>

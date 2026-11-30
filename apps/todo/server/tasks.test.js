@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { localDate, MAX_DEVICES, openDatabase } from './db.js';
 import { buildCalendar } from './ics.js';
 import { createReminders, isValidPushEndpoint } from './reminders.js';
@@ -8,18 +12,17 @@ import { cleanRepeat, cleanTaskPatch } from './tasks.js';
 
 function setup() {
   const store = openDatabase(':memory:');
-  const me = store.users.createUser({ username: 'me', displayName: 'Me', passwordHash: 'x' });
-  const other = store.users.createUser({ username: 'other', displayName: 'Other', passwordHash: 'x' });
-  return { store, me, other };
+  store.users.createUser({ username: 'me', displayName: 'Me', passwordHash: 'x' });
+  return { store };
 }
 
 const at = '2026-11-21T10:00:00.000Z';
 const task = (id, fields = {}) => ({ kind: 'task', id, patch: { title: 'Task', created_at: at, updated_at: at, ...fields } });
 
 test('a task written offline arrives with its subtasks, and comes back', () => {
-  const { store, me } = setup();
+  const { store } = setup();
   const id = randomUUID();
-  const r = store.tasks.sync(me, { since: 0, changes: [task(id, { title: 'Umzug', priority: 3, subtasks: [{ id: 'a', title: 'Kartons', done: false }], due_date: '2026-11-22' })] });
+  const r = store.tasks.sync({ since: 0, changes: [task(id, { title: 'Umzug', priority: 3, subtasks: [{ id: 'a', title: 'Kartons', done: false }], due_date: '2026-11-22' })] });
   assert.equal(r.items.task.length, 1);
   assert.equal(r.items.task[0].priority, 3);
   assert.deepEqual(r.items.task[0].subtasks, [{ id: 'a', title: 'Kartons', done: false }]);
@@ -28,33 +31,23 @@ test('a task written offline arrives with its subtasks, and comes back', () => {
 });
 
 test('the latest change per field wins, since only returns what changed', () => {
-  const { store, me } = setup();
+  const { store } = setup();
   const id = randomUUID();
   const list = randomUUID();
-  const first = store.tasks.sync(me, { changes: [task(id), { kind: 'list', id: list, patch: { name: 'Haushalt', position: 1 } }] });
+  const first = store.tasks.sync({ changes: [task(id), { kind: 'list', id: list, patch: { name: 'Haushalt', position: 1 } }] });
   assert.equal(first.items.list[0].name, 'Haushalt');
-  store.tasks.sync(me, { changes: [{ kind: 'task', id, patch: { title: 'Neu' } }] });
-  const later = store.tasks.sync(me, { since: first.seq, changes: [{ kind: 'task', id, patch: { done_at: at, list_id: list } }] });
+  store.tasks.sync({ changes: [{ kind: 'task', id, patch: { title: 'Neu' } }] });
+  const later = store.tasks.sync({ since: first.seq, changes: [{ kind: 'task', id, patch: { done_at: at, list_id: list } }] });
   assert.deepEqual(later.items.list, []);
   assert.equal(later.items.task[0].title, 'Neu');
   assert.equal(later.items.task[0].done_at, at);
   assert.equal(later.items.task[0].list_id, list);
 });
 
-test("another user's task can't be changed or seen", () => {
-  const { store, me, other } = setup();
-  const id = randomUUID();
-  store.tasks.sync(me, { changes: [task(id, { title: 'Meins' })] });
-  const r = store.tasks.sync(other, { since: 0, changes: [{ kind: 'task', id, patch: { title: 'Deins' } }] });
-  assert.deepEqual(r.items.task, []);
-  assert.equal(r.rejected[0].error, 'bad_id');
-  assert.equal(store.tasks.sync(me, { since: 0 }).items.task[0].title, 'Meins');
-});
-
 test('bad changes are rejected one by one', () => {
-  const { store, me } = setup();
+  const { store } = setup();
   const good = randomUUID();
-  const r = store.tasks.sync(me, {
+  const r = store.tasks.sync({
     changes: [task(good), { kind: 'task', id: randomUUID(), patch: { due_date: '2026-13-01' } }, { kind: 'nope', id: randomUUID(), patch: {} }, { kind: 'list', id: randomUUID(), patch: { name: '  ' } }],
   });
   assert.deepEqual(r.items.task.map((t) => t.id), [good]);
@@ -62,12 +55,12 @@ test('bad changes are rejected one by one', () => {
 });
 
 test('deleted tasks go for good after the trash days', () => {
-  const { store, me } = setup();
+  const { store } = setup();
   const old = randomUUID();
   const recent = randomUUID();
-  store.tasks.sync(me, { changes: [task(old, { deleted_at: '2026-01-01T00:00:00Z' }), task(recent, { deleted_at: new Date().toISOString() })] });
+  store.tasks.sync({ changes: [task(old, { deleted_at: '2026-01-01T00:00:00Z' }), task(recent, { deleted_at: new Date().toISOString() })] });
   store.tasks.emptyOldTrash(7);
-  const all = store.tasks.sync(me, { since: 0 }).items.task;
+  const all = store.tasks.sync({ since: 0 }).items.task;
   assert.equal(all.find((t) => t.id === old).purged, true);
   assert.equal(all.find((t) => t.id === recent).purged, undefined);
 });
@@ -82,33 +75,33 @@ test('patches: repeats, subtasks, times checked', () => {
   assert.ok(Date.parse(cleanTaskPatch({ updated_at: '2999-01-01T00:00:00Z' }).updated_at) <= Date.now());
 });
 
-test('reminders: due tasks of accounts with a device, once a day the summary', () => {
-  const { store, me, other } = setup();
+test('reminders: due tasks when a device is signed up, once a day the summary', () => {
+  const { store } = setup();
   const reminders = createReminders(store);
   const now = new Date(2026, 10, 21, 9, 0);
   const today = localDate(now);
   const due = randomUUID();
   const later = randomUUID();
   const noRemind = randomUUID();
-  store.tasks.sync(me, {
+  store.tasks.sync({
     changes: [
       task(due, { title: 'Zahnarzt', due_date: today, due_time: '08:45' }),
       task(later, { title: 'Später', due_date: today, due_time: '17:00' }),
       task(noRemind, { title: 'Still', due_date: today, due_time: '08:30', remind: false }),
     ],
   });
-  store.tasks.sync(other, { changes: [task(randomUUID(), { due_date: today, due_time: '08:50' })] });
-  store.push.save(me, { endpoint: 'https://fcm.googleapis.com/x', p256dh: 'k', auth: 'a' });
+  assert.deepEqual(reminders.due(now), [], 'nothing without a device');
+  store.push.save({ endpoint: 'https://fcm.googleapis.com/x', p256dh: 'k', auth: 'a' });
 
   const out = reminders.due(now);
-  assert.deepEqual(out.map((r) => r.key).sort(), [`digest:${me}:${today}`, `task:${due}:${today}T08:45`]);
+  assert.deepEqual(out.map((r) => r.key).sort(), [`digest:${today}`, `task:${due}:${today}T08:45`]);
   const digest = out.find((r) => r.key.startsWith('digest'));
   assert.equal(digest.message.title, 'Heute: 3 Aufgaben');
   for (const r of out) store.push.markSent(r.key);
   assert.deepEqual(reminders.due(now), []);
 
-  store.setUserSetting('digest', me, 'off');
-  assert.equal(reminders.digestHour(me), null);
+  store.users.setSetting('digest', 'off');
+  assert.equal(reminders.digestHour(), null);
 });
 
 test('push endpoints: only the browsers’ push services', () => {
@@ -135,55 +128,39 @@ test('calendar feed: whole days, timed tasks, folded lines', () => {
   assert.ok(ics.split('\r\n').every((l) => Buffer.byteLength(l) <= 75));
 });
 
-test('calendar feed: each account has its own secret address', () => {
-  const { store, me, other } = setup();
-  const mine = store.icsToken(me);
-  assert.equal(store.icsToken(me), mine);
-  assert.equal(store.userByIcsToken(mine), me);
-  assert.notEqual(store.icsToken(other), mine);
-  store.resetIcsToken(me);
-  assert.equal(store.userByIcsToken(mine), null);
+test('calendar feed: secret address can be rotated', () => {
+  const { store } = setup();
+  const mine = store.icsToken();
+  assert.equal(store.icsToken(), mine);
+  assert.equal(store.isIcsToken(mine), true);
+  assert.equal(store.isIcsToken('wrong'), false);
+  store.resetIcsToken();
+  assert.equal(store.isIcsToken(mine), false);
+  assert.equal(store.isIcsToken(store.icsToken()), true);
 });
 
-test("a task can't be put in another account's list; a list not synced yet is fine", () => {
-  const { store, me, other } = setup();
-  const theirs = randomUUID();
-  store.tasks.sync(other, { changes: [{ kind: 'list', id: theirs, patch: { name: 'Fremd' } }] });
-  const id = randomUUID();
+test('a task can name a list not synced yet (made offline)', () => {
+  const { store } = setup();
   const later = randomUUID();
-  const r = store.tasks.sync(me, { changes: [task(id, { list_id: theirs }), task(randomUUID(), { list_id: later })] });
-  assert.deepEqual(r.rejected.map((x) => [x.id, x.error]), [[id, 'bad_list_id']]);
+  const r = store.tasks.sync({ changes: [task(randomUUID(), { list_id: later })] });
+  assert.deepEqual(r.rejected, []);
   assert.equal(r.items.task[0].list_id, later);
-  // The list arrives afterwards (it was made offline): still mine
-  const after = store.tasks.sync(me, { changes: [{ kind: 'list', id: later, patch: { name: 'Neu' } }] });
+  const after = store.tasks.sync({ changes: [{ kind: 'list', id: later, patch: { name: 'Neu' } }] });
   assert.deepEqual(after.rejected, []);
 });
 
-test("push: an endpoint moves to another account only with the browser's own keys", () => {
-  const { store, me, other } = setup();
-  const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'key', auth: 'secret' };
-  assert.equal(store.push.save(me, sub), true);
-  assert.equal(store.push.save(other, { ...sub, p256dh: 'mine now', auth: 'guess' }), false);
-  assert.equal(store.push.count(me), 1);
-  assert.equal(store.push.count(other), 0);
-  // The same browser after someone else logged in on it
-  assert.equal(store.push.save(other, sub), true);
-  assert.equal(store.push.count(me), 0);
-  assert.equal(store.push.count(other), 1);
-});
-
-test('push: an account keeps its latest devices only', () => {
-  const { store, me } = setup();
-  for (let i = 0; i < MAX_DEVICES + 5; i++) store.push.save(me, { endpoint: `https://fcm.googleapis.com/fcm/send/${i}`, p256dh: 'k', auth: 'a' });
-  const endpoints = store.push.list(me).map((s) => s.endpoint);
+test('push: keeps the latest devices only', () => {
+  const { store } = setup();
+  for (let i = 0; i < MAX_DEVICES + 5; i++) store.push.save({ endpoint: `https://fcm.googleapis.com/fcm/send/${i}`, p256dh: 'k', auth: 'a' });
+  const endpoints = store.push.list().map((s) => s.endpoint);
   assert.equal(endpoints.length, MAX_DEVICES);
   assert.ok(!endpoints.includes('https://fcm.googleapis.com/fcm/send/0'));
   assert.ok(endpoints.includes(`https://fcm.googleapis.com/fcm/send/${MAX_DEVICES + 4}`));
 });
 
 test('push: sent to all devices at once; a slow or broken one leaves the others, expired ones go', { timeout: 5000 }, async () => {
-  const { store, me } = setup();
-  for (const name of ['slow', 'gone', 'ok']) store.push.save(me, { endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: 'k', auth: 'a' });
+  const { store } = setup();
+  for (const name of ['slow', 'gone', 'ok']) store.push.save({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: 'k', auth: 'a' });
   const started = [];
   const options = [];
   let startedAll;
@@ -204,13 +181,13 @@ test('push: sent to all devices at once; a slow or broken one leaves the others,
   const warn = console.warn;
   console.warn = () => {};
   try {
-    assert.equal(await reminders.send(me, { title: 'x' }), true);
+    assert.equal(await reminders.send({ title: 'x' }), true);
   } finally {
     console.warn = warn;
   }
   assert.deepEqual(started.sort(), ['gone', 'ok', 'slow']);
   assert.ok(options.every((o) => o.timeout > 0), 'each request has a timeout');
-  assert.deepEqual(store.push.list(me).map((s) => s.endpoint.split('/').at(-1)).sort(), ['ok', 'slow']);
+  assert.deepEqual(store.push.list().map((s) => s.endpoint.split('/').at(-1)).sort(), ['ok', 'slow']);
 });
 
 test('calendar feed: no bare line breaks or control characters', () => {
@@ -222,10 +199,10 @@ test('calendar feed: no bare line breaks or control characters', () => {
 });
 
 test('friends from Stammtisch on a task, and the tasks about one friend', () => {
-  const { store, me, other } = setup();
+  const { store } = setup();
   const [a, b, c, d] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const anna = [{ id: 7, name: 'Anna' }];
-  const r = store.tasks.sync(me, { changes: [
+  const r = store.tasks.sync({ changes: [
     task(a, { title: 'Geschenk', people: [...anna, { id: 9, name: 'Ben' }, { id: 7, name: 'Anna again' }], due_date: '2026-12-01' }),
     task(b, { title: 'Anrufen', people: anna, done_at: at }),
     task(c, { title: 'Ohne' }),
@@ -234,22 +211,21 @@ test('friends from Stammtisch on a task, and the tasks about one friend', () => 
   assert.deepEqual(r.rejected, []);
   assert.deepEqual(r.items.task.find((x) => x.id === a).people, [{ id: 7, name: 'Anna' }, { id: 9, name: 'Ben' }]);
   assert.deepEqual(r.items.task.find((x) => x.id === c).people, []);
-  assert.deepEqual(store.tasks.tasksAbout(me, 7).map((x) => x.title), ['Geschenk', 'Anrufen']);
-  assert.deepEqual(store.tasks.tasksAbout(me, 9).map((x) => x.title), ['Geschenk']);
-  assert.deepEqual(store.tasks.tasksAbout(other, 7), []);
+  assert.deepEqual(store.tasks.tasksAbout(7).map((x) => x.title), ['Geschenk', 'Anrufen']);
+  assert.deepEqual(store.tasks.tasksAbout(9).map((x) => x.title), ['Geschenk']);
   assert.throws(() => cleanTaskPatch({ people: [{ id: 'x', name: 'Anna' }] }), /bad_people/);
   assert.throws(() => cleanTaskPatch({ people: 'Anna' }), /bad_people/);
 });
 
 test("Start's overview: overdue, then today, most important first; 8 listed, all counted", () => {
-  const { store, me, other } = setup();
+  const { store } = setup();
   const list = randomUUID();
   const ids = {};
-  const add = (name, fields, user = me) => {
+  const add = (name, fields) => {
     ids[name] = randomUUID();
-    store.tasks.sync(user, { changes: [task(ids[name], { title: name, ...fields })] });
+    store.tasks.sync({ changes: [task(ids[name], { title: name, ...fields })] });
   };
-  store.tasks.sync(me, { changes: [{ kind: 'list', id: list, patch: { name: 'Haushalt', position: 1 } }] });
+  store.tasks.sync({ changes: [{ kind: 'list', id: list, patch: { name: 'Haushalt', position: 1 } }] });
   add('old', { due_date: '2026-11-01' });
   add('yesterday-high', { due_date: '2026-11-29', priority: 3 });
   add('yesterday', { due_date: '2026-11-29' });
@@ -260,9 +236,8 @@ test("Start's overview: overdue, then today, most important first; 8 listed, all
   add('no-date', {});
   add('done', { due_date: '2026-11-30', done_at: at });
   add('deleted', { due_date: '2026-11-30', deleted_at: at });
-  add('someone-else', { due_date: '2026-11-30' }, other);
 
-  const r = store.tasks.dueBy(me, '2026-11-30');
+  const r = store.tasks.dueBy('2026-11-30');
   assert.equal(r.overdue, 3);
   assert.equal(r.today, 3);
   assert.deepEqual(r.tasks.map((x) => x.title), ['yesterday-high', 'old', 'yesterday', 'today-high-18', 'today-9', 'today-no-time']);
@@ -270,11 +245,10 @@ test("Start's overview: overdue, then today, most important first; 8 listed, all
   assert.equal(r.tasks[0].list, null);
 
   for (let i = 0; i < 10; i++) add(`more-${i}`, { due_date: '2026-11-30' });
-  const many = store.tasks.dueBy(me, '2026-11-30');
+  const many = store.tasks.dueBy('2026-11-30');
   assert.equal(many.tasks.length, 8);
   assert.equal(many.overdue, 3);
   assert.equal(many.today, 13);
-  assert.deepEqual(store.tasks.dueBy(other, '2026-11-29'), { overdue: 0, today: 0, tasks: [] });
 });
 
 test('due dates must be days in the calendar', () => {
@@ -286,17 +260,17 @@ test('due dates must be days in the calendar', () => {
 });
 
 test('the trash empties deleted areas too', () => {
-  const { store, me } = setup();
+  const { store } = setup();
   const old = randomUUID();
   const kept = randomUUID();
-  store.tasks.sync(me, {
+  store.tasks.sync({
     changes: [
       { kind: 'area', id: old, patch: { name: 'Alt', members: [], deleted_at: '2026-01-01T00:00:00Z', created_at: at, updated_at: at } },
       { kind: 'area', id: kept, patch: { name: 'Neu', members: [], created_at: at, updated_at: at } },
     ],
   });
   store.tasks.emptyOldTrash(7);
-  const areas = store.tasks.sync(me, { since: 0 }).items.area;
+  const areas = store.tasks.sync({ since: 0 }).items.area;
   assert.equal(areas.find((a) => a.id === old).purged, true);
   assert.equal(areas.find((a) => a.id === kept).name, 'Neu');
 });
@@ -319,5 +293,46 @@ test("push: the services' contact is VAPID_SUBJECT, else To-do's own https addre
   } finally {
     if (before === undefined) delete process.env.VAPID_SUBJECT;
     else process.env.VAPID_SUBJECT = before;
+  }
+});
+
+test('legacy multi-user database migrates tasks, lists, areas, push and ics/digest settings cleanly', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'todo-mig-'));
+  const file = join(dir, 'todo.db');
+  try {
+    const raw = new DatabaseSync(file);
+    raw.exec(`
+      CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'de', session_version INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE lists (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', color TEXT, position REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, purged INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL);
+      CREATE TABLE tasks (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, list_id TEXT, title TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', due_date TEXT, due_time TEXT, repeat TEXT, priority INTEGER NOT NULL DEFAULT 0, subtasks TEXT NOT NULL DEFAULT '[]', people TEXT NOT NULL DEFAULT '[]', remind INTEGER NOT NULL DEFAULT 1, done_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, purged INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL);
+      CREATE TABLE areas (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', position REAL NOT NULL DEFAULT 0, members TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, purged INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL);
+      CREATE TABLE push_subscriptions (endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL);
+      INSERT INTO users VALUES (1, 'felix', 'Felix', 'x', 'de', 0, '${at}');
+      INSERT INTO settings VALUES ('ics:1', 'secret-ics-token'), ('digest:1', '9');
+    `);
+    const listId = randomUUID();
+    const taskId = randomUUID();
+    const areaId = randomUUID();
+    raw.prepare(`INSERT INTO lists VALUES (?, 1, 'Arbeit', 'blue', 1, '${at}', '${at}', NULL, 0, 1)`).run(listId);
+    raw.prepare(`INSERT INTO tasks (id, user_id, list_id, title, created_at, updated_at, seq) VALUES (?, 1, ?, 'Alt', '${at}', '${at}', 2)`).run(taskId, listId);
+    raw.prepare(`INSERT INTO areas VALUES (?, 1, 'Job', 1, '[]', '${at}', '${at}', NULL, 0, 3)`).run(areaId);
+    raw.prepare(`INSERT INTO push_subscriptions VALUES ('https://fcm.googleapis.com/old', 1, 'k', 'a', '${at}')`).run();
+    raw.close();
+
+    const store = openDatabase(file);
+    try {
+      assert.equal(store.isIcsToken('secret-ics-token'), true);
+      assert.equal(createReminders(store).digestHour(), 9);
+      assert.equal(store.push.count(), 1);
+      const all = store.tasks.sync({ since: 0 });
+      assert.equal(all.items.list[0].id, listId);
+      assert.equal(all.items.task[0].id, taskId);
+      assert.equal(all.items.area[0].id, areaId);
+    } finally {
+      store.db.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

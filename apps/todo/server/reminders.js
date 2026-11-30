@@ -1,6 +1,6 @@
 // Push reminders: a task with a time and its reminder on (the default) pings when it's due,
 // and every morning at the hour you chose a summary of what's due today and overdue.
-// Each reminder goes out once; nothing goes to an account without a device signed up.
+// Each reminder goes out once; nothing goes out without a device signed up.
 
 import webpush from 'web-push';
 import { localDate, localTime } from './db.js';
@@ -53,7 +53,7 @@ const TEXT = {
 // sendPush: for the tests, instead of the real push services
 export function createReminders(store, { sendPush = (...args) => webpush.sendNotification(...args) } = {}) {
   let publicKey = null;
-  const text = (userId) => TEXT[store.users.getUser(userId)?.lang] || TEXT.de;
+  const text = (lang = store.ownerLang()) => TEXT[lang] || TEXT.de;
 
   // The push services want a contact for whoever runs the server, a mailto: or https: address:
   // VAPID_SUBJECT, else To-do's own https address as the devices reach it (setOrigin). Apple's
@@ -91,11 +91,11 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
     if (keys && !process.env.VAPID_SUBJECT) applyKeys();
   }
 
-  // To every device of the account at once; true when at least one got it. Expired
-  // subscriptions go. A push service that doesn't answer is given up on after a while,
-  // so it can't hold up the others or the next round.
-  async function send(userId, message) {
-    const results = await Promise.allSettled(store.push.list(userId).map(async (sub) => {
+  // To every device at once; true when at least one got it. Expired subscriptions go.
+  // A push service that doesn't answer is given up on after a while, so it can't hold up
+  // the others or the next round.
+  async function send(message) {
+    const results = await Promise.allSettled(store.push.list().map(async (sub) => {
       try {
         await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(message), { TTL: 6 * 3600, timeout: SEND_TIMEOUT_MS });
       } catch (err) {
@@ -107,39 +107,38 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
     return results.some((r) => r.status === 'fulfilled');
   }
 
-  const digestHour = (userId) => {
-    const value = store.userSetting('digest', userId);
+  const digestHour = () => {
+    const value = store.users.getSetting('digest');
     if (value === 'off') return null;
     return value === null ? DEFAULT_DIGEST_HOUR : Number(value);
   };
 
-  // What's due now: [{ userId, key, message }]
+  // What's due now: [{ key, message }]
   function due(now = new Date()) {
+    if (!store.push.count()) return [];
     const out = [];
-    const users = new Set(store.push.usersWithDevices());
+    const T = text();
+    const lists = store.tasks.listNames();
     const from = new Date(now.getTime() - CATCH_UP_MS);
     for (const task of store.tasks.remindersBetween(`${localDate(from)}T${localTime(from)}`, `${localDate(now)}T${localTime(now)}`)) {
-      if (!users.has(task.user_id)) continue;
-      const list = task.list_id ? store.tasks.listNames(task.user_id).get(task.list_id) : '';
-      const body = [text(task.user_id).due(task.due_time), list].filter(Boolean).join(' · ');
-      out.push({ userId: task.user_id, key: `task:${task.id}:${task.due_date}T${task.due_time}`, message: { title: task.title || '…', body, url: `/task/${task.id}`, tag: task.id } });
+      const list = task.list_id ? lists.get(task.list_id) : '';
+      const body = [T.due(task.due_time), list].filter(Boolean).join(' · ');
+      out.push({ key: `task:${task.id}:${task.due_date}T${task.due_time}`, message: { title: task.title || '…', body, url: `/task/${task.id}`, tag: task.id } });
     }
 
     const today = localDate(now);
-    for (const userId of users) {
-      const hour = digestHour(userId);
-      // From the hour on, for a few hours (not a 'today' summary in the evening)
-      if (hour === null || now.getHours() < hour || now.getHours() >= hour + 3) continue;
-      const open = store.tasks.openTasks(userId).filter((t) => t.due_date <= today);
-      if (!open.length) continue;
-      const overdue = open.filter((t) => t.due_date < today).length;
-      const T = text(userId);
-      const titles = open.sort((a, b) => b.priority - a.priority).slice(0, 4).map((t) => t.title).join(', ');
-      out.push({
-        userId,
-        key: `digest:${userId}:${today}`,
-        message: { title: overdue ? `${T.today(open.length)} · ${T.overdue(overdue)}` : T.today(open.length), body: titles + (open.length > 4 ? ' …' : ''), url: '/', tag: 'digest' },
-      });
+    const hour = digestHour();
+    // From the hour on, for a few hours (not a 'today' summary in the evening)
+    if (hour !== null && now.getHours() >= hour && now.getHours() < hour + 3) {
+      const open = store.tasks.openTasks().filter((t) => t.due_date <= today);
+      if (open.length) {
+        const overdue = open.filter((t) => t.due_date < today).length;
+        const titles = open.sort((a, b) => b.priority - a.priority).slice(0, 4).map((t) => t.title).join(', ');
+        out.push({
+          key: `digest:${today}`,
+          message: { title: overdue ? `${T.today(open.length)} · ${T.overdue(overdue)}` : T.today(open.length), body: titles + (open.length > 4 ? ' …' : ''), url: '/', tag: 'digest' },
+        });
+      }
     }
     return out.filter((r) => !store.push.wasSent(r.key));
   }
@@ -148,7 +147,7 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
     const reminders = due();
     // Marked first: a slow push service must not get the same reminder twice from the next round
     for (const { key } of reminders) store.push.markSent(key);
-    await Promise.allSettled(reminders.map(({ userId, message }) => send(userId, message)));
+    await Promise.allSettled(reminders.map(({ message }) => send(message)));
     store.push.pruneSent(new Date(Date.now() - 400 * 86_400_000).toISOString());
   }
 
@@ -158,5 +157,5 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
     setInterval(run, CHECK_EVERY_MS).unref();
   }
 
-  return { setup, setOrigin, subject, start, send, due, digestHour, publicKey: () => publicKey, testText: (userId) => text(userId).test };
+  return { setup, setOrigin, subject, start, send, due, digestHour, publicKey: () => publicKey, testText: (lang) => text(lang).test };
 }

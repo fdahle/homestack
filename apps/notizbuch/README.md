@@ -42,14 +42,15 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | Variable | Default | |
 |---|---|---|
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | Your account, created when there is none |
-| `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Notizbuch's own account |
+| `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Notizbuch's own account (or `HOMESTACK_AUTH_PROXY_SECRET` in `homestack.env`) |
+| `AUTH_PROXY_USERS` | – | Behind Authelia: who may come in (e.g. `felix`; or `HOMESTACK_AUTH_PROXY_USERS` in `homestack.env`) |
 | `MAX_FILE_MB` | 25 | The largest file you can attach (nginx's `client_max_body_size` must allow it) |
-| `MAX_USER_MB` | 2048 | All of one account's files together, so one account can't fill the disk |
+| `MAX_USER_MB` | 2048 | Storage limit for all attached files together |
 | `TRASH_DAYS` | 30 | Days before a note in the trash is deleted for good (0: never) |
 | `PORT` | 3070 | |
 | `DATA_DIR` | `/data` | Where `notizbuch.db` and `files/` live |
 
-Notes belong to the account that wrote them, so with Authelia each person gets their own.
+Notizbuch keeps one library for one person. Behind a shared Authelia, set `AUTH_PROXY_USERS` (or `HOMESTACK_AUTH_PROXY_USERS`) to your login.
 
 ## Developing
 

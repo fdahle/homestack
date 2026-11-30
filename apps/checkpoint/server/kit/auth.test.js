@@ -196,3 +196,40 @@ test('passwords: only text, and not too long for scrypt', async () => {
     s.close();
   }
 });
+
+test('shared HOMESTACK_AUTH_PROXY_* fallbacks work, and per-app AUTH_PROXY_* overrides them', async () => {
+  const prev = {
+    s: process.env.AUTH_PROXY_SECRET,
+    u: process.env.AUTH_PROXY_USERS,
+    hs: process.env.HOMESTACK_AUTH_PROXY_SECRET,
+    hu: process.env.HOMESTACK_AUTH_PROXY_USERS,
+  };
+  delete process.env.AUTH_PROXY_SECRET;
+  delete process.env.AUTH_PROXY_USERS;
+  process.env.HOMESTACK_AUTH_PROXY_SECRET = 'shared-secret';
+  process.env.HOMESTACK_AUTH_PROXY_USERS = 'felix';
+  const users = createUserStore(new DatabaseSync(':memory:'));
+  const auth = createAuth({ users, cookie: 'test_session' });
+  const app = createApp();
+  mountAccount(app, { auth, users });
+  app.get('/api/thing', (req, res) => res.json({ user: req.user.username }));
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/api/thing`;
+    assert.equal(auth.viaProxy, true);
+    assert.equal((await fetch(url, { headers: { 'remote-user': 'felix', 'x-auth-proxy-secret': 'shared-secret' } })).status, 200);
+    assert.equal((await fetch(url, { headers: { 'remote-user': 'papa', 'x-auth-proxy-secret': 'shared-secret' } })).status, 403);
+    // An app's own AUTH_PROXY_USERS overrides the shared one (e.g. a second Stapel instance)
+    process.env.AUTH_PROXY_USERS = 'papa';
+    assert.equal((await fetch(url, { headers: { 'remote-user': 'papa', 'x-auth-proxy-secret': 'shared-secret' } })).status, 200);
+    assert.equal((await fetch(url, { headers: { 'remote-user': 'felix', 'x-auth-proxy-secret': 'shared-secret' } })).status, 403);
+  } finally {
+    server.close();
+    for (const [k, v] of [['AUTH_PROXY_SECRET', prev.s], ['AUTH_PROXY_USERS', prev.u], ['HOMESTACK_AUTH_PROXY_SECRET', prev.hs], ['HOMESTACK_AUTH_PROXY_USERS', prev.hu]]) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

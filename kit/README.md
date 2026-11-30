@@ -99,9 +99,9 @@ A handoff can carry friends too (`people: [{ id, name }]`): Stammtisch's *In To-
 
 ## Login
 
-By default each app has its own accounts: `ADMIN_USER`/`ADMIN_PASSWORD` create the first one, the session cookie lasts 400 days, logging out or changing the password ends the sessions on all devices, and wrong guesses are limited per address, per name and in total. Passwords are 8 to 1024 characters (longer ones get a 400 before scrypt sees them).
+Every app is for one person (one library). By default it has its own single account so anyone can run it standalone: `ADMIN_USER`/`ADMIN_PASSWORD` create it, the session cookie lasts 400 days, logging out or changing the password ends the sessions on all devices, and wrong guesses are limited per address, per name and in total. Passwords are 8 to 1024 characters (longer ones get a 400 before scrypt sees them).
 
-Behind **Authelia** (for the apps with sensitive data), set `AUTH_PROXY_SECRET` in the app's `.env` and let nginx pass the user on:
+Behind **Authelia**, set `AUTH_PROXY_SECRET` and `AUTH_PROXY_USERS` in the app's `.env` — or set `HOMESTACK_AUTH_PROXY_SECRET` and `HOMESTACK_AUTH_PROXY_USERS` once in `homestack.env` for all apps at once (an app's own `.env` still overrides them) — and let nginx pass the user on:
 
 ```nginx
 location / {
@@ -113,7 +113,7 @@ location / {
 }
 ```
 
-The app then trusts `Remote-User` only together with that secret, creates an account the first time it sees a user, and hides the password and logout settings. Without the secret every request gets a 403, so nothing else that reaches the port can claim to be someone. `AUTH_PROXY_USERS` (names separated by commas) narrows it to those people; set it for apps whose data everyone with an account shares.
+The app then trusts `Remote-User` only together with that secret, creates the local profile row the first time it sees a user, and hides the password and logout settings. Without the secret every request gets a 403, so nothing else that reaches the port can claim to be someone. `AUTH_PROXY_USERS` / `HOMESTACK_AUTH_PROXY_USERS` (names separated by commas) narrows who may come in; set it to your login so nobody else with an Authelia account can reach your library even if a rule there is too wide.
 
 Every server from `createApp()` refuses changes under `/api` (anything but GET/HEAD) that a browser says come from another site or another subdomain (`Sec-Fetch-Site`, else `Origin`), with a 403 `cross_site`. SameSite cookies alone don't keep sibling subdomains out. Requests that don't say where they come from (curl, another server) pass.
 

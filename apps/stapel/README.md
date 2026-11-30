@@ -6,11 +6,10 @@ A self-hosted tracker for a comic collection: which comics you own, which you've
 - **What's missing stands out:** in a series, the issues you don't own are grey and pale; in the settings (per device) that can be the ones you haven't read instead, or none.
 - **Bulk entry for big collections.** Select by number range ("1-150, 152") and mark everything at once. A list view has one-tap toggles per issue.
 - **Barcode scanner.** Scan with the phone camera: from the top of *Hinzufügen*, or on the phone from the scan icon at the top of *Start* and *Sammlung*. Known issues are found directly. For an unknown ISBN, the German National Library (DNB) or Open Library supplies title, volume and cover; you pick the matching GCD series once, and the code is remembered. Continuous mode marks known issues as owned and moves straight on to the next scan.
-- **Several people, one catalog.** Everyone shares the catalog but has their own owned/read/wanted marks. An issue page shows when the other person owns it too.
 - **Variants and reprints** count towards their number. Owning any printing of #5 counts as owning #5. You can show them separately with the "Varianten" switch.
 - **The collection** with chips for gaps, complete and unread series (with counts), and publisher, language and format behind the filter button.
 - Continue reading (the next unread issue you own, per series), wishlist, gaps across all series, ratings, notes, cover photos, CSV/JSON export.
-- German and English interface, chosen per user.
+- German and English interface.
 
 ## Where the data comes from
 
@@ -33,7 +32,7 @@ cp .env.example .env        # set ADMIN_PASSWORD, COMICVINE_API_KEY, GCD_EMAIL, 
 docker compose up -d --build
 ```
 
-The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `deploy/`). HTTPS is required for the camera. The first start creates the account `ADMIN_USER`, which is the admin. Add more people under Settings → Users. Behind Authelia (`AUTH_PROXY_SECRET`, see the [design kit](../../kit/README.md#login)) everyone gets an account by logging in there, and the first one is the admin.
+The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `deploy/`). HTTPS is required for the camera. Without Authelia, the first start creates your account from `ADMIN_USER` / `ADMIN_PASSWORD`. Behind Authelia (`AUTH_PROXY_SECRET` or `HOMESTACK_AUTH_PROXY_SECRET`, see the [design kit](../../kit/README.md#login)), set `AUTH_PROXY_USERS` to your login (one collection per instance — if someone else wants their own comic collection, run a second container with its own data volume, port and `AUTH_PROXY_USERS`).
 
 **Update:** `docker compose up -d --build`. The data lives in the `stapel-data` volume (`stapel.db` plus `covers/`).
 
@@ -51,8 +50,9 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 
 | Variable | Default | |
 |---|---|---|
-| `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | First account, created when there are no users |
-| `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Stapel's own accounts |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | Your account, created when there is none |
+| `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Stapel's own account (or `HOMESTACK_AUTH_PROXY_SECRET` in `homestack.env`) |
+| `AUTH_PROXY_USERS` | – | Behind Authelia: who may come in (e.g. `felix`; or `HOMESTACK_AUTH_PROXY_USERS` in `homestack.env`) |
 | `GCD_EMAIL` / `GCD_PASSWORD` | – | GCD account for higher rate limits (recommended) |
 | `COMICVINE_API_KEY` | – | Comic Vine API key for covers (recommended) |
 | `GCD_PER_MINUTE` / `_HOUR` / `_DAY` | 20 / 200 / 2000 (without account: 10 / 40 / 400) | GCD limits Stapel stays under |
@@ -74,4 +74,4 @@ npm run dev:web        # Vue with hot reload on :5167
 
 `npm run build` builds the frontend into `dist/`, which the server serves when it exists.
 
-Code map: `server/gcd.js` is the rate-limited, cached GCD client. `server/catalog.js` imports series and issues and runs the background worker. `server/isbn.js` does the DNB/Open Library lookups. `server/comicvine.js` is the Comic Vine client and `server/covers.js` links series to it and downloads covers. `server/db.js` holds all SQL, and `server/server.js` the routes. Login, accounts, the frame with its navigation and the base styles come from the [design kit](../../kit/README.md) (`server/kit`, `web/src/kit`, copied by `node kit/sync.mjs`); Stapel adds admins and its own pages. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts). `npm run icons` regenerates the app icons.
+Code map: `server/gcd.js` is the rate-limited, cached GCD client. `server/catalog.js` imports series and issues and runs the background worker. `server/isbn.js` does the DNB/Open Library lookups. `server/comicvine.js` is the Comic Vine client and `server/covers.js` links series to it and downloads covers. `server/db.js` holds all SQL, and `server/server.js` the routes. Login, the frame with its navigation and the base styles come from the [design kit](../../kit/README.md) (`server/kit`, `web/src/kit`, copied by `node kit/sync.mjs`). The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts). `npm run icons` regenerates the app icons.

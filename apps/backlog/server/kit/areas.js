@@ -8,28 +8,34 @@
 // member(value) → the value checked and cleaned (throws BadRequest); null or '' leaves it out.
 
 import { BadRequest } from './errors.js';
-import { cleanStamps, text } from './sync.js';
+import { cleanStamps, dropUserIdColumn, text } from './sync.js';
 
 const MAX_MEMBERS = 200;
 
+const AREAS_SCHEMA = `
+  -- members: JSON array of what the area groups (label names, list ids).
+  -- position: the order in the switcher. deleted_at: deleted (devices drop it).
+  CREATE TABLE IF NOT EXISTS areas (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    position REAL NOT NULL DEFAULT 0,
+    members TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    purged INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER NOT NULL
+  );
+`;
+
 export function areaKind(db, { member }) {
-  db.exec(`
-    -- members: JSON array of what the area groups (label names, list ids).
-    -- position: the order in the switcher. deleted_at: deleted (devices drop it).
-    CREATE TABLE IF NOT EXISTS areas (
-      id TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL DEFAULT '',
-      position REAL NOT NULL DEFAULT 0,
-      members TEXT NOT NULL DEFAULT '[]',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      deleted_at TEXT,
-      purged INTEGER NOT NULL DEFAULT 0,
-      seq INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS areas_user_seq ON areas (user_id, seq);
-  `);
+  db.exec(AREAS_SCHEMA);
+  dropUserIdColumn(db, {
+    table: 'areas',
+    create: AREAS_SCHEMA,
+    columns: ['id', 'name', 'position', 'members', 'created_at', 'updated_at', 'deleted_at', 'purged', 'seq'],
+  });
+  db.exec('CREATE INDEX IF NOT EXISTS areas_seq ON areas (seq)');
   return { table: 'areas', json: ['members'], clean: (patch) => cleanAreaPatch(patch, member), out: areaOut };
 }
 

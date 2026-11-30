@@ -35,8 +35,5 @@ export const auth = createAuth({
   users,
   // Not "mapper_token" (the old JWT cookie): an old cookie simply isn't a session any more
   cookie: 'fernweh_session',
-  // Read on every request, so the tests can switch them
-  proxySecret: () => process.env.AUTH_PROXY_SECRET || '',
-  proxyUsers: () => process.env.AUTH_PROXY_USERS || '',
   verifyLegacy: (password, stored) => (/^\$2[aby]\$/.test(stored) && Buffer.byteLength(password) <= 72 ? bcrypt.compare(password, stored) : false),
 })

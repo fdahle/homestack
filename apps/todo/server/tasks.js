@@ -3,7 +3,7 @@
 // kit/areas.js), the latest change to a field wins.
 
 import { BadRequest } from './kit/errors.js';
-import { cleanStamps, createSync, isoOrNull, text, UUID } from './kit/sync.js';
+import { cleanStamps, createSync, dropUserIdColumn, isoOrNull, text, UUID } from './kit/sync.js';
 import { areaKind } from './kit/areas.js';
 
 // An area's member: a list's id
@@ -15,78 +15,83 @@ const listId = (value) => {
 export { UUID };
 export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'];
 
-export function createTaskStore(db) {
-  db.exec(`
-    -- Your own lists ("Haushalt", "Arbeit"). Tasks without a list are in the inbox.
-    -- position: the order in the sidebar. purged = 1: deleted for good, only the id is left.
-    CREATE TABLE IF NOT EXISTS lists (
-      id TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL DEFAULT '',
-      color TEXT,
-      position REAL NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      deleted_at TEXT,
-      purged INTEGER NOT NULL DEFAULT 0,
-      seq INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS lists_user_seq ON lists (user_id, seq);
+const LISTS_SCHEMA = `
+  -- Your own lists ("Haushalt", "Arbeit"). Tasks without a list are in the inbox.
+  -- position: the order in the sidebar. purged = 1: deleted for good, only the id is left.
+  CREATE TABLE IF NOT EXISTS lists (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    color TEXT,
+    position REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    purged INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER NOT NULL
+  );
+`;
 
-    -- due_date: 'YYYY-MM-DD', due_time: 'HH:MM' (both local, the server's TZ).
-    -- repeat: JSON { unit: day|week|month|year, every, weekdays?: [1..7], day?, from: due|done }.
-    --   Ticking off a repeating task moves it to its next date (and keeps a done copy).
-    -- priority: 0 none, 1 low, 2 medium, 3 high. subtasks: JSON [{ id, title, done }].
-    -- remind: 1 = a push at due_time. done_at / deleted_at: when (NULL: not).
-    -- people: JSON [{ id, name }], friends from Stammtisch ("@Anna"); the name is kept so it
-    --   still shows without Stammtisch.
-    CREATE TABLE IF NOT EXISTS tasks (
-      id TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      list_id TEXT,
-      title TEXT NOT NULL DEFAULT '',
-      note TEXT NOT NULL DEFAULT '',
-      due_date TEXT,
-      due_time TEXT,
-      repeat TEXT,
-      priority INTEGER NOT NULL DEFAULT 0,
-      subtasks TEXT NOT NULL DEFAULT '[]',
-      remind INTEGER NOT NULL DEFAULT 1,
-      done_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      deleted_at TEXT,
-      purged INTEGER NOT NULL DEFAULT 0,
-      seq INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS tasks_user_seq ON tasks (user_id, seq);
-    CREATE INDEX IF NOT EXISTS tasks_open ON tasks (user_id, done_at, due_date);
-  `);
+const TASKS_SCHEMA = `
+  -- due_date: 'YYYY-MM-DD', due_time: 'HH:MM' (both local, the server's TZ).
+  -- repeat: JSON { unit: day|week|month|year, every, weekdays?: [1..7], day?, from: due|done }.
+  --   Ticking off a repeating task moves it to its next date (and keeps a done copy).
+  -- priority: 0 none, 1 low, 2 medium, 3 high. subtasks: JSON [{ id, title, done }].
+  -- remind: 1 = a push at due_time. done_at / deleted_at: when (NULL: not).
+  -- people: JSON [{ id, name }], friends from Stammtisch ("@Anna"); the name is kept so it
+  --   still shows without Stammtisch.
+  CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    list_id TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    due_date TEXT,
+    due_time TEXT,
+    repeat TEXT,
+    priority INTEGER NOT NULL DEFAULT 0,
+    subtasks TEXT NOT NULL DEFAULT '[]',
+    people TEXT NOT NULL DEFAULT '[]',
+    remind INTEGER NOT NULL DEFAULT 1,
+    done_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    purged INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER NOT NULL
+  );
+`;
+
+export function createTaskStore(db) {
+  db.exec(LISTS_SCHEMA);
+  db.exec(TASKS_SCHEMA);
   if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'people')) {
     db.exec("ALTER TABLE tasks ADD COLUMN people TEXT NOT NULL DEFAULT '[]'");
   }
-
-  // A task may name a list the server hasn't seen yet: it can come in the same sync, or later
-  // (made offline). Only another account's list is refused.
-  function applyTask({ userId, patch, write }) {
-    if (patch.list_id) {
-      const list = db.prepare('SELECT user_id FROM lists WHERE id = ?').get(patch.list_id);
-      if (list && list.user_id !== userId) throw new BadRequest('bad_list_id');
-    }
-    write(patch);
-    return {};
-  }
+  dropUserIdColumn(db, {
+    table: 'lists',
+    create: LISTS_SCHEMA,
+    columns: ['id', 'name', 'color', 'position', 'created_at', 'updated_at', 'deleted_at', 'purged', 'seq'],
+  });
+  dropUserIdColumn(db, {
+    table: 'tasks',
+    create: TASKS_SCHEMA,
+    columns: ['id', 'list_id', 'title', 'note', 'due_date', 'due_time', 'repeat', 'priority', 'subtasks', 'people', 'remind', 'done_at', 'created_at', 'updated_at', 'deleted_at', 'purged', 'seq'],
+  });
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS lists_seq ON lists (seq);
+    CREATE INDEX IF NOT EXISTS tasks_seq ON tasks (seq);
+    CREATE INDEX IF NOT EXISTS tasks_open ON tasks (done_at, due_date);
+  `);
 
   const engine = createSync(db, {
     kinds: {
-      task: { table: 'tasks', clean: cleanTaskPatch, json: ['repeat', 'subtasks', 'people'], bool: ['remind'], out: taskOut, apply: applyTask },
+      task: { table: 'tasks', clean: cleanTaskPatch, json: ['repeat', 'subtasks', 'people'], bool: ['remind'], out: taskOut },
       list: { table: 'lists', clean: cleanListPatch, out: listOut },
       area: areaKind(db, { member: listId }),
     },
   });
 
   // POST /api/sync (kit/sync.js)
-  const sync = (userId, body) => engine.sync(userId, body).answer;
+  const sync = (body) => engine.sync(body).answer;
 
   // Deleted for longer than `days`: gone for good (deleting keeps them a while for "undo" on other devices)
   function emptyOldTrash(days) {
@@ -106,37 +111,37 @@ export function createTaskStore(db) {
 
   // --- for reminders and the calendar ---
 
-  const openTasks = (userId) =>
-    db.prepare('SELECT * FROM tasks WHERE user_id = ? AND done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date IS NOT NULL ORDER BY due_date, due_time')
-      .all(userId).map(taskOut);
+  const openTasks = () =>
+    db.prepare('SELECT * FROM tasks WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date IS NOT NULL ORDER BY due_date, due_time')
+      .all().map(taskOut);
 
   // Open tasks with a reminder whose time lies between `from` and `to` ('YYYY-MM-DDTHH:MM', local)
   const remindersBetween = (from, to) =>
     db.prepare(`SELECT * FROM tasks WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND remind = 1
                 AND due_time IS NOT NULL AND (due_date || 'T' || due_time) > ? AND (due_date || 'T' || due_time) <= ?`)
-      .all(from, to).map((r) => ({ ...taskOut(r), user_id: r.user_id }));
+      .all(from, to).map(taskOut);
 
-  // For Stammtisch (server.js, /api/link/tasks): a friend's tasks, open ones first, then the
+  // For Stammtisch (link.js, /api/link/tasks): a friend's tasks, open ones first, then the
   // last few done
-  function tasksAbout(userId, personId) {
-    const about = `user_id = ? AND deleted_at IS NULL AND purged = 0
+  function tasksAbout(personId) {
+    const about = `deleted_at IS NULL AND purged = 0
       AND EXISTS (SELECT 1 FROM json_each(tasks.people) WHERE json_extract(value, '$.id') = ?)`;
-    const open = db.prepare(`SELECT * FROM tasks WHERE ${about} AND done_at IS NULL ORDER BY due_date IS NULL, due_date, due_time, priority DESC`).all(userId, personId);
-    const done = db.prepare(`SELECT * FROM tasks WHERE ${about} AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT 5`).all(userId, personId);
+    const open = db.prepare(`SELECT * FROM tasks WHERE ${about} AND done_at IS NULL ORDER BY due_date IS NULL, due_date, due_time, priority DESC`).all(personId);
+    const done = db.prepare(`SELECT * FROM tasks WHERE ${about} AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT 5`).all(personId);
     return [...open, ...done].map(taskOut);
   }
 
-  const listNames = (userId) => new Map(db.prepare('SELECT id, name FROM lists WHERE user_id = ? AND purged = 0').all(userId).map((l) => [l.id, l.name]));
+  const listNames = () => new Map(db.prepare('SELECT id, name FROM lists WHERE purged = 0').all().map((l) => [l.id, l.name]));
 
   // For Start's overview (link.js, /api/link/today): open tasks due on `today` or before, in the
   // order of To-do's Today page: the overdue ones, then today's, each most important first
   // (web/src/store/tasks.js, byUrgency). Subtasks live inside their task, so they don't show
   // on their own. `limit` are listed; the counts are of all of them.
-  function dueBy(userId, today, limit = 8) {
+  function dueBy(today, limit = 8) {
     const rows = db.prepare(`SELECT id, list_id, title, due_date, due_time, priority FROM tasks
-      WHERE user_id = ? AND done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date <= ?
-      ORDER BY due_date = ?, priority DESC, due_date, due_time IS NULL, due_time, created_at`).all(userId, today, today);
-    const lists = listNames(userId);
+      WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date <= ?
+      ORDER BY due_date = ?, priority DESC, due_date, due_time IS NULL, due_time, created_at`).all(today, today);
+    const lists = listNames();
     const overdue = rows.filter((r) => r.due_date < today).length;
     return {
       overdue,

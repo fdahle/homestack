@@ -19,7 +19,7 @@
 // changes itself (Notizbuch: two devices changing the same note's text keep both).
 //
 // createSync(db, { kinds }) — each kind: {
-//   table,                     its table: id TEXT PRIMARY KEY, user_id, seq, purged, …
+//   table,                     its table: id TEXT PRIMARY KEY, seq, purged, …
 //   clean(patch) → patch,      checks what the device sent; throws BadRequest
 //   json: [...], bool: [...],  columns stored as JSON / as 0 and 1
 //   out(row) → item,           what devices get (a purged row: { id, seq, purged: true })
@@ -68,60 +68,59 @@ export function createSync(db, { kinds }) {
   }
 
   // Latest change wins: insert the item or update the fields in the patch
-  function write(kind, userId, id, row, values, seq = nextSeq()) {
+  function write(kind, id, row, values, seq = nextSeq()) {
     const keys = Object.keys(values);
     if (!row) {
       const now = new Date().toISOString();
       values.created_at ??= now;
       values.updated_at ??= now;
       const cols = Object.keys(values);
-      db.prepare(`INSERT INTO ${kind.table} (id, user_id, seq, ${cols.join(', ')}) VALUES (?, ?, ?, ${cols.map(() => '?').join(', ')})`)
-        .run(id, userId, seq, ...cols.map((k) => values[k]));
+      db.prepare(`INSERT INTO ${kind.table} (id, seq, ${cols.join(', ')}) VALUES (?, ?, ${cols.map(() => '?').join(', ')})`)
+        .run(id, seq, ...cols.map((k) => values[k]));
     } else {
       db.prepare(`UPDATE ${kind.table} SET ${[...keys.map((k) => `${k} = ?`), 'seq = ?'].join(', ')} WHERE id = ?`)
         .run(...keys.map((k) => values[k]), seq, id);
     }
   }
 
-  function applyChange(userId, change, removed) {
+  function applyChange(change, removed) {
     const kind = Object.hasOwn(kinds, change?.kind) ? kinds[change.kind] : null;
     if (!kind) throw new BadRequest('bad_kind');
     const id = String(change.id ?? '');
     if (!UUID.test(id)) throw new BadRequest('bad_id');
     const patch = kind.clean(change.patch);
     const row = db.prepare(`SELECT * FROM ${kind.table} WHERE id = ?`).get(id);
-    if (row && row.user_id !== userId) throw new BadRequest('bad_id');
     if (row?.purged) return {}; // gone for good: nothing left to change
     const baseSeq = Number.isInteger(change.base_seq) ? change.base_seq : 0;
     if (kind.apply) {
-      return kind.apply({ userId, id, row, patch, baseSeq, removed, nextSeq, write: (values, seq) => write(kind, userId, id, row, toColumns(kind, values), seq), toColumns: (p) => toColumns(kind, p) }) || {};
+      return kind.apply({ id, row, patch, baseSeq, removed, nextSeq, write: (values, seq) => write(kind, id, row, toColumns(kind, values), seq), toColumns: (p) => toColumns(kind, p) }) || {};
     }
-    write(kind, userId, id, row, toColumns(kind, patch));
+    write(kind, id, row, toColumns(kind, patch));
     return {};
   }
 
-  function changesSince(userId, since) {
+  function changesSince(since) {
     const items = {};
     for (const [name, kind] of Object.entries(kinds)) {
-      items[name] = db.prepare(`SELECT * FROM ${kind.table} WHERE user_id = ? AND seq > ? ORDER BY seq`).all(userId, since).map(kind.out);
+      items[name] = db.prepare(`SELECT * FROM ${kind.table} WHERE seq > ? ORDER BY seq`).all(since).map(kind.out);
     }
     return { database, seq: currentSeq(), items };
   }
 
   // The server's version of each rejected item, for the device to go back to
-  function currentOf(userId, rejected) {
+  function currentOf(rejected) {
     const current = {};
     for (const { kind: name, id } of rejected) {
       if (!Object.hasOwn(kinds, name)) continue;
       const kind = kinds[name];
       const row = UUID.test(id) ? db.prepare(`SELECT * FROM ${kind.table} WHERE id = ?`).get(id) : null;
-      (current[name] ??= []).push(row && row.user_id === userId ? kind.out(row) : { id, seq: 0, purged: true });
+      (current[name] ??= []).push(row ? kind.out(row) : { id, seq: 0, purged: true });
     }
     return current;
   }
 
   // → { answer, removed }: `removed` collects what the app has to clean up afterwards (Notizbuch: files on the disk)
-  function sync(userId, { database: theirs, since, changes = [] } = {}) {
+  function sync({ database: theirs, since, changes = [] } = {}) {
     if (!Array.isArray(changes) || changes.length > MAX_CHANGES) throw new BadRequest('bad_sync');
     const after = Number.isInteger(since) && since > 0 ? since : 0;
     // Not this database's history (see the top): the device starts over, its changes wait
@@ -134,7 +133,7 @@ export function createSync(db, { kinds }) {
     transaction(() => {
       for (const change of changes) {
         try {
-          const { conflict } = applyChange(userId, change, removed);
+          const { conflict } = applyChange(change, removed);
           if (conflict) conflicts.push({ kind: change.kind, id: change.id, copy: conflict });
         } catch (err) {
           // A change the server can't take would block the device's outbox for good: say so, and go on
@@ -143,10 +142,34 @@ export function createSync(db, { kinds }) {
         }
       }
     });
-    return { answer: { ...changesSince(userId, after), rejected, conflicts, current: currentOf(userId, rejected) }, removed };
+    return { answer: { ...changesSince(after), rejected, conflicts, current: currentOf(rejected) }, removed };
   }
 
   return { sync, nextSeq, currentSeq, transaction, database };
+}
+
+// Migrates a table from when the app had per-account rows (`user_id` column) to a single library.
+// Runs once on existing databases and keeps every row; fresh databases never have `user_id`.
+export function dropUserIdColumn(db, { table, create, columns, indexes = [] }) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes('user_id')) return;
+  const fk = db.prepare('PRAGMA foreign_keys').get().foreign_keys;
+  if (fk) db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN');
+    db.exec(`ALTER TABLE ${table} RENAME TO ${table}_old`);
+    db.exec(create);
+    const list = columns.join(', ');
+    db.exec(`INSERT INTO ${table} (${list}) SELECT ${list} FROM ${table}_old`);
+    db.exec(`DROP TABLE ${table}_old`);
+    for (const sql of indexes) db.exec(sql);
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* not in a transaction */ }
+    throw err;
+  } finally {
+    if (fk) db.exec('PRAGMA foreign_keys = ON');
+  }
 }
 
 // --- checking what devices send ---

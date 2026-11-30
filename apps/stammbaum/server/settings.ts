@@ -37,11 +37,12 @@ export function missingSecret(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
- * The secret the proxy sends along, under the same name as in the other homestack apps.
+ * The secret the proxy sends along, under the same name as in the other homestack apps
+ * (falling back to HOMESTACK_AUTH_PROXY_SECRET from homestack.env).
  * STAMMBAUM_PROXY_SECRET is its old name, still read until the server's .env says the new one.
  */
 export function proxySecret(env: NodeJS.ProcessEnv): string | undefined {
-  return env.AUTH_PROXY_SECRET || env.STAMMBAUM_PROXY_SECRET || undefined;
+  return env.AUTH_PROXY_SECRET || env.HOMESTACK_AUTH_PROXY_SECRET || env.STAMMBAUM_PROXY_SECRET || undefined;
 }
 
 /**

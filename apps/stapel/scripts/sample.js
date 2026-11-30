@@ -1,41 +1,20 @@
 // Sample data for trying Stapel on this computer: `node try.mjs stapel --sample` fills a separate
-// data folder (data-sample/) with it, never your real data and never on the server. Three people
-// share the catalog: you (the admin), Anna with her own marks on some of the same comics, and
-// Tom, who has nothing yet (English interface). All series are entered by hand and kept away
-// from Comic Vine, so nothing goes out to GCD or Comic Vine; the covers are drawn here in code.
-// Only fills an empty database; `node try.mjs stapel --sample --fresh` starts it over.
+// data folder (data-sample/) with it, never your real data and never on the server. All series are
+// entered by hand and kept away from Comic Vine, so nothing goes out to GCD or Comic Vine; the
+// covers are drawn here in code. Only fills an empty database; `node try.mjs stapel --sample --fresh`
+// starts it over.
 
 import { crc32, deflateSync } from 'node:zlib';
 import * as store from '../server/db.js';
 import { saveCoverUpload } from '../server/catalog.js';
-import { createAuth, hashPassword } from '../server/kit/auth.js';
+import { createAuth } from '../server/kit/auth.js';
 
 const { db } = store;
 await createAuth({ users: store.users, cookie: 'stapel_session' }).ensureAdmin();
-const me = store.users.getUserByName(process.env.ADMIN_USER || 'admin');
-if (!me) {
-  console.log('No account to fill (ADMIN_PASSWORD not set?): no sample data');
-  process.exit(0);
-}
 if (db.prepare('SELECT COUNT(*) AS n FROM series').get().n) {
   console.log('Sample data is there already (--fresh starts it over)');
   process.exit(0);
 }
-
-// The first account is the admin (the server does this on the first request)
-if (!store.hasAdmin()) store.setAdmin(me.id);
-
-// The others, with simple passwords for trying it out
-const people = [
-  { username: 'anna', displayName: 'Anna', password: 'local-anna', lang: 'de' },
-  { username: 'tom', displayName: 'Tom', password: 'local-tom', lang: 'en' },
-];
-const ids = {};
-for (const p of people) {
-  ids[p.username] = store.users.getUserByName(p.username)?.id
-    ?? store.createUser({ username: p.username, displayName: p.displayName, passwordHash: await hashPassword(p.password), lang: p.lang });
-}
-const anna = ids.anna;
 
 // --- helpers ---
 
@@ -55,21 +34,21 @@ function series({ name, publisher, year, language = 'de', issues = [] }) {
   store.setCvVolume(id, { state: 'none' });
   const issueIds = store.addCustomIssues(id, issues.map((i) => (typeof i === 'string' ? { number: i } : i)));
   const byNumber = new Map();
-  for (const issue of store.issuesOfSeries(id, me.id)) if (!issue.is_variant) byNumber.set(issue.number, issue.id);
+  for (const issue of store.issuesOfSeries(id)) if (!issue.is_variant) byNumber.set(issue.number, issue.id);
   return { id, issueIds, byNumber, pick: (text) => numbers(text).map((n) => byNumber.get(n)).filter(Boolean) };
 }
 
 // Marks issues owned/read/wanted the way the app does, then dates the marks back so "recently
 // added" and "continue reading" have an order (the app stamps them with the time of the tap)
-function mark(userId, s, list, flags, ago) {
+function mark(s, list, flags, ago) {
   const issueIds = typeof list === 'string' ? s.pick(list) : list;
   if (!issueIds.length) return;
-  store.setStatus(userId, issueIds, flags);
-  store.setCollected(userId, s.id, true);
+  store.setStatus(issueIds, flags);
+  store.setCollected(s.id, true);
   for (const [flag, column] of [['owned', 'owned_at'], ['read', 'read_at'], ['wanted', 'wanted_at']]) {
     if (!flags[flag]) continue;
-    const set = db.prepare(`UPDATE user_issues SET ${column} = ? WHERE user_id = ? AND issue_id = ?`);
-    issueIds.forEach((id, i) => set.run(daysAgo(ago + (issueIds.length - i) * 0.5), userId, id));
+    const set = db.prepare(`UPDATE issues SET ${column} = ? WHERE id = ?`);
+    issueIds.forEach((id, i) => set.run(daysAgo(ago + (issueIds.length - i) * 0.5), id));
   }
 }
 
@@ -117,7 +96,7 @@ function cover(hue, seed) {
   });
 }
 
-// --- the catalog ---
+// --- the collection ---
 
 const asterixTitles = [
   'Asterix der Gallier', 'Die goldene Sichel', 'Asterix und die Goten', 'Asterix als Gladiator', 'Tour de France',
@@ -178,44 +157,40 @@ const empty = series({ name: 'Leere Serie', publisher: 'Eigenverlag', year: 2026
 const saga = series({ name: 'Saga', publisher: 'Cross Cult', year: 2013, issues: numbers('1-11') });
 const calvin = series({ name: 'Calvin and Hobbes', publisher: 'Andrews McMeel', year: 1987, language: 'en', issues: numbers('1-11') });
 
-// --- your marks ---
+// --- marks ---
 
-mark(me.id, asterix, '1-6, 8-14, 16-21, 23-28', { owned: true }, 300);
-mark(me.id, asterix, '1-6, 8-14, 16-20', { read: true }, 200);
-mark(me.id, asterix, '33, 38, 40', { wanted: true }, 10);
-mark(me.id, asterix, [reprint], { owned: true }, 3);
-store.setPersonal(me.id, asterix.byNumber.get('1'), { rating: 5, notes: 'Mein erstes Asterix-Heft, von Opa geschenkt. Rücken etwas eingerissen.' });
-store.setPersonal(me.id, asterix.byNumber.get('4'), { rating: 4 });
-store.setPersonal(me.id, asterix.byNumber.get('12'), { rating: 2, notes: 'Doppelt gekauft – eins kann weg.' });
+mark(asterix, '1-6, 8-14, 16-21, 23-28', { owned: true }, 300);
+mark(asterix, '1-6, 8-14, 16-20', { read: true }, 200);
+mark(asterix, '33, 38, 40', { wanted: true }, 10);
+mark(asterix, [reprint], { owned: true }, 3);
+store.setPersonal(asterix.byNumber.get('1'), { rating: 5, notes: 'Mein erstes Asterix-Heft, von Opa geschenkt. Rücken etwas eingerissen.' });
+store.setPersonal(asterix.byNumber.get('4'), { rating: 4 });
+store.setPersonal(asterix.byNumber.get('12'), { rating: 2, notes: 'Doppelt gekauft – eins kann weg.' });
 
 // Many issues: owned in long runs with gaps, about half read
-mark(me.id, ltb, '1-40, 42-75, 80-120, 122-150, 160-175, 180', { owned: true }, 120);
-mark(me.id, ltb, '1-60, 62-90', { read: true }, 60);
-mark(me.id, ltb, '200-205', { wanted: true }, 20);
-store.setPersonal(me.id, ltb.byNumber.get('100'), { rating: 5, notes: 'Jubiläumsband' });
+mark(ltb, '1-40, 42-75, 80-120, 122-150, 160-175, 180', { owned: true }, 120);
+mark(ltb, '1-60, 62-90', { read: true }, 60);
+mark(ltb, '200-205', { wanted: true }, 20);
+store.setPersonal(ltb.byNumber.get('100'), { rating: 5, notes: 'Jubiläumsband' });
 
-store.setCollected(me.id, spirou.id, true); // tracked, but nothing owned yet: no gaps shown
-mark(me.id, spirou, '1, 2', { wanted: true }, 5);
+store.setCollected(spirou.id, true); // tracked, but nothing owned yet: no gaps shown
+mark(spirou, '1, 2', { wanted: true }, 5);
 
-mark(me.id, long, '1, 2, 3a, Sonderheft', { owned: true }, 30);
-mark(me.id, long, '1', { read: true }, 25);
-store.setPersonal(me.id, long.byNumber.get('2'), { notes: 'Eine sehr lange Notiz: '.concat('Gekauft auf dem Flohmarkt in Köln-Ehrenfeld, Zustand gut, mit Widmung des Zeichners auf der ersten Seite. '.repeat(6)) });
+mark(long, '1, 2, 3a, Sonderheft', { owned: true }, 30);
+mark(long, '1', { read: true }, 25);
+store.setPersonal(long.byNumber.get('2'), { notes: 'Eine sehr lange Notiz: '.concat('Gekauft auf dem Flohmarkt in Köln-Ehrenfeld, Zustand gut, mit Widmung des Zeichners auf der ersten Seite. '.repeat(6)) });
 
-store.setCollected(me.id, empty, true);
+store.setCollected(empty, true);
 
 // The last ones you got, a few days ago, still unread: they show under "Weiterlesen"
-mark(me.id, ltb, '176-179', { owned: true }, 1);
+mark(ltb, '176-179', { owned: true }, 1);
 
-// --- Anna's marks: some of the same comics ("Anna besitzt es auch") and her own ---
+mark(saga, '1-9', { owned: true }, 90);
+mark(saga, '1-6', { read: true }, 40);
+mark(saga, '10, 11', { wanted: true }, 2);
+store.setPersonal(saga.byNumber.get('1'), { rating: 5, notes: 'Unbedingt Band 2 hinterher!' });
 
-mark(anna, asterix, '1-10, 29-40', { owned: true }, 400);
-mark(anna, asterix, '1-10, 29-35', { read: true }, 300);
-mark(anna, ltb, '1-30', { owned: true, read: true }, 500);
-mark(anna, saga, '1-9', { owned: true }, 90);
-mark(anna, saga, '1-6', { read: true }, 40);
-mark(anna, saga, '10, 11', { wanted: true }, 2);
-mark(anna, calvin, '1-11', { owned: true, read: true }, 700);
-store.setPersonal(anna, saga.byNumber.get('1'), { rating: 5, notes: 'Unbedingt Band 2 hinterher!' });
+mark(calvin, '1-11', { owned: true, read: true }, 700);
 
 // --- covers: for some issues, drawn here and stored like a photo taken in the app ---
 
@@ -230,7 +205,6 @@ for (const [id, hue, seed] of covered) await saveCoverUpload(id, cover(hue, seed
 const count = (sql, ...args) => db.prepare(sql).get(...args).n;
 console.log(
   `Sample data: ${count('SELECT COUNT(*) AS n FROM series')} series with ${count('SELECT COUNT(*) AS n FROM issues')} issues, ` +
-    `${count('SELECT COUNT(*) AS n FROM user_issues')} marks and ${covered.length} covers; ` +
-    `${me.username} (admin), ${people.map((p) => `${p.username} / ${p.password}`).join(', ')}`,
+    `${count('SELECT COUNT(*) AS n FROM issues WHERE owned_at IS NOT NULL')} owned and ${covered.length} covers`,
 );
 db.close();

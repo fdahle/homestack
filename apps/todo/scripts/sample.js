@@ -10,11 +10,6 @@ import { createAuth } from '../server/kit/auth.js';
 
 const store = openDatabase();
 await createAuth({ users: store.users, cookie: 'todo_session' }).ensureAdmin();
-const user = store.users.getUserByName(process.env.ADMIN_USER || 'admin');
-if (!user) {
-  console.log('No account to fill (ADMIN_PASSWORD not set?): no sample data');
-  process.exit(0);
-}
 if (store.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n) {
   console.log('Sample data is there already (--fresh starts it over)');
   process.exit(0);
@@ -128,9 +123,9 @@ area('Arbeit', 2, [work, many]);
 
 let rejected = 0;
 for (let i = 0; i < changes.length; i += 400) {
-  const answer = store.tasks.sync(user.id, { since: 0, changes: changes.slice(i, i + 400) });
+  const answer = store.tasks.sync({ since: 0, changes: changes.slice(i, i + 400) });
   for (const r of answer.rejected) console.warn(`  not taken: ${r.kind} ${r.id} (${r.error})`);
   rejected += answer.rejected.length;
 }
-console.log(`Sample data: ${changes.length - rejected} lists, areas and tasks for ${user.username}`);
+console.log(`Sample data: ${changes.length - rejected} lists, areas and tasks`);
 store.db.close();

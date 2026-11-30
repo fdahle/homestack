@@ -66,7 +66,6 @@ const APPS = {
     ...KIT(3067),
     // No Comic Vine or GCD for the sample, even for a series added by hand
     sampleEnv: { COMICVINE_API_KEY: '', GCD_EMAIL: '', GCD_PASSWORD: '' },
-    sampleLoginExtra: 'also anna / local-anna, tom / local-tom',
   },
   watchlist: {
     ...KIT(3071),

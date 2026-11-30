@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
-import { createSync, isIso, isoOrNull, UUID } from './kit/sync.js';
+import { createSync, dropUserIdColumn, isIso, isoOrNull, UUID } from './kit/sync.js';
 import { areaKind } from './kit/areas.js';
 
 export { UUID };
@@ -19,65 +19,80 @@ const MAX_LABELS = 30;
 // web/src/style.css a light and a dark shade for each.
 export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'darkblue', 'purple', 'pink', 'brown', 'grey'];
 
-export function createNoteStore(db) {
-  db.exec(`
-    -- id: made by the device that wrote the note first.
-    -- body: Markdown, checklists as "- [ ] …". labels: JSON array of strings.
-    -- color: one of COLORS, '' for none.
-    -- archived_at / deleted_at: when it went into the archive or the trash (NULL: not there).
-    -- purged = 1: deleted for good; only the id is left, so other devices learn about it.
-    -- created_at / updated_at: from the device, when it was written (possibly offline).
-    -- seq: the counter value of the last change. body_seq: of the last change to the body.
-    CREATE TABLE IF NOT EXISTS notes (
-      id TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      title TEXT NOT NULL DEFAULT '',
-      body TEXT NOT NULL DEFAULT '',
-      labels TEXT NOT NULL DEFAULT '[]',
-      color TEXT NOT NULL DEFAULT '',
-      pinned INTEGER NOT NULL DEFAULT 0,
-      archived_at TEXT,
-      deleted_at TEXT,
-      purged INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      seq INTEGER NOT NULL,
-      body_seq INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE INDEX IF NOT EXISTS notes_user_seq ON notes (user_id, seq);
+const NOTES_SCHEMA = `
+  -- id: made by the device that wrote the note first.
+  -- body: Markdown, checklists as "- [ ] …". labels: JSON array of strings.
+  -- color: one of COLORS, '' for none.
+  -- archived_at / deleted_at: when it went into the archive or the trash (NULL: not there).
+  -- purged = 1: deleted for good; only the id is left, so other devices learn about it.
+  -- created_at / updated_at: from the device, when it was written (possibly offline).
+  -- seq: the counter value of the last change. body_seq: of the last change to the body.
+  CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    labels TEXT NOT NULL DEFAULT '[]',
+    color TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT,
+    deleted_at TEXT,
+    purged INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    body_seq INTEGER NOT NULL DEFAULT 0
+  );
+`;
 
-    -- Pictures and other files attached to a note. The file itself is FILE_DIR/<id>.
-    -- purged = 1: removed (and gone from the disk); kept so other devices learn about it.
-    CREATE TABLE IF NOT EXISTS files (
-      id TEXT PRIMARY KEY,
-      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      note_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      type TEXT NOT NULL,
-      size INTEGER NOT NULL,
-      width INTEGER,
-      height INTEGER,
-      created_at TEXT NOT NULL,
-      purged INTEGER NOT NULL DEFAULT 0,
-      seq INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS files_user_seq ON files (user_id, seq);
-    CREATE INDEX IF NOT EXISTS files_note ON files (note_id);
-  `);
+const FILES_SCHEMA = `
+  -- Pictures and other files attached to a note. The file itself is FILE_DIR/<id>.
+  -- purged = 1: removed (and gone from the disk); kept so other devices learn about it.
+  CREATE TABLE IF NOT EXISTS files (
+    id TEXT PRIMARY KEY,
+    note_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    width INTEGER,
+    height INTEGER,
+    created_at TEXT NOT NULL,
+    purged INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER NOT NULL
+  );
+`;
+
+export function createNoteStore(db) {
+  db.exec(NOTES_SCHEMA);
+  db.exec(FILES_SCHEMA);
   // Databases from before colours
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'color')) {
     db.exec("ALTER TABLE notes ADD COLUMN color TEXT NOT NULL DEFAULT ''");
   }
+  dropUserIdColumn(db, {
+    table: 'notes',
+    create: NOTES_SCHEMA,
+    columns: ['id', 'title', 'body', 'labels', 'color', 'pinned', 'archived_at', 'deleted_at', 'purged', 'created_at', 'updated_at', 'seq', 'body_seq'],
+  });
+  dropUserIdColumn(db, {
+    table: 'files',
+    create: FILES_SCHEMA,
+    columns: ['id', 'note_id', 'name', 'type', 'size', 'width', 'height', 'created_at', 'purged', 'seq'],
+  });
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS notes_seq ON notes (seq);
+    CREATE INDEX IF NOT EXISTS files_seq ON files (seq);
+    CREATE INDEX IF NOT EXISTS files_note ON files (note_id);
+  `);
 
   let engine;
   const nextSeq = () => engine.nextSeq();
   const getNote = (id) => db.prepare('SELECT * FROM notes WHERE id = ?').get(id);
   const getFile = (id) => db.prepare('SELECT * FROM files WHERE id = ?').get(id);
 
-  function insertNote(userId, note, seq) {
-    db.prepare(`INSERT INTO notes (id, user_id, title, body, labels, color, pinned, archived_at, deleted_at, created_at, updated_at, seq, body_seq)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      note.id, userId, note.title ?? '', note.body ?? '', JSON.stringify(note.labels ?? []), note.color ?? '', note.pinned ? 1 : 0,
+  function insertNote(note, seq) {
+    db.prepare(`INSERT INTO notes (id, title, body, labels, color, pinned, archived_at, deleted_at, created_at, updated_at, seq, body_seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      note.id, note.title ?? '', note.body ?? '', JSON.stringify(note.labels ?? []), note.color ?? '', note.pinned ? 1 : 0,
       note.archived_at ?? null, note.deleted_at ?? null, note.created_at, note.updated_at, seq, seq,
     );
   }
@@ -92,14 +107,14 @@ export function createNoteStore(db) {
   }
 
   // A note's change, with the merging described at the top
-  function applyNote({ userId, id, row, patch, baseSeq, removed }) {
+  function applyNote({ id, row, patch, baseSeq, removed }) {
     if (patch.purge) {
       if (row) removed.push(...purgeNote(row));
       return {};
     }
     const now = new Date().toISOString();
     if (!row) {
-      insertNote(userId, { id, created_at: patch.created_at || now, updated_at: patch.updated_at || now, ...patch }, nextSeq());
+      insertNote({ id, created_at: patch.created_at || now, updated_at: patch.updated_at || now, ...patch }, nextSeq());
       return {};
     }
     const seq = nextSeq();
@@ -109,7 +124,7 @@ export function createNoteStore(db) {
       if (row.body_seq > baseSeq) {
         // The text changed here since the device last saw it: keep both
         const copy = randomUUID();
-        insertNote(userId, { id: copy, title: patch.title ?? row.title, body: patch.body, labels: patch.labels ?? JSON.parse(row.labels), color: patch.color ?? row.color, created_at: now, updated_at: patch.updated_at || now }, seq);
+        insertNote({ id: copy, title: patch.title ?? row.title, body: patch.body, labels: patch.labels ?? JSON.parse(row.labels), color: patch.color ?? row.color, created_at: now, updated_at: patch.updated_at || now }, seq);
         delete patch.body;
         result.conflict = copy;
       } else {
@@ -153,44 +168,43 @@ export function createNoteStore(db) {
   });
 
   // POST /api/sync → { answer, removedFiles }
-  function sync(userId, body) {
-    const { answer, removed } = engine.sync(userId, body);
+  function sync(body) {
+    const { answer, removed } = engine.sync(body);
     return { answer, removedFiles: removed };
   }
 
-  // Bytes of a user's files (not those deleted for good), for the storage limit
-  const bytesUsed = (userId) => db.prepare('SELECT COALESCE(SUM(size), 0) AS n FROM files WHERE user_id = ? AND purged = 0').get(userId).n;
+  // Bytes of all stored files (not those deleted for good), for the storage limit
+  const bytesUsed = () => db.prepare('SELECT COALESCE(SUM(size), 0) AS n FROM files WHERE purged = 0').get().n;
 
-  // Before an upload touches the disk: may this file come in? Returns the file when this user
-  // sent it before (a retry whose answer got lost), null when it is new and may be written.
-  // An id that is taken (another account's file, or one deleted for good) is refused, so the
-  // upload can't overwrite or remove what's on the disk under that id.
-  function checkUpload(userId, { id, note_id: noteId, size }, maxBytes = Infinity) {
+  // Before an upload touches the disk: may this file come in? Returns the file when it was
+  // sent before (a retry whose answer got lost), null when it is new and may be written.
+  // An id deleted for good is refused, so an upload can't overwrite or resurrect it.
+  function checkUpload({ id, note_id: noteId, size }, maxBytes = Infinity) {
     const existing = getFile(id);
     if (existing) {
-      if (existing.user_id !== userId || existing.purged) throw new BadRequest('bad_id');
+      if (existing.purged) throw new BadRequest('bad_id');
       return fileOut(existing);
     }
     const note = getNote(noteId);
-    if (!note || note.user_id !== userId || note.purged) throw new BadRequest('bad_note');
-    if (bytesUsed(userId) + size > maxBytes) throw new BadRequest('storage_full');
+    if (!note || note.purged) throw new BadRequest('bad_note');
+    if (bytesUsed() + size > maxBytes) throw new BadRequest('storage_full');
     return null;
   }
 
   // A file arrived (PUT /api/files/:id) and is on the disk. Sending the same file again is fine.
-  function addFile(userId, meta, maxBytes = Infinity) {
-    const sent = checkUpload(userId, meta, maxBytes);
+  function addFile(meta, maxBytes = Infinity) {
+    const sent = checkUpload(meta, maxBytes);
     if (sent) return sent;
     const { id, note_id: noteId, name, type, size, width, height } = meta;
-    db.prepare(`INSERT INTO files (id, user_id, note_id, name, type, size, width, height, created_at, seq)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, userId, noteId, name, type, size, width ?? null, height ?? null, new Date().toISOString(), nextSeq());
+    db.prepare(`INSERT INTO files (id, note_id, name, type, size, width, height, created_at, seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, noteId, name, type, size, width ?? null, height ?? null, new Date().toISOString(), nextSeq());
     return fileOut(getFile(id));
   }
 
-  // A file to send back, if it is this user's and still there
-  function fileFor(userId, id) {
+  // A file to send back, if it is still there
+  function fileFor(id) {
     const row = getFile(String(id));
-    return row && row.user_id === userId && !row.purged ? row : null;
+    return row && !row.purged ? row : null;
   }
 
   // Notes in the trash for longer than `days` go for good, and so do areas deleted that long ago.
@@ -205,10 +219,10 @@ export function createNoteStore(db) {
     });
   }
 
-  // For the export: the user's notes that aren't in the trash, with their files
-  function notesForExport(userId) {
-    const files = db.prepare('SELECT * FROM files WHERE user_id = ? AND purged = 0').all(userId);
-    return db.prepare('SELECT * FROM notes WHERE user_id = ? AND purged = 0 AND deleted_at IS NULL ORDER BY created_at').all(userId).map((n) => ({
+  // For the export: all notes that aren't in the trash, with their files
+  function notesForExport() {
+    const files = db.prepare('SELECT * FROM files WHERE purged = 0').all();
+    return db.prepare('SELECT * FROM notes WHERE purged = 0 AND deleted_at IS NULL ORDER BY created_at').all().map((n) => ({
       ...noteOut(n),
       files: files.filter((f) => f.note_id === n.id),
     }));

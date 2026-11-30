@@ -20,13 +20,13 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
       # Stammtisch and Start: the tokens they ask for tasks with (one per app, separated by spaces),
       # and where To-do asks for your friends' names, "@Anna" (README.md)
       LINK_TOKEN: ${LINK_TOKEN:-}
       STAMMTISCH_URL: ${STAMMTISCH_URL:-}
       STAMMTISCH_LINK_TOKEN: ${STAMMTISCH_LINK_TOKEN:-}
-      # Who besides the admin (ADMIN_USER, else the oldest account) sees those names (README.md)
-      PEOPLE_USERS: ${PEOPLE_USERS:-}
       # Due times and reminders are in this time zone
       TZ: ${TZ:-Europe/Berlin}
     volumes:

@@ -36,7 +36,7 @@ app.get('/api/settings', (req, res) => res.json({ maxFileMb: MAX_FILE_MB, trashD
 // --- keeping devices in step (see notes.js) ---
 
 app.post('/api/sync', bigJson('20mb'), (req, res) => {
-  const { answer, removedFiles } = notes.sync(req.user.id, req.body);
+  const { answer, removedFiles } = notes.sync(req.body);
   removeFiles(removedFiles);
   res.json(answer);
 });
@@ -63,9 +63,9 @@ app.put('/api/files/:id', express.raw({ type: () => true, limit: `${MAX_FILE_MB}
     width: dimension(req.query.width),
     height: dimension(req.query.height),
   };
-  // Checked before anything touches the disk: an id that is taken (another account's file, one
-  // deleted for good) is refused, a file sent before comes back as it is
-  const sent = notes.checkUpload(req.user.id, meta, MAX_USER_BYTES);
+  // Checked before anything touches the disk: an id deleted for good is refused,
+  // a file sent before comes back as it is
+  const sent = notes.checkUpload(meta, MAX_USER_BYTES);
   if (sent) return res.json(sent);
   // Write first, then record it: a row never points at a missing file
   const tmp = join(FILE_DIR, `${id}.${randomUUID()}.part`);
@@ -77,7 +77,7 @@ app.put('/api/files/:id', express.raw({ type: () => true, limit: `${MAX_FILE_MB}
   // the check again (the other one may have finished meanwhile), then move it in place
   const path = join(FILE_DIR, id);
   try {
-    const meanwhile = notes.checkUpload(req.user.id, meta, MAX_USER_BYTES);
+    const meanwhile = notes.checkUpload(meta, MAX_USER_BYTES);
     if (meanwhile) {
       rmSync(tmp, { force: true });
       return res.json(meanwhile);
@@ -88,7 +88,7 @@ app.put('/api/files/:id', express.raw({ type: () => true, limit: `${MAX_FILE_MB}
     throw err;
   }
   try {
-    res.json(notes.addFile(req.user.id, meta, MAX_USER_BYTES));
+    res.json(notes.addFile(meta, MAX_USER_BYTES));
   } catch (err) {
     rmSync(path, { force: true });
     throw err;
@@ -100,7 +100,7 @@ app.put('/api/files/:id', express.raw({ type: () => true, limit: `${MAX_FILE_MB}
 // PDFs open in the browser's own viewer, which runs apart from the page; a sandbox CSP would
 // stop Chromium's viewer from showing them at all.
 app.get('/files/:id', (req, res) => {
-  const file = notes.fileFor(req.user.id, req.params.id);
+  const file = notes.fileFor(req.params.id);
   if (!file) return res.status(404).type('text').send('Not found');
   const pdf = file.type === 'application/pdf';
   const inline = IMAGE_TYPES.test(file.type) || pdf;
@@ -120,7 +120,7 @@ app.get('/api/export', route(async (req, res) => {
   const day = new Date().toISOString().slice(0, 10);
   res.set('Content-Type', 'application/zip').attachment(`Notizbuch ${day}.zip`);
   try {
-    await pipeline(Readable.from(exportZip(notes.notesForExport(req.user.id), FILE_DIR)), res);
+    await pipeline(Readable.from(exportZip(notes.notesForExport(), FILE_DIR)), res);
   } catch (err) {
     if (res.destroyed && err.code === 'ERR_STREAM_PREMATURE_CLOSE') return; // the download was cancelled
     throw err;

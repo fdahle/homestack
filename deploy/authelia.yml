@@ -1,12 +1,10 @@
-# The parts of Authelia's configuration.yml for the homestack apps behind it.
-# Merge them into the existing file; don't replace it. See README.md#one-login-for-all-apps.
+# The parts of Authelia's configuration.yml for all homestack apps.
+# Merge them into the existing file; don't replace it. See deploy/README.md#one-login-for-all-apps.
 #
-# Behind Authelia: the apps with personal data, Stammtisch (friends.fdahle.de), Start
-# (home.fdahle.de) and Stammbaum (family.fdahle.de). The lists (games, watch, books, comics, read)
-# keep their own password, and Fernweh and Notizbuch their own login (both ready for Authelia;
-# Fernweh's nginx config in its deploy/ is already the Authelia version: install it only together
-# with the places.fdahle.de rules commented out below).
-# To add one later, give it a rule like Stammtisch's and switch its nginx config to the Authelia version.
+# Every personal app keeps ONE library for you alone (group:admin, plus HOMESTACK_AUTH_PROXY_USERS=felix
+# in homestack.env as defense-in-depth). Public sharing is read-only: Fernweh's secret share links
+# bypass Authelia, and Stammbaum (family.fdahle.de) lets `group:family` view while only
+# STAMMBAUM_EDITORS=felix may edit (see apps/stammbaum/deploy/authelia.yml).
 
 session:
   cookies:
@@ -21,66 +19,75 @@ access_control:
   rules:
     # --- what has to work without the login cookie (before the rules below) ---
 
-    # Calendar apps fetch Stammtisch's feed on their own; the link carries its own secret token.
-    # Phones fetch the icon and manifest when you add the app to the home screen,
-    # sometimes without cookies. Nothing private in them.
-    - domain: friends.fdahle.de
+    # Phones fetch icons and manifests when adding an app to the home screen (sometimes without
+    # cookies), and the app switcher loads sibling icons from here. Nothing private in them.
+    - domain:
+        - home.fdahle.de
+        - friends.fdahle.de
+        - tasks.fdahle.de
+        - notes.fdahle.de
+        - places.fdahle.de
+        - watch.fdahle.de
+        - games.fdahle.de
+        - books.fdahle.de
+        - comics.fdahle.de
+        - read.fdahle.de
+      resources:
+        - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
+      policy: bypass
+
+    # Calendar apps fetch Stammtisch's and To-do's feeds on their own; the URL carries its own secret token.
+    - domain:
+        - friends.fdahle.de
+        - tasks.fdahle.de
       resources:
         - '^/ics/'
-        - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js)$'
       policy: bypass
 
-    # Start's icon and manifest, for the home screen. The other apps show Start's icon in their
-    # app switcher too, and load it from here.
-    - domain: home.fdahle.de
+    # Fernweh's read-only share links work for friends without an account (optional password in Fernweh).
+    - domain: places.fdahle.de
       resources:
-        - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js)$'
+        - '^/share/'
+        - '^/api/public/share/'
+        - '^/assets/'
       policy: bypass
 
-    # --- personal data: a second factor (asked once per login, so rarely with "remember me") ---
+    # --- all your personal apps: only you (group:admin) ---
 
-    # Friends: addresses, phone numbers, what you know about them. Only you.
-    - domain: friends.fdahle.de
+    # Personal data (friends, home overview, tasks, notes, places): second factor (asked once per login).
+    - domain:
+        - home.fdahle.de
+        - friends.fdahle.de
+        - tasks.fdahle.de
+        - notes.fdahle.de
+        - places.fdahle.de
       subject: 'group:admin'
       policy: two_factor
 
-    # Start: what's due today in the other apps (your tasks, friends' birthdays, what you're
-    # watching and reading). Only you; Start's .env also has AUTH_PROXY_USERS=felix.
-    - domain: home.fdahle.de
+    # Media & reading trackers (films/series, games, books, comics, blogs): also only you.
+    # Switch to two_factor if you prefer one uniform policy everywhere (with remember_me you rarely re-auth).
+    - domain:
+        - watch.fdahle.de
+        - games.fdahle.de
+        - books.fdahle.de
+        - comics.fdahle.de
+        - read.fdahle.de
       subject: 'group:admin'
-      policy: two_factor
+      policy: one_factor
 
-    # The family (Stammbaum) has its own rules for the `family` group; see stammbaum/deploy/authelia.yml.
+    # --- read-only family sharing ---
+    # Stammbaum (family.fdahle.de) has its rules for `group:family` in apps/stammbaum/deploy/authelia.yml
+    # (keep STAMMBAUM_EDITORS=felix in apps/stammbaum/.env so relatives are read-only).
 
-    # --- apps that are still on their own password, for the day they move behind Authelia ---
-    #
-    # Watchlist, Checkpoint, Regal, Backlog and Fernweh keep ONE library: whoever gets in may
-    # read, change, export and delete all of it (and Backlog's discovery spends Claude credit).
-    # So "only you", never a plain one_factor rule for everyone with an Authelia account.
-    # Also set AUTH_PROXY_USERS=felix in their .env: the app then lets nobody else in, even
-    # if a rule here is ever too wide. Stapel, Notizbuch and To-do keep each person's data
-    # apart; give them the people who should have an account (e.g. 'group:family').
-    #
-    # - domain: [watch.fdahle.de, games.fdahle.de, books.fdahle.de, read.fdahle.de]
-    #   subject: 'group:admin'
-    #   policy: one_factor
-    #
-    # Fernweh's share links work for people without an account (before its own rule):
-    # - domain: places.fdahle.de
+    # --- optional: a separate Stapel container for someone else (e.g. comics-papa.fdahle.de) ---
+    # Give that container its own data volume, port, and AUTH_PROXY_USERS=papa in its .env:
+    # - domain: comics-papa.fdahle.de
     #   resources:
-    #     - '^/share/'
-    #     - '^/api/public/share/'
-    #     - '^/assets/'
-    #     - '^/(icon\.svg|icon-(180|192|512|maskable-512)\.png|manifest\.webmanifest|sw\.js|theme-init\.js)$'
+    #     - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
     #   policy: bypass
-    # - domain: places.fdahle.de
-    #   subject: 'group:admin'
+    # - domain: comics-papa.fdahle.de
+    #   subject: 'user:papa'
     #   policy: one_factor
-    #
-    # To-do's calendar feed, like Stammtisch's (before the rule for tasks.fdahle.de):
-    # - domain: tasks.fdahle.de
-    #   resources: ['^/ics/', '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js)$']
-    #   policy: bypass
 
 # You are a user in the `admin` group (users_database.yml, hash with
 # `authelia crypto hash generate argon2`):

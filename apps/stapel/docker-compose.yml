@@ -20,8 +20,10 @@ services:
       GCD_PASSWORD: ${GCD_PASSWORD:-}
       GCD_BACKGROUND_PER_HOUR: ${GCD_BACKGROUND_PER_HOUR:-}
       COMICVINE_API_KEY: ${COMICVINE_API_KEY:-}
-      # Set to log in through Authelia instead of the own accounts (kit/README.md)
+      # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - stapel-data:/data

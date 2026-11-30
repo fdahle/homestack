@@ -13,11 +13,6 @@ import { createAuth } from '../server/kit/auth.js';
 
 const store = openDatabase();
 await createAuth({ users: store.users, cookie: 'notizbuch_session' }).ensureAdmin();
-const user = store.users.getUserByName(process.env.ADMIN_USER || 'admin');
-if (!user) {
-  console.log('No account to fill (ADMIN_PASSWORD not set?): no sample data');
-  process.exit(0);
-}
 if (store.db.prepare('SELECT COUNT(*) AS n FROM notes').get().n) {
   console.log('Sample data is there already (--fresh starts it over)');
   process.exit(0);
@@ -290,19 +285,19 @@ area('Arbeit', 2, ['Arbeit', 'Ideen']);
 
 let rejected = 0;
 for (let i = 0; i < changes.length; i += 400) {
-  const { answer } = store.notes.sync(user.id, { since: 0, changes: changes.slice(i, i + 400) });
+  const { answer } = store.notes.sync({ since: 0, changes: changes.slice(i, i + 400) });
   for (const r of answer.rejected) console.warn(`  not taken: ${r.kind} ${r.id} (${r.error})`);
   rejected += answer.rejected.length;
 }
 // Deleted for good, the way the trash does it
-store.notes.sync(user.id, { since: 0, changes: [{ kind: 'note', id: purged, base_seq: 0, patch: { purge: true } }] });
+store.notes.sync({ since: 0, changes: [{ kind: 'note', id: purged, base_seq: 0, patch: { purge: true } }] });
 
 // The files: written first, then recorded, like PUT /api/files/:id
 for (const f of files) {
   const id = randomUUID();
   writeFileSync(join(FILE_DIR, id), f.buffer);
-  store.notes.addFile(user.id, { id, note_id: f.noteId, name: f.name, type: f.type, size: f.buffer.length, width: f.width, height: f.height });
+  store.notes.addFile({ id, note_id: f.noteId, name: f.name, type: f.type, size: f.buffer.length, width: f.width, height: f.height });
 }
 
-console.log(`Sample data: ${changes.length - rejected - 2} notes (one of them deleted for good), 2 areas and ${files.length} files for ${user.username}`);
+console.log(`Sample data: ${changes.length - rejected - 2} notes (one of them deleted for good), 2 areas and ${files.length} files`);
 store.db.close();

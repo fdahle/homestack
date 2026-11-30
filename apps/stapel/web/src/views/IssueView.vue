@@ -13,7 +13,6 @@ const router = useRouter();
 
 const issue = ref(null);
 const variants = ref([]);
-const others = ref([]);
 const detailsError = ref(null);
 const loadError = ref('');
 const notes = ref('');
@@ -23,7 +22,6 @@ async function load() {
     const data = await api(`/issues/${props.id}`);
     issue.value = data.issue;
     variants.value = data.variants;
-    others.value = data.others;
     detailsError.value = data.detailsError;
     notes.value = data.issue.notes || '';
   } catch (err) {
@@ -156,10 +154,6 @@ async function deleteIssue() {
         <div class="rating" :aria-label="t('issue.rating')">
           <button v-for="n in 5" :key="n" :class="{ on: (issue.rating || 0) >= n }" :aria-label="`${n}`" @click="setRating(n)"><Icon name="star" /></button>
         </div>
-
-        <p v-for="o in others" :key="o.display_name" class="muted small">
-          {{ o.owned ? t('issue.otherOwns', { name: o.display_name }) : t('issue.otherRead', { name: o.display_name }) }}
-        </p>
       </div>
     </div>
 

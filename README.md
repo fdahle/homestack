@@ -1,6 +1,6 @@
 # Apps
 
-Small self-hosted apps I run for myself and my family. Each folder in `apps/` is a separate, self-contained app with its own `package.json`, Dockerfile, `docker-compose.yml` and README, so you can use any one of them on its own. Next to them: `kit/`, the design kit they share, and `deploy/`, how the server runs them.
+Small self-hosted personal apps I run for myself. Each folder in `apps/` is a separate, self-contained single-owner app with its own `package.json`, Dockerfile, `docker-compose.yml` and README, so you can run any one of them on its own. Next to them: `kit/`, the design kit they share, and `deploy/`, how the server runs them behind one Authelia login.
 
 The newer apps share a look and some code through the [design kit](kit/): one set of colours, components, login and icon style, made for the phone and for a computer. The kit is copied into each app that uses it (`node kit/sync.mjs`), so every app still builds from its own folder.
 
@@ -44,8 +44,8 @@ So that every app runs, deploys and gets maintained the same way:
 
 - **Folders:** `server/` (Express 5, the built-in `node:sqlite`), `web/` (Vue 3 + Vite) with the [design kit](kit/) copied into `web/src/kit` and `server/kit`, `scripts/make-icons.js`, `deploy/<domain>.conf` (nginx), `Dockerfile`, `docker-compose.yml`, `.env.example`, `README.md`.
 - **Commands:** `npm start` (the server, reads `.env`), `npm run dev` (the server with restarts), `npm run dev:web` (Vite with hot reload), `npm run build`, `npm test`, `npm run icons`.
-- **Settings:** `ADMIN_USER` / `ADMIN_PASSWORD` (your account), `AUTH_PROXY_SECRET` (login through Authelia instead), `DATA_DIR` (`/data` in Docker), `PORT` (the table above), `TZ`. Shared by all of them in `homestack.env` (optional, see [homestack.env.example](homestack.env.example)): `HOMESTACK_APPS`, the apps you run and their addresses, so they link to each other ([kit](kit/README.md#the-other-apps)).
-- **Login and look:** from the kit: one account per person, light/dark/automatic, phone and computer layouts, an icon in the shared style.
+- **Settings:** `ADMIN_USER` / `ADMIN_PASSWORD` (single-owner standalone login), `AUTH_PROXY_SECRET` / `AUTH_PROXY_USERS` (login through Authelia instead — or set `HOMESTACK_AUTH_PROXY_SECRET` / `HOMESTACK_AUTH_PROXY_USERS` once in `homestack.env`), `DATA_DIR` (`/data` in Docker), `PORT` (the table above), `TZ`. Shared by all of them in `homestack.env` (optional, see [homestack.env.example](homestack.env.example)): `HOMESTACK_APPS`, the apps you run and their addresses, so they link to each other ([kit](kit/README.md#the-other-apps)).
+- **Login and look:** from the kit: single-owner library (one Authelia login for all apps, or a single account when self-hosted standalone), light/dark/automatic, phone and computer layouts, an icon in the shared style. Read-only sharing where it makes sense (Fernweh share links, Stammbaum for family).
 - **Server:** `GET /healthz` answers without a login (Docker's health check); `node:24-alpine`, the server runs as the user `node`, data in the volume `/data`, the port only on `127.0.0.1`.
 - **Offline apps** (Notizbuch, To-do) keep everything on the device and sync through the kit (`offline.js`, `sync.js`).
 
@@ -63,7 +63,7 @@ node try.mjs todo --sample --fresh   # the sample data made again from scratch
 
 It installs what's missing, builds each app like the server does (service worker included, so offline works too) and starts it on its port. An app without a `.env` gets a local one with the account `felix` and a password, both printed at the end; an existing `.env` is used as it is. Data stays in each app's `data/` folder. Ctrl+C stops everything.
 
-**Sample data:** with `--sample`, an app runs on `data-sample/` instead, filled once by its `scripts/sample.js`: entries for the awkward cases too (overdue, empty, very long, a list with 200 items), with dates relative to today. It's on its own port, so the browser keeps the sample's offline copy and login apart from your own. `--fresh` throws `data-sample/` away and fills it again, e.g. after a change to the schema. The script only runs locally, never on the server, and the sample stays off the network: no TMDB, IGDB, Comic Vine or geocoding, made-up blogs that are never scanned, and Regal reads a small Calibre library of its own in `data-sample/calibre/`. Logins are the usual ones from `.env`, plus Stapel's two extra accounts (`anna` / `local-anna`, `tom` / `local-tom`), all printed at the end.
+**Sample data:** with `--sample`, an app runs on `data-sample/` instead, filled once by its `scripts/sample.js`: entries for the awkward cases too (overdue, empty, very long, a list with 200 items), with dates relative to today. It's on its own port, so the browser keeps the sample's offline copy and login apart from your own. `--fresh` throws `data-sample/` away and fills it again, e.g. after a change to the schema. The script only runs locally, never on the server, and the sample stays off the network: no TMDB, IGDB, Comic Vine or geocoding, made-up blogs that are never scanned, and Regal reads a small Calibre library of its own in `data-sample/calibre/`. Logins are the usual ones from `.env`, all printed at the end.
 
 ## Running them on a server
 
