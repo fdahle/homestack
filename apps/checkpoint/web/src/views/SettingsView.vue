@@ -1,55 +1,56 @@
 <script setup>
-import { onMounted, ref } from 'vue';
-import { api } from '../api.js';
+import { computed, onMounted } from 'vue';
 import { t } from '../i18n.js';
-import { fade, FADES, hasText, relativeDay } from '../util.js';
+import { fade, FADES, relativeDay } from '../util.js';
+import { loadSettings, settings } from '../settings.js';
 import TopBar from '../kit/components/TopBar.vue';
-import Icon from '../kit/components/Icon.vue';
-import AccountCards from '../kit/components/AccountCards.vue';
-import FadeSetting from '../kit/components/FadeSetting.vue';
+import SplitView from '../kit/components/SplitView.vue';
+import SettingsGroup from '../kit/components/SettingsGroup.vue';
+import SettingsRow from '../kit/components/SettingsRow.vue';
+import GeneralSettings from '../kit/components/GeneralSettings.vue';
 
-const igdb = ref(null);
-const steam = ref(null);
+// The settings as a list; IGDB and Steam open as a page, beside the list on a computer
+onMounted(loadSettings);
+const setFade = (value) => (fade.value = value);
 
-onMounted(async () => {
-  try {
-    const settings = await api('/settings');
-    igdb.value = settings.igdb;
-    steam.value = settings.steam;
-  } catch {
-    // shown as unknown
-  }
+const igdb = computed(() => {
+  const on = settings.value?.igdb;
+  if (on == null) return {};
+  return on ? { state: 'ok', value: 'IGDB' } : { state: 'off', value: t('settings.off') };
+});
+
+const steam = computed(() => {
+  const s = settings.value?.steam;
+  if (!s) return {};
+  if (!s.configured) return { state: 'off', value: t('settings.off') };
+  if (!s.last) return { state: 'off', value: t('settings.never') };
+  if (!s.last.ok) return { state: 'error', value: t('settings.failed') };
+  return { state: 'ok', value: s.waiting ? t('settings.steamWaiting', { n: s.waiting }) : relativeDay(s.last.at) };
 });
 </script>
 
 <template>
-  <TopBar :title="t('nav.settings')" sidebar-page back="/" />
-  <main>
-    <AccountCards>
-      <FadeSetting v-model="fade" :options="FADES.map((value) => ({ value, label: t(`settings.fades.${value}`) }))" :hint="t('settings.fadeHint')" />
-      <section class="card form">
-        <h2>{{ t('settings.igdb') }}</h2>
-        <p v-if="igdb" class="ok"><Icon name="check" />{{ t('settings.igdbOn') }}</p>
-        <p v-else-if="igdb === false" class="info warn-box">{{ t('settings.igdbOff') }}</p>
-        <p class="muted small">{{ t('settings.igdbCredit') }}</p>
-      </section>
+  <SplitView>
+    <TopBar :title="t('nav.settings')" sidebar-page back="/" />
+    <main>
+      <SettingsGroup title="Checkpoint">
+        <SettingsRow icon="eye" :label="t('account.fade')" :hint="t('account.fadeDevice')" stack>
+          <div class="segmented" role="radiogroup" :aria-label="t('account.fade')">
+            <button v-for="value in FADES" :key="value" type="button" role="radio" :class="{ active: fade === value }" :aria-checked="fade === value" @click="setFade(value)">
+              {{ t(`settings.fades.${value}`) }}
+            </button>
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
 
-      <section v-if="steam" class="card form">
-        <h2>{{ t('steam.title') }}</h2>
-        <template v-if="steam.configured">
-          <p v-if="steam.last?.ok" class="ok"><Icon name="check" />{{ t('steam.lastSync', { when: relativeDay(steam.last.at), total: steam.last.total }) }}</p>
-          <p v-else-if="steam.last" class="info warn-box">{{ hasText(`errors.${steam.last.error}`) ? t(`errors.${steam.last.error}`) : steam.last.message }}</p>
-          <p class="muted small">{{ steam.syncHours ? t('steam.howOften', { hours: steam.syncHours }) : t('steam.howManual') }}</p>
-          <div class="row-buttons"><RouterLink to="/steam" class="btn"><Icon name="download" />{{ steam.waiting ? t('steam.waiting', { n: steam.waiting }) : t('steam.open') }}</RouterLink></div>
-        </template>
-        <p v-else class="muted small">{{ t('steam.notConfigured') }}</p>
-      </section>
+      <SettingsGroup :title="t('account.connections')">
+        <SettingsRow icon="search" :label="t('settings.igdb')" v-bind="igdb" to="/settings/igdb" />
+        <SettingsRow icon="download" :label="t('steam.title')" v-bind="steam" to="/settings/steam" />
+      </SettingsGroup>
 
-      <section class="card form">
-        <h2>{{ t('settings.export') }}</h2>
-        <p class="muted small">{{ t('settings.exportHint') }}</p>
-        <div class="row-buttons"><a class="btn" href="/api/export.json" download><Icon name="download" />{{ t('settings.exportButton') }}</a></div>
-      </section>
-    </AccountCards>
-  </main>
+      <GeneralSettings>
+        <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
+      </GeneralSettings>
+    </main>
+  </SplitView>
 </template>

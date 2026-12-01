@@ -18,7 +18,17 @@ export const router = createRouter({
     { path: '/steam', name: 'steam', component: () => import('./views/SteamView.vue') },
     { path: '/next', name: 'next', component: () => import('./views/NextView.vue') },
     { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue') },
-    { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('./views/SettingsView.vue'),
+      children: [
+        { path: 'igdb', name: 'settings-igdb', component: () => import('./views/settings/IgdbSettings.vue') },
+        { path: 'steam', name: 'settings-steam', component: () => import('./views/settings/SteamSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

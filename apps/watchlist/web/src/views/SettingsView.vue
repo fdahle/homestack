@@ -4,12 +4,15 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { compareText, countryName, errorText, fade, FADES, lastMode, PATHS, replaceServerSettings, serverSettings, showToast } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
-import Icon from '../kit/components/Icon.vue';
-import AccountCards from '../kit/components/AccountCards.vue';
-import FadeSetting from '../kit/components/FadeSetting.vue';
+import SplitView from '../kit/components/SplitView.vue';
+import SettingsGroup from '../kit/components/SettingsGroup.vue';
+import SettingsRow from '../kit/components/SettingsRow.vue';
+import GeneralSettings from '../kit/components/GeneralSettings.vue';
 
+// The settings as a list; TMDB opens as a page, beside the list on a computer
 const settings = ref(null);
 const regions = ref([]);
+const setFade = (value) => (fade.value = value);
 
 onMounted(async () => {
   try {
@@ -48,44 +51,42 @@ async function saveSettings(body) {
     return false;
   }
 }
+
+const tmdb = computed(() => {
+  if (!settings.value) return {};
+  return settings.value.tmdb ? { state: 'ok', value: 'TMDB' } : { state: 'off', value: t('settings.off') };
+});
 </script>
 
 <template>
-  <TopBar :title="t('nav.settings')" sidebar-page :back="PATHS[lastMode].library" />
-  <main>
-    <AccountCards>
-      <FadeSetting v-model="fade" :options="FADES.map((value) => ({ value, label: t(`settings.fades.${value}`) }))" :hint="t('settings.fadeHint')" />
-      <section v-if="settings" class="card form">
-        <h2>{{ t('settings.spoilers') }}</h2>
-        <label class="check-label">
-          <input type="checkbox" :checked="settings.hideSpoilers" @change="setHideSpoilers($event.target)" />
-          {{ t('settings.hideSpoilers') }}
-        </label>
-        <p class="muted small">{{ t('settings.spoilersHint') }}</p>
-      </section>
-      <section class="card form">
-        <h2>{{ t('settings.tmdb') }}</h2>
-        <p v-if="settings?.tmdb" class="ok"><Icon name="check" />{{ t('settings.tmdbOn', { language: settings.language }) }}</p>
-        <p v-else-if="settings && !settings.tmdb" class="info warn-box">{{ t('settings.tmdbOff') }}</p>
-        <label v-if="settings?.tmdb">
-          <span>{{ t('settings.region') }}</span>
-          <select :value="settings.region" @change="saveSettings({ region: $event.target.value })">
+  <SplitView>
+    <TopBar :title="t('nav.settings')" sidebar-page :back="PATHS[lastMode].library" />
+    <main>
+      <SettingsGroup title="Watchlist">
+        <SettingsRow icon="eye" :label="t('account.fade')" :hint="t('account.fadeDevice')" stack>
+          <div class="segmented" role="radiogroup" :aria-label="t('account.fade')">
+            <button v-for="value in FADES" :key="value" type="button" role="radio" :class="{ active: fade === value }" :aria-checked="fade === value" @click="setFade(value)">
+              {{ t(`settings.fades.${value}`) }}
+            </button>
+          </div>
+        </SettingsRow>
+        <SettingsRow v-if="settings" icon="info" :label="t('settings.hideSpoilers')" :hint="t('settings.spoilersShort')">
+          <input type="checkbox" :checked="settings.hideSpoilers" :aria-label="t('settings.hideSpoilers')" @change="setHideSpoilers($event.target)" />
+        </SettingsRow>
+        <SettingsRow v-if="settings?.tmdb" icon="play" :label="t('settings.region')" :hint="t('settings.regionShort')">
+          <select :value="settings.region" :aria-label="t('settings.region')" @change="saveSettings({ region: $event.target.value })">
             <option v-for="r in regionChoices" :key="r.code" :value="r.code">{{ r.name }}</option>
           </select>
-        </label>
-        <p v-if="settings?.tmdb" class="muted small">{{ t('settings.regionHint') }}</p>
-        <p class="muted small">
-          {{ t('settings.tmdbCredit') }}
-          <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">themoviedb.org</a>
-        </p>
-        <p class="muted small">{{ t('settings.justwatchCredit') }}</p>
-      </section>
+        </SettingsRow>
+      </SettingsGroup>
 
-      <section class="card form">
-        <h2>{{ t('settings.export') }}</h2>
-        <p class="muted small">{{ t('settings.exportHint') }}</p>
-        <div class="row-buttons"><a class="btn" href="/api/export.json" download><Icon name="download" />{{ t('settings.exportButton') }}</a></div>
-      </section>
-    </AccountCards>
-  </main>
+      <SettingsGroup :title="t('account.connections')">
+        <SettingsRow icon="search" :label="t('settings.tmdb')" v-bind="tmdb" to="/einstellungen/tmdb" />
+      </SettingsGroup>
+
+      <GeneralSettings account="/einstellungen/konto">
+        <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
+      </GeneralSettings>
+    </main>
+  </SplitView>
 </template>

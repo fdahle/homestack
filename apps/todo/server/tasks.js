@@ -82,13 +82,12 @@ export function createTaskStore(db) {
     CREATE INDEX IF NOT EXISTS tasks_open ON tasks (done_at, due_date);
   `);
 
-  const engine = createSync(db, {
-    kinds: {
-      task: { table: 'tasks', clean: cleanTaskPatch, json: ['repeat', 'subtasks', 'people'], bool: ['remind'], out: taskOut },
-      list: { table: 'lists', clean: cleanListPatch, out: listOut },
-      area: areaKind(db, { member: listId }),
-    },
-  });
+  const kinds = {
+    task: { table: 'tasks', clean: cleanTaskPatch, json: ['repeat', 'subtasks', 'people'], bool: ['remind'], out: taskOut },
+    list: { table: 'lists', clean: cleanListPatch, out: listOut },
+    area: areaKind(db, { member: listId }),
+  };
+  const engine = createSync(db, { kinds });
 
   // POST /api/sync (kit/sync.js)
   const sync = (body) => engine.sync(body).answer;
@@ -152,7 +151,13 @@ export function createTaskStore(db) {
     };
   }
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy };
+  // GET /api/export.json: the lists, tasks and areas, as devices get them, without the trash
+  function exportAll() {
+    const live = ({ table, out }) => db.prepare(`SELECT * FROM ${table} WHERE deleted_at IS NULL AND purged = 0 ORDER BY created_at`).all().map(out);
+    return { lists: live(kinds.list), tasks: live(kinds.task), areas: live(kinds.area) };
+  }
+
+  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, exportAll };
 }
 
 // --- checking what devices send ---

@@ -12,7 +12,16 @@ export const router = createRouter({
     { path: '/blog/:id/settings', name: 'blog-settings', component: () => import('./views/BlogSettingsView.vue'), props: true },
     { path: '/add', name: 'add', component: () => import('./views/AddView.vue') },
     { path: '/discover', name: 'discover', component: () => import('./views/DiscoverView.vue') },
-    { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('./views/SettingsView.vue'),
+      children: [
+        { path: 'mark', name: 'settings-mark', component: () => import('./views/settings/MarkSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     // The bookmarklet (/mark?url=…) and the share target on Android (/share?url=…&text=…)
     { path: '/mark', name: 'mark', component: () => import('./views/MarkView.vue') },
     { path: '/share', name: 'share', component: () => import('./views/MarkView.vue') },

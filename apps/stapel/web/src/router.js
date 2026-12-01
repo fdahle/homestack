@@ -14,7 +14,16 @@ export const router = createRouter({
     { path: '/add', name: 'add', component: () => import('./views/AddView.vue') },
     { path: '/scan', name: 'scan', component: () => import('./views/ScanView.vue') },
     { path: '/wishlist', name: 'wishlist', component: () => import('./views/WishlistView.vue') },
-    { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('./views/SettingsView.vue'),
+      children: [
+        { path: 'sources', name: 'settings-sources', component: () => import('./views/settings/SourcesSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

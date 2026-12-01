@@ -1,61 +1,51 @@
 <script setup>
-import { onMounted, ref } from 'vue';
-import { api, session } from '../api.js';
+import { computed, onMounted } from 'vue';
 import { t } from '../i18n.js';
 import { fade, FADES } from '../util.js';
+import { loadSystem, system } from '../settings.js';
 import TopBar from '../kit/components/TopBar.vue';
-import AccountCards from '../kit/components/AccountCards.vue';
-import FadeSetting from '../kit/components/FadeSetting.vue';
+import SplitView from '../kit/components/SplitView.vue';
+import SettingsGroup from '../kit/components/SettingsGroup.vue';
+import SettingsRow from '../kit/components/SettingsRow.vue';
+import GeneralSettings from '../kit/components/GeneralSettings.vue';
 
-const system = ref(null);
+// The settings as a list; the data sources open as a page, beside the list on a computer
+onMounted(loadSystem);
+const setFade = (value) => (fade.value = value);
 
-onMounted(async () => {
-  system.value = await api('/system');
+// GCD always; all set up when Comic Vine has its key and GCD an account
+const sources = computed(() => {
+  const s = system.value;
+  if (!s) return {};
+  const names = s.comicvine.enabled ? 'GCD, Comic Vine' : 'GCD';
+  return { state: s.comicvine.enabled && s.gcd.account && !s.gcd.cooldownUntil ? 'ok' : 'warn', value: names };
 });
-
-const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString(session.user?.lang || 'de', { hour: '2-digit', minute: '2-digit' }) : '');
 </script>
 
 <template>
-  <TopBar :title="t('nav.settings')" sidebar-page back="/" />
-  <main class="settings">
-    <AccountCards>
-    <FadeSetting v-model="fade" :options="FADES.map((value) => ({ value, label: t(`settings.fades.${value}`) }))" :hint="t('settings.fadeHint')" />
+  <SplitView>
+    <TopBar :title="t('nav.settings')" sidebar-page back="/" />
+    <main>
+      <SettingsGroup title="Stapel">
+        <SettingsRow icon="eye" :label="t('account.fade')" :hint="t('account.fadeDevice')" stack>
+          <div class="segmented" role="radiogroup" :aria-label="t('account.fade')">
+            <button v-for="value in FADES" :key="value" type="button" role="radio" :class="{ active: fade === value }" :aria-checked="fade === value" @click="setFade(value)">
+              {{ t(`settings.fades.${value}`) }}
+            </button>
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
 
-    <section class="card form">
-      <h2>{{ t('settings.export') }}</h2>
-      <p class="muted small">{{ t('settings.exportHint') }}</p>
-      <div class="row-buttons">
-        <a class="btn" href="/api/export.csv" download>CSV</a>
-        <a class="btn" href="/api/export.json" download>JSON</a>
-      </div>
-    </section>
+      <SettingsGroup :title="t('account.connections')">
+        <SettingsRow icon="search" :label="t('settings.gcd')" v-bind="sources" to="/settings/sources" />
+      </SettingsGroup>
 
-    <section v-if="system" class="card form">
-      <h2>{{ t('settings.gcd') }}</h2>
-      <p class="muted small">{{ t('settings.gcdHint') }}</p>
-      <dl class="facts">
-        <dt>{{ t('settings.comicvine') }}</dt><dd :class="system.comicvine.enabled ? 'ok' : 'warn'">{{ system.comicvine.enabled ? t('settings.comicvineYes') : t('settings.comicvineNo') }}</dd>
-        <template v-if="system.comicvine.enabled"><dt>{{ t('settings.cvWaiting') }}</dt><dd>{{ system.comicvine.waiting }}</dd></template>
-        <dt>{{ t('settings.account') }}</dt><dd :class="system.gcd.account ? 'ok' : 'warn'">{{ system.gcd.account ? t('settings.accountYes') : t('settings.accountNo') }}</dd>
-        <dt>{{ t('settings.backgroundRate') }}</dt><dd>{{ t('settings.perHour', { n: system.gcd.backgroundPerHour }) }}</dd>
-        <dt>{{ t('settings.requestsHour') }}</dt><dd>{{ system.gcd.hour }} / {{ system.gcd.limits.hour }}</dd>
-        <dt>{{ t('settings.requestsDay') }}</dt><dd>{{ system.gcd.day }} / {{ system.gcd.limits.day }}</dd>
-        <dt>{{ t('settings.pendingDetails') }}</dt><dd>{{ system.worker.pending }}</dd>
-        <dt>{{ t('settings.storedCovers') }}</dt><dd>{{ system.covers }}</dd>
-        <template v-if="system.gcd.cooldownUntil"><dt>{{ t('settings.pausedUntil') }}</dt><dd>{{ fmtTime(system.gcd.cooldownUntil) }}</dd></template>
-      </dl>
-      <p v-if="!system.comicvine.enabled" class="muted small">
-        {{ t('settings.comicvineHint') }}
-        <a href="https://comicvine.gamespot.com/api/" target="_blank" rel="noopener">comicvine.gamespot.com</a>
-      </p>
-      <p v-if="!system.gcd.account" class="muted small">
-        {{ t('settings.accountHint') }}
-        <a href="https://www.comics.org/accounts/register/" target="_blank" rel="noopener">comics.org</a>
-      </p>
-      <p class="muted small">{{ t('settings.attribution') }}</p>
-    </section>
-
-    </AccountCards>
-  </main>
+      <GeneralSettings>
+        <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportHint')">
+          <a class="btn small" href="/api/export.csv" download>CSV</a>
+          <a class="btn small" href="/api/export.json" download>JSON</a>
+        </SettingsRow>
+      </GeneralSettings>
+    </main>
+  </SplitView>
 </template>

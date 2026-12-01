@@ -5,7 +5,30 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: () => import('../views/LoginView.vue') },
-    { path: '/', component: () => import('../views/MapView.vue'), meta: { requiresAuth: true } },
+    {
+      path: '/',
+      component: () => import('../views/MapView.vue'),
+      meta: { requiresAuth: true },
+      // The settings, as in every homestack app: a list with its pages beside it on a computer.
+      // They lie over the map (MapView shows them), which stays loaded underneath.
+      children: [
+        {
+          path: 'settings',
+          component: () => import('../views/SettingsView.vue'),
+          children: [
+            { path: 'start', component: () => import('../views/settings/StartSettings.vue') },
+            { path: 'map-style', component: () => import('../views/settings/StyleSettings.vue') },
+            { path: 'nearby', component: () => import('../views/settings/NearbySettings.vue') },
+            { path: 'trash', component: () => import('../views/settings/TrashSettings.vue') },
+            { path: 'routing', component: () => import('../views/settings/RoutingSettings.vue') },
+            { path: 'stammtisch', component: () => import('../views/settings/StammtischSettings.vue') },
+            { path: 'import', component: () => import('../views/settings/ImportSettings.vue') },
+            { path: 'export', component: () => import('../views/settings/ExportSettings.vue') },
+            { path: 'account', component: () => import('../kit/components/AccountPage.vue') },
+          ],
+        },
+      ],
+    },
     { path: '/share/:token', component: () => import('../views/ShareView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

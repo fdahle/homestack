@@ -18,6 +18,7 @@ Small things you want to do every day (water, stretching, vitamin D …), set up
 - **Rough numbers.** Claude estimates kcal and protein (± 15 % is fine) and rates the meal good / okay / poor with a short reason. Correct any number with a tap; your numbers win (`estimate: manual`).
 - **Your meal library.** Every meal you logged is remembered. While you type, the ones you had before come up, and one tap copies their numbers without asking Claude again. With the field empty, your usual meals for that time of day show as chips. A slot you haven't filled yet offers **"Wie gestern"**.
 - **The day:** kcal against a **range** (base + the goal's offset, from 10 % below to 5 % above), never a countdown. Protein is measured against your weight × g/kg. Food quality is weighted by kcal, so a coffee doesn't count like a dinner.
+- **Export**: meals, sports and sessions, weight, habits, Garmin's days and the target (not the trash) as a JSON file, in the settings (`GET /api/export.json`).
 
 Only the meal's text and its slot go to Anthropic (`ANTHROPIC_API_KEY`, model `AI_MODEL`, by default `claude-opus-5-5` at low effort). Without a key, Puls works the same and you enter the numbers yourself. A meal written offline waits and is estimated once you're online.
 

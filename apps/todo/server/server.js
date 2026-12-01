@@ -87,6 +87,13 @@ app.patch('/api/settings', (req, res) => {
   res.json(settings());
 });
 
+// Everything you have, as a file
+app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // your tasks: no copy in any cache
+  res.attachment(`todo-${new Date().toISOString().slice(0, 10)}.json`)
+    .json({ app: 'todo', exportedAt: new Date().toISOString(), ...store.tasks.exportAll() });
+});
+
 // A new secret address: the old one stops working
 app.post('/api/settings/ics-token', (req, res) => {
   store.resetIcsToken();

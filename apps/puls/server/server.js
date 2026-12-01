@@ -50,6 +50,15 @@ const settings = () => ({ trashDays: TRASH_DAYS, ai: aiEnabled(), target: store.
 
 app.get('/api/settings', (req, res) => res.json(settings()));
 
+// Everything you have, as a file: meals, sports and sessions, measurements, habits, Garmin's days
+// (as devices get them, without the trash), and the target
+app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // your health data: no copy in any cache
+  const items = Object.fromEntries(store.puls.kinds.map((kind) => [`${kind}s`, store.puls.live(kind)]));
+  res.attachment(`puls-${new Date().toISOString().slice(0, 10)}.json`)
+    .json({ app: 'puls', exportedAt: new Date().toISOString(), target: store.target(), ...items });
+});
+
 app.patch('/api/settings', (req, res) => {
   if (req.body.target !== undefined) store.setTarget(req.body.target);
   res.json(settings());

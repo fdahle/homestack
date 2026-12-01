@@ -1,16 +1,16 @@
 /* Copied from kit/web/apps.css by kit/sync.mjs. Change it there, not here. */
 /* The other homestack apps and the header's right end (AppSwitcher.vue and HeaderCorner.vue
    import this, so every app that shows them has it, Fernweh and Stammbaum too, which don't load
-   base.css): a grid of icons in the settings, and the gear and the apps icon at the top right,
-   the apps opening below. Colours from tokens.css. */
+   base.css): the gear and the apps icon at the top right, the apps opening below as a grid
+   of icons. Colours from tokens.css. */
 .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .app-tile { text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: 12px; color: var(--text); font-size: 0.82rem; font-weight: 550; text-align: center; }
 .app-tile:hover { background: color-mix(in srgb, var(--line) 55%, transparent); }
 .app-tile img, .app-letter { width: 40px; height: 40px; border-radius: 10px; }
 .app-letter { display: grid; place-items: center; color: #fff; font-size: 1.2rem; font-weight: 700; }
 .app-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-switcher.switcher-menu { position: relative; }
-.app-switcher.switcher-menu .app-grid {
+.app-switcher { position: relative; }
+.app-switcher .app-grid {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;

@@ -164,3 +164,7 @@ export function scrollBehavior(to, from, saved) {
   if (sameSplit && wide.value) return false;
   return saved || { top: 0 };
 }
+
+// Whether the device has a network right now (the browser's guess), for what only works online
+export const online = ref(globalThis.navigator?.onLine !== false);
+if (typeof window !== 'undefined') for (const e of ['online', 'offline']) window.addEventListener(e, () => (online.value = navigator.onLine));

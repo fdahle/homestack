@@ -14,8 +14,6 @@ export function useModals() {
   const manageType = ref('category')
   const manageItem = ref(null)
 
-  const settingsOpen = ref(false)
-
   const markerTableOpen = ref(false)
 
   const csvImportOpen = ref(false)
@@ -72,7 +70,6 @@ export function useModals() {
     manageOpen,
     manageType,
     manageItem,
-    settingsOpen,
     markerTableOpen,
     csvImportOpen,
     closeModal,

@@ -28,7 +28,19 @@ export const router = createRouter({
     // A new note, and one shared from another app (manifest share_target)
     { path: '/new', name: 'new', component: NewNoteView },
     { path: '/share', name: 'share', component: NewNoteView },
-    { path: '/settings', name: 'settings', component: SettingsView },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: SettingsView,
+      children: [
+        { path: 'labels', name: 'settings-labels', component: () => import('./views/settings/LabelsSettings.vue') },
+        { path: 'areas', name: 'settings-areas', component: () => import('./views/settings/AreasSettings.vue') },
+        { path: 'device', name: 'settings-device', component: () => import('./views/settings/DeviceSettings.vue') },
+        { path: 'import', name: 'settings-import', component: () => import('./views/settings/ImportSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

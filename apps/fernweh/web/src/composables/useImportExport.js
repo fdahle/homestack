@@ -281,7 +281,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       try {
         const data = JSON.parse(ev.target.result)
         if (data?.type === 'backup') throw new Error('Use Restore for backup files')
-        if (isGeoJson(data)) throw new Error('this is GeoJSON; import it with "Places file…"')
+        if (isGeoJson(data)) throw new Error('this is GeoJSON; import it under "Places from other apps"')
         if (data?.version != null && ![1,2,3,4,5].includes(data.version)) throw new Error('Unsupported export version')
         const list = Array.isArray(data) ? data : data.markers
         if (!Array.isArray(list)) throw new Error('Expected an array of markers')

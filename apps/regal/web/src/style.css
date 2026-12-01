@@ -263,7 +263,6 @@
 .sync-result { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 0.9rem; }
 .sync-result ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.85rem; }
 .setting-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.setting-row input { width: 7em; }
 
 @media (min-width: 1024px) {
   /* Book covers are taller than game covers: a little narrower tiles fit more in a row */

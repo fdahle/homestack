@@ -66,7 +66,6 @@ const needsForm = computed(() => g.value && !g.value.mfaPending && (!g.value.con
 
 <template>
   <section class="card form garmin-card">
-    <h2><Icon name="pulse" />Garmin</h2>
     <p class="muted small">{{ t('garmin.how') }}</p>
 
     <p v-if="!g" class="muted small">{{ t('day.loading') }}</p>

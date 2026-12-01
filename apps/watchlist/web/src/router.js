@@ -50,7 +50,16 @@ export const router = createRouter({
     { path: '/serien/neu', name: 'series-add', component: add, props: shows, meta: { ...shows, page: 'add' } },
     { path: '/serien/statistik', name: 'series-stats', component: () => import('./views/SeriesStatsView.vue'), meta: { ...shows, page: 'stats' } },
 
-    { path: '/einstellungen', name: 'settings', component: () => import('./views/SettingsView.vue') },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/einstellungen',
+      name: 'settings',
+      component: () => import('./views/SettingsView.vue'),
+      children: [
+        { path: 'tmdb', name: 'settings-tmdb', component: () => import('./views/settings/TmdbSettings.vue') },
+        { path: 'konto', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue'), props: { back: '/einstellungen' } },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

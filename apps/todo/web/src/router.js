@@ -32,7 +32,19 @@ export const router = createRouter({
     withTasks('/list/:listId', 'list', ListView),
     // A task from what another homestack app handed over (Notizbuch's "Als Aufgabe")
     { path: '/new', name: 'new', component: NewTaskView },
-    { path: '/settings', name: 'settings', component: SettingsView },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: SettingsView,
+      children: [
+        { path: 'areas', name: 'settings-areas', component: () => import('./views/settings/AreasSettings.vue') },
+        { path: 'reminders', name: 'settings-reminders', component: () => import('./views/settings/RemindersSettings.vue') },
+        { path: 'calendar', name: 'settings-calendar', component: () => import('./views/settings/CalendarSettings.vue') },
+        { path: 'device', name: 'settings-device', component: () => import('./views/settings/DeviceSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

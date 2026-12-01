@@ -18,7 +18,18 @@ export const router = createRouter({
     { path: '/book/:id/lesehilfe', name: 'reader', component: () => import('./views/ReaderView.vue'), props: true },
     { path: '/add', name: 'add', component: () => import('./views/AddView.vue') },
     { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue') },
-    { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('./views/SettingsView.vue'),
+      children: [
+        { path: 'calibre', name: 'settings-calibre', component: () => import('./views/settings/CalibreSettings.vue') },
+        { path: 'reader', name: 'settings-reader', component: () => import('./views/settings/ReaderSettings.vue') },
+        { path: 'catalogs', name: 'settings-catalogs', component: () => import('./views/settings/CatalogSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

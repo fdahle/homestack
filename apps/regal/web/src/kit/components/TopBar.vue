@@ -9,7 +9,8 @@ import Icon from './Icon.vue';
 import HeaderCorner from './HeaderCorner.vue';
 
 // back: true or the page to go to when there is no history to go back to.
-// Beside a list (SplitView on a wide screen) the back button closes the entry instead.
+// Beside a list (SplitView on a wide screen) the back button closes the entry instead
+// (not on the list itself: a settings list with its pages beside it).
 // sidebarPage: a page the navigation links to (settings): on a computer the bar at the top is the
 // way back, so the back button only shows on the phone.
 // A page the navigation leads to (a tab, settings) is already named by the bar at the top on a
@@ -38,7 +39,7 @@ function goBack() {
     <h1>{{ title }}</h1>
     <div class="actions">
       <slot />
-      <button v-if="back && inPane && wide" class="icon-btn" :aria-label="t('close')" :title="`${t('close')} (Esc)`" @click="goBack"><Icon name="close" /></button>
+      <button v-if="back && inPane && wide && !sidebarPage" class="icon-btn" :aria-label="t('close')" :title="`${t('close')} (Esc)`" @click="goBack"><Icon name="close" /></button>
       <HeaderCorner v-if="corner" :class="{ 'phone-only': shell.nav === 'top' }" :to="corner.to" :active="onSettings" />
     </div>
   </header>

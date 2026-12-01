@@ -104,7 +104,7 @@
 
       <!-- Settings and the other homestack apps, at the top right like in every app -->
       <div class="map-corner">
-        <HeaderCorner @settings="handleOpenSettings" />
+        <HeaderCorner to="/settings" :active="settingsOpen" />
       </div>
 
       <!-- Share -->
@@ -211,15 +211,12 @@
       @close="statsOpen = false"
     />
 
-    <SettingsModal
-      v-if="settingsOpen"
-      :current="currentMapView"
-      @close="settingsOpen = false"
-      @tile-change="applyTileLayer"
-      @cluster-change="(v) => reconfigureClustering(v, markersStore.filtered)"
-      @open-marker-table="settingsOpen = false; markerTableOpen = true"
-      @open-csv-import="settingsOpen = false; csvImportOpen = true"
-    />
+    <!-- The settings (a child route), over the map, which stays loaded underneath -->
+    <RouterView v-slot="{ Component }">
+      <div v-if="Component" class="kit-page settings-layer">
+        <component :is="Component" />
+      </div>
+    </RouterView>
 
     <MarkerTableModal
       v-if="markerTableOpen"
@@ -241,7 +238,8 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { loadSettings } from '../utils/settings.js'
 import { COLOR_MODES, tileOptions, tooltipText, validTileKey } from '../utils/mapStyle.js'
 import AppIcon from '../components/AppIcon.vue'
@@ -253,7 +251,6 @@ import { useCollectionsStore } from '../stores/collections.js'
 import { usePersonsStore } from '../stores/persons.js'
 import MarkerModal from '../components/MarkerModal.vue'
 import ManageModal from '../components/ManageModal.vue'
-import SettingsModal from '../components/SettingsModal.vue'
 import HeaderCorner from '../kit/components/HeaderCorner.vue'
 import StatsModal from '../components/StatsModal.vue'
 import LocationPanel from '../components/LocationPanel.vue'
@@ -292,9 +289,7 @@ const getMap = () => map
 let csvPreviewLayer = null
 const undoStack = ref([])
 
-// Settings state (stays in MapView — it needs direct map access)
 const savedSettings = ref(null)
-const currentMapView = ref({ lat: 20, lng: 0, zoom: 2 })
 let tileLayer = null
 
 // Color mode dropdown
@@ -567,7 +562,7 @@ const { renderMarkers, initClusterGroup, reconfigureClustering } = useMarkerLaye
 })
 const {
   modalOpen, editingMarker, pendingLatLng, markerSuggestedLabel, markerPrefill,
-  manageOpen, manageType, manageItem, settingsOpen, markerTableOpen, csvImportOpen,
+  manageOpen, manageType, manageItem, markerTableOpen, csvImportOpen,
   closeModal, openManageModal, openMarkerModal, openNewMarkerModal,
   onMarkerSave, onMarkerDelete,
 } = useModals()
@@ -581,7 +576,7 @@ watch(sidebarOpen, (open) => {
 
 // Push a history entry when any modal or the location panel opens so the back gesture can close it.
 watch(
-  () => modalOpen.value || manageOpen.value || settingsOpen.value || statsOpen.value || markerTableOpen.value || csvImportOpen.value || shareOpen.value || locationPanelOpen.value,
+  () => modalOpen.value || manageOpen.value || statsOpen.value || markerTableOpen.value || csvImportOpen.value || shareOpen.value || locationPanelOpen.value,
   (anyOpen, wasOpen) => {
     if (anyOpen && !wasOpen) history.pushState({ ...history.state, mapperModal: true }, '')
     if (!anyOpen && wasOpen && history.state?.mapperModal) history.back()
@@ -591,7 +586,6 @@ watch(
 function handlePopState() {
   if (modalOpen.value) { closeModal(); return }
   if (manageOpen.value) { manageOpen.value = false; return }
-  if (settingsOpen.value) { settingsOpen.value = false; return }
   if (statsOpen.value) { statsOpen.value = false; return }
   if (markerTableOpen.value) { markerTableOpen.value = false; return }
   if (csvImportOpen.value) { csvImportOpen.value = false; return }
@@ -704,6 +698,7 @@ watch(csvPreviewMarkers, (markers) => {
 }, { deep: true })
 
 function onKeyDown(e) {
+  if (settingsOpen.value) return
   if (e.key === 'Escape') {
     if (moveTarget.value) cancelMove()
     else if (addMode.value) addMode.value = false
@@ -726,13 +721,39 @@ function handleSaveAsMarker({ latlng, suggestedLabel, prefill }) {
   openNewMarkerModal(latlng, suggestedLabel || '', prefill)
 }
 
-function handleOpenSettings() {
-  if (map) {
-    const c = map.getCenter()
-    currentMapView.value = { lat: +c.lat.toFixed(5), lng: +c.lng.toFixed(5), zoom: map.getZoom() }
-  }
-  settingsOpen.value = true
+// The settings: a route over the map (router/index.js). Closing goes back in the history to where
+// they were opened from, so the back gesture doesn't bring them back; opened from a link, it goes
+// to the map. Their pages reach the map through this.
+const route = useRoute()
+const router = useRouter()
+const settingsOpen = computed(() => route.matched.length > 1)
+let settingsEntry = null // the history position of the map before the settings
+watch(settingsOpen, (open, was) => {
+  if (open && !was) settingsEntry = history.state?.back ? history.state.position - 1 : null
+})
+function closeSettings() {
+  const here = history.state?.position
+  if (settingsEntry != null && here > settingsEntry) router.go(settingsEntry - here)
+  else router.replace('/')
 }
+// Opens a dialog of the map once the settings are gone. A tick later: going back is a popstate,
+// which handlePopState also hears, after the route changed, and would close the dialog again.
+function leaveSettingsFor(open) {
+  const stop = watch(settingsOpen, (still) => { if (!still) { stop(); setTimeout(open) } })
+  closeSettings()
+}
+provide('fernwehMap', {
+  view() {
+    if (!map) return null
+    const c = map.getCenter()
+    return { lat: +c.lat.toFixed(5), lng: +c.lng.toFixed(5), zoom: map.getZoom() }
+  },
+  setTile: applyTileLayer,
+  setCluster: (on) => reconfigureClustering(on, markersStore.filtered),
+  close: closeSettings,
+  openMarkerTable: () => leaveSettingsFor(() => { markerTableOpen.value = true }),
+  openPlacesImport: () => leaveSettingsFor(() => { csvImportOpen.value = true }),
+})
 
 
 watch(displayMarkers, (markers) => {
@@ -782,6 +803,10 @@ watch(() => markersStore.routeRevision, () => { undoStack.value = [] })
 </script>
 
 <style scoped>
+/* The settings over the map, in the kit's look (.kit-page: virtual:kit-page.css, see vite.config.js);
+   above the map's buttons and panels, below its dialogs and the session banner */
+.settings-layer { position: fixed; inset: 0; z-index: 2000; overflow-y: auto; overscroll-behavior: contain; }
+
 /* Below the search bar, clear of the right-hand buttons; under the dropdowns (z-index 1000+). */
 .map-status-stack {
   position: absolute;

@@ -54,6 +54,18 @@ test('bad changes are rejected one by one', () => {
   assert.deepEqual(r.rejected.map((x) => x.error), ['bad_due_date', 'bad_kind', 'bad_name']);
 });
 
+test('the export has the lists, tasks and areas, not the trash', () => {
+  const { store } = setup();
+  const [keep, gone, list] = [randomUUID(), randomUUID(), randomUUID()];
+  store.tasks.sync({ changes: [task(keep, { subtasks: [{ id: 'a', title: 'Teil', done: true }] }), task(gone), { kind: 'list', id: list, patch: { name: 'Haushalt' } }] });
+  store.tasks.sync({ changes: [{ kind: 'task', id: gone, patch: { deleted_at: at } }] });
+  const out = store.tasks.exportAll();
+  assert.deepEqual(out.tasks.map((t) => t.id), [keep]);
+  assert.deepEqual(out.tasks[0].subtasks, [{ id: 'a', title: 'Teil', done: true }]);
+  assert.deepEqual(out.lists.map((l) => l.name), ['Haushalt']);
+  assert.deepEqual(out.areas, []);
+});
+
 test('deleted tasks go for good after the trash days', () => {
   const { store } = setup();
   const old = randomUUID();

@@ -1,15 +1,17 @@
 <script setup>
-import { computed, nextTick, provide, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, inject, nextTick, provide, ref, unref, watch } from 'vue';
+import { useRoute, useRouter, viewDepthKey } from 'vue-router';
 import { useShortcut, wide } from '../util.js';
 
 // A list page with its entries as child routes. On a computer the open entry shows
 // beside the list; on the phone it replaces the list (which stays alive, filters and all).
-// Use it in a top-level route that has children: { path: '/', component: List, children: [{ path: 'game/:id', … }] }
+// Use it in a route that has children: { path: '/', component: List, children: [{ path: 'game/:id', … }] }
+// (usually a top-level one; Fernweh's settings are a child of the map, so it counts from its own level).
 const route = useRoute();
 const router = useRouter();
 const pane = ref(null);
-const hasDetail = computed(() => route.matched.length > 1);
+const depth = unref(inject(viewDepthKey, 1));
+const hasDetail = computed(() => route.matched.length > depth);
 provide('splitPane', true);
 
 // A new entry starts at its top
@@ -21,7 +23,7 @@ watch(() => route.path, async () => {
 useShortcut('Escape', () => {
   if (!hasDetail.value || !wide.value) return false;
   if (window.history.state?.back) router.back();
-  else router.push(route.matched[0].path);
+  else router.push(route.matched[depth - 1].path);
 });
 </script>
 

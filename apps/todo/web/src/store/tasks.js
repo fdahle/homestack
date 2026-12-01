@@ -24,6 +24,8 @@ export const store = {
   get status() { return off.state.status; },
   get lastSync() { return off.state.lastSync; },
   get settings() { return off.state.settings || { trashDays: 7 }; },
+  // The server's answer to a change in the settings (reminders, the calendar address)
+  set settings(value) { off.state.settings = value; },
 };
 
 export const { sync, whenReady, loadSettings } = off;

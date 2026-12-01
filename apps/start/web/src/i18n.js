@@ -56,10 +56,6 @@ const de = {
     bad_weight: 'Bitte ein Gewicht von 20 bis 400 kg.',
     bad_habit: 'Diese Gewohnheit gibt es in Puls nicht mehr.',
   },
-  settings: {
-    today: 'Heute',
-    todayHint: 'Was „Heute“ zeigt, holt Start beim Öffnen von den anderen Apps: fällige Aufgaben, Treffen und Geburtstage, neue Folgen, was du liest und spielst, und aus Puls dein Essen, Training und deine Gewohnheiten (dort kannst du auch gleich eintragen). Welche Apps gefragt werden, steht in Starts .env.',
-  },
 };
 
 const en = {
@@ -114,10 +110,6 @@ const en = {
     bad_text: 'Write what you ate.',
     bad_weight: 'Please a weight from 20 to 400 kg.',
     bad_habit: 'This habit no longer exists in Puls.',
-  },
-  settings: {
-    today: 'Today',
-    todayHint: 'Start fetches "Today" from the other apps when you open it: tasks due, meetups and birthdays, new episodes, what you are reading and playing, and from Puls your food, training and habits (which you can log right there). Which apps it asks is set in Start\'s .env.',
   },
 };
 

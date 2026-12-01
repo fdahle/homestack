@@ -191,6 +191,9 @@ const de = {
     howShare: 'Teilen: Ist Stammtisch auf Android als App installiert, steht die App im Teilen-Menü, überall wo es Text zu teilen gibt.',
   },
   settings: {
+    off: 'Aus',
+    devicesOne: '1 Gerät',
+    devicesMany: '{n} Geräte',
     reminders: 'Erinnerungen',
     remindersHint: 'Push-Nachrichten einmal am Tag ab {hour} Uhr.',
     pushUnsupported: 'Dieser Browser kann keine Push-Nachrichten. Auf dem Handy: Stammtisch zum Startbildschirm hinzufügen.',
@@ -417,6 +420,9 @@ const en = {
     howShare: 'Share: when Stammtisch is installed as an app on Android, it is in the share menu wherever there is text to share.',
   },
   settings: {
+    off: 'Off',
+    devicesOne: '1 device',
+    devicesMany: '{n} devices',
     reminders: 'Reminders',
     remindersHint: 'Push notifications once a day from {hour}:00.',
     pushUnsupported: "This browser can't receive push notifications. On a phone: add Stammtisch to the home screen.",

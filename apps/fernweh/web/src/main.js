@@ -1,12 +1,13 @@
 import { setUnauthorizedHandler } from './api.js'
 import { useAuthStore } from './stores/auth.js'
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { loadSettings, saveSettings } from './utils/settings.js'
 import router from './router/index.js'
 import App from './App.vue'
 import { applyTheme } from './kit/theme.js'
 import { lang } from './kit/i18n.js'
+import { session } from './kit/api.js'
 import './kit/tokens.css'
 import './theme.css'
 
@@ -25,6 +26,11 @@ lang.value = 'en'
 
 const app = createApp(App)
 app.use(createPinia())
+// Logging out on the kit's account page (Settings → Account) empties the kit's session: the auth
+// store follows, so the map asks for the login again
+watch(() => session.user, (user, before) => {
+  if (before && !user) Object.assign(useAuthStore(), { isAuthenticated: false, _sessionChecked: false, user: null })
+})
 setUnauthorizedHandler(({ write } = {}) => {
   const auth = useAuthStore()
   auth.invalidateSession()

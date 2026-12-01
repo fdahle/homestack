@@ -22,7 +22,21 @@ export const router = createRouter({
     { path: '/food', name: 'food', component: FoodView, children: [{ path: 'meal/:id', name: 'meal', component: MealView, props: true }] },
     // Training: one tap starts a session; it opens beside the weeks on a computer
     { path: '/training', name: 'training', component: TrainingView, children: [{ path: 'session/:id', name: 'session', component: SessionView, props: true }] },
-    { path: '/settings', name: 'settings', component: SettingsView },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: SettingsView,
+      children: [
+        { path: 'target', name: 'settings-target', component: () => import('./views/settings/TargetSettings.vue') },
+        { path: 'sports', name: 'settings-sports', component: () => import('./views/settings/SportsSettings.vue') },
+        { path: 'habits', name: 'settings-habits', component: () => import('./views/settings/HabitsSettings.vue') },
+        { path: 'garmin', name: 'settings-garmin', component: () => import('./views/settings/GarminSettings.vue') },
+        { path: 'ai', name: 'settings-ai', component: () => import('./views/settings/AiSettings.vue') },
+        { path: 'device', name: 'settings-device', component: () => import('./views/settings/DeviceSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

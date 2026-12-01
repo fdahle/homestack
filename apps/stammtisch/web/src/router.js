@@ -39,7 +39,18 @@ export const router = createRouter({
     },
     { path: '/event/new', name: 'event-new', component: event },
     { path: '/share', name: 'share', component: () => import('./views/ShareView.vue') },
-    { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
+    // The settings as a list, their bigger parts as pages beside it on a computer
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('./views/SettingsView.vue'),
+      children: [
+        { path: 'reminders', name: 'settings-reminders', component: () => import('./views/settings/RemindersSettings.vue') },
+        { path: 'calendar', name: 'settings-calendar', component: () => import('./views/settings/CalendarSettings.vue') },
+        { path: 'whatsapp', name: 'settings-whatsapp', component: () => import('./views/settings/WhatsappSettings.vue') },
+        { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
+      ],
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

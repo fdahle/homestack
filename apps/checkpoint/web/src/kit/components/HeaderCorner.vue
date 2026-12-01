@@ -8,10 +8,8 @@ import AppSwitcher from './AppSwitcher.vue';
 // the other apps (AppSwitcher, only when the server lists some) as the last icon. TopBar puts
 // it on the pages the navigation leads to, AppShell into the bar on a computer; apps with a
 // header of their own (Notizbuch's notes, Fernweh's map, Stammbaum) put it there.
-// The settings: a route (`to`), a plain link (`href`), or neither: then it emits `settings`
-// (Fernweh's settings are a dialog). `active` while the settings are open.
+// The settings: a route (`to`) or a plain link (`href`). `active` while the settings are open.
 const props = defineProps({ to: [String, Object], href: String, active: Boolean });
-const emit = defineEmits(['settings']);
 </script>
 
 <template>
@@ -19,12 +17,9 @@ const emit = defineEmits(['settings']);
     <RouterLink v-if="props.to" :to="props.to" class="corner-btn" :class="{ active: props.active }" :aria-label="t('nav.settings')" :title="t('nav.settings')" :aria-current="props.active ? 'page' : undefined">
       <Icon name="gear" />
     </RouterLink>
-    <a v-else-if="props.href" :href="props.href" class="corner-btn" :class="{ active: props.active }" :aria-label="t('nav.settings')" :title="t('nav.settings')" :aria-current="props.active ? 'page' : undefined">
+    <a v-else :href="props.href" class="corner-btn" :class="{ active: props.active }" :aria-label="t('nav.settings')" :title="t('nav.settings')" :aria-current="props.active ? 'page' : undefined">
       <Icon name="gear" />
     </a>
-    <button v-else type="button" class="corner-btn" :aria-label="t('nav.settings')" :title="t('nav.settings')" @click="emit('settings')">
-      <Icon name="gear" />
-    </button>
-    <AppSwitcher menu />
+    <AppSwitcher />
   </div>
 </template>

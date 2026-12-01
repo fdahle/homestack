@@ -7,10 +7,9 @@ import Icon from './Icon.vue';
 import '../apps.css';
 
 // The other homestack apps (HOMESTACK_APPS, see links.js), each with its icon. Shown only when
-// there are some. As a grid (the settings card), or with `menu` behind the apps icon at the top
-// right of the header (HeaderCorner), opening below it. Each opens in a new tab: on a phone
-// that's the installed app, if it catches links. No vue-router needed (Stammbaum has none).
-const props = defineProps({ menu: { type: Boolean, default: false } });
+// there are some, behind the apps icon at the top right of the header (HeaderCorner), opening
+// below it. Each opens in a new tab: on a phone that's the installed app, if it catches links.
+// No vue-router needed (Stammbaum has none).
 
 const open = ref(false);
 const root = ref(null);
@@ -35,11 +34,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="otherApps.length" ref="root" class="app-switcher" :class="{ 'switcher-menu': props.menu }" @keydown.esc="close">
-    <button v-if="props.menu" type="button" class="apps-btn" :aria-label="t('apps.open')" :title="t('apps.open')" aria-haspopup="true" :aria-expanded="open" @click="open = !open">
+  <div v-if="otherApps.length" ref="root" class="app-switcher" @keydown.esc="close">
+    <button type="button" class="apps-btn" :aria-label="t('apps.open')" :title="t('apps.open')" aria-haspopup="true" :aria-expanded="open" @click="open = !open">
       <Icon name="grid" />
     </button>
-    <div v-if="!props.menu || open" class="app-grid" :style="{ '--apps': otherApps.length }">
+    <div v-if="open" class="app-grid" :style="{ '--apps': otherApps.length }">
       <a v-for="a in otherApps" :key="a.id" :href="a.url" target="_blank" rel="noopener" class="app-tile" @click="close">
         <img v-if="!broken[a.id]" :src="`${a.url}/icon.svg`" alt="" width="40" height="40" @error="broken[a.id] = true" />
         <span v-else class="app-letter" :style="{ background: a.color }" aria-hidden="true">{{ a.name[0] }}</span>

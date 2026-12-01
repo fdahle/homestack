@@ -1,5 +1,5 @@
 import { ref, onScopeDispose, getCurrentScope } from 'vue'
-import { loadSettings } from '../utils/settings.js'
+import { DEFAULT_EXCLUDED, DEFAULT_RADIUS, loadSettings } from '../utils/settings.js'
 import { nominatim, reverseGeocode } from '../utils/nominatim.js'
 import { fetchJson } from '../utils/fetchJson.js'
 import L from 'leaflet'
@@ -14,8 +14,6 @@ const PIN_ICON = L.divIcon({
   iconAnchor: [11, 32],
 })
 
-const DEFAULT_EXCLUDED = ['waste_basket', 'bench']
-
 function getExcludedAmenities() {
   try {
     const s = loadSettings()
@@ -27,8 +25,8 @@ function getExcludedAmenities() {
 
 function getPoiRadius() {
   try {
-    return loadSettings().poiRadius ?? 25
-  } catch { return 25 }
+    return loadSettings().poiRadius ?? DEFAULT_RADIUS
+  } catch { return DEFAULT_RADIUS }
 }
 
 const POI_KEYS = ['amenity', 'shop', 'tourism', 'leisure', 'historic']
