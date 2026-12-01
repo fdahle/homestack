@@ -46,6 +46,17 @@ export function proxySecret(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
+ * The logins that may use the app — the owner, as in the other homestack apps: AUTH_PROXY_USERS,
+ * else HOMESTACK_AUTH_PROXY_USERS from homestack.env. Lower case; empty means everyone logged in.
+ */
+export function proxyUsers(env: NodeJS.ProcessEnv): string[] {
+  return (env.AUTH_PROXY_USERS || env.HOMESTACK_AUTH_PROXY_USERS || '')
+    .split(/[\s,]+/)
+    .map((login) => login.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
  * A size in megabytes, as bytes: `2048` → 2 GB. Unset or empty is `fallback`;
  * anything that is no positive number is `undefined`, and the server says so.
  */

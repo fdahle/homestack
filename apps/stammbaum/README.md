@@ -87,7 +87,8 @@ is logged in.
 | Setting | |
 | --- | --- |
 | `FAMILY_DIR=./sample` | Mount another folder than `./data` |
-| `STAMMBAUM_EDITORS=jonas,oma` | Only these logins may edit; everyone else reads. Empty: **everyone who can log in may edit** — so set it |
+| `AUTH_PROXY_USERS=felix` | Who may use the app at all — the owner, as in the other homestack apps; anyone else the proxy lets through is turned away. Relatives get [share links](#share-links). Empty: `HOMESTACK_AUTH_PROXY_USERS` from `homestack.env`, else everyone who can log in |
+| `STAMMBAUM_EDITORS=felix` | Who of them may edit. Empty: everyone who may use the app |
 | `STAMMBAUM_READONLY=1` | Nobody may edit (`true`, `yes`, `on` say the same) |
 | `STAMMBAUM_MAX_PHOTOS_MB=2048` | How much `photos/` may hold; an upload past it is turned away with a message in the app |
 | `AUTH_PROXY_SECRET` | A long random value the proxy sends along as `X-Auth-Proxy-Secret`, as in the other homestack apps (the old names `STAMMBAUM_PROXY_SECRET` and `X-Stammbaum-Proxy` still work, for now) (see [`deploy/`](deploy/)) — `openssl rand -hex 32`. The server answers nobody else, not even another program on the host. Required: the container does not start without it |
@@ -100,6 +101,20 @@ proxy's secret (`docker compose logs`). Only `npm start` without
 With the secret, the family, its photos and `api/` are only answered when the
 proxy names who logged in (`Remote-User`), so even a too-wide rule at the
 proxy does not open them; the page, its icons and `/healthz` work without.
+
+## Share links
+
+The family is yours alone; relatives don't need an account. On the settings page,
+**Mit der Familie teilen** makes a link — named for whom it is, *Tante Eva* — and shows it
+as a QR code to scan or send. The link opens the whole app read-only, without a login:
+the tree, the people and their photos, the dates and numbers, and "Wer bist du?" so the
+captions fit whoever is looking. Nothing can be changed through it. Whoever has a link can
+pass it on, so delete it once it's done its job: from then on it leads nowhere.
+
+The links live in `data/shares.json` (backed up with the rest of `data/`), and
+`history/changes.log` notes each one made or deleted. A link is `share/<token>/` below the
+app's address; behind Authelia it needs a bypass rule for `^/share/`
+([`deploy/authelia.yml`](deploy/authelia.yml)), and the server itself checks the token.
 
 ## Editing in the app
 

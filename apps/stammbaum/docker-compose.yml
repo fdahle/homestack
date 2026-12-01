@@ -41,6 +41,9 @@ services:
       # since whatever reaches the port could otherwise claim to be anyone.
       # `openssl rand -hex 32`, into .env next to this file.
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      # Who may use the app at all (the owner, e.g. felix); relatives get share links.
+      # Empty: HOMESTACK_AUTH_PROXY_USERS from homestack.env, else everyone logged in.
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
       # Its old name, read until .env says AUTH_PROXY_SECRET.
       STAMMBAUM_PROXY_SECRET: ${STAMMBAUM_PROXY_SECRET:-}
     restart: unless-stopped

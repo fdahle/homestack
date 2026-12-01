@@ -1,5 +1,5 @@
 import type { Edit } from '../parser/write';
-import type { FamilyPayload } from '../../server/api';
+import type { FamilyPayload, ShareInfo } from '../../server/api';
 import { PhotosFull, SaveConflict, UnsupportedImage, type FamilySource, type Saved } from './types';
 
 /** Relative to the page, so the app also works below a sub-path. */
@@ -127,4 +127,30 @@ export async function uploadPhoto(image: Blob, name: string): Promise<string> {
   if (response.status === 413 && body.error === 'photos full') throw new PhotosFull(body.error);
   if (!response.ok || !body.name) throw new Error(body.error ?? `api/photos: ${response.status}`);
   return body.name;
+}
+
+// --- share links (only for whoever may edit: the owner) ---
+
+/** The address another phone opens: the app's own, plus the link's path. */
+export const shareUrl = (share: ShareInfo) => url(share.path);
+
+export async function listShares(): Promise<ShareInfo[]> {
+  const response = await call('api/shares', { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`api/shares: ${response.status}`);
+  return ((await response.json()) as { shares: ShareInfo[] }).shares;
+}
+
+export async function createShare(label: string): Promise<ShareInfo> {
+  const response = await call('api/shares', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Stammbaum': 'edit' },
+    body: JSON.stringify({ label }),
+  });
+  if (!response.ok) throw new Error(`api/shares: ${response.status}`);
+  return ((await response.json()) as { share: ShareInfo }).share;
+}
+
+export async function deleteShare(id: string): Promise<void> {
+  const response = await call(`api/shares/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Stammbaum': 'edit' } });
+  if (!response.ok && response.status !== 404) throw new Error(`api/shares: ${response.status}`);
 }

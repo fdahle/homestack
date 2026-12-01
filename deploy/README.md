@@ -89,11 +89,11 @@ The nginx configs only changed in their comments and Stammtisch's secret file na
 
 ## One login for all apps
 
-Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and every app behind it knows you. With "remember me" the login lasts 30 days (`remember_me` in [authelia.yml](authelia.yml)); the sensitive apps ask for the second factor once per login, not every time.
+Authelia's session cookie is set for `fdahle.de`, so it covers every subdomain: log in once and every app behind it knows you. With "remember me" the login lasts 30 days (`remember_me` in [authelia.yml](authelia.yml)); every app asks for the second factor, once per login (not every time).
 
 Every personal app keeps **one library for you alone** (no multi-user accounts inside the apps). Exceptions stay strictly isolated:
 
-- **Read-only sharing:** Fernweh's secret share links (`/share/…`, optional password & expiry) work without an Authelia account, and Stammbaum lets Authelia's `group:family` view while `STAMMBAUM_EDITORS=felix` keeps editing to you.
+- **Read-only sharing:** Fernweh's secret share links (`/share/…`, optional password & expiry) and Stammbaum's (`/share/…`, made and deleted on its settings page) work without an Authelia account.
 - **Standalone / GitHub use:** If someone runs an app on its own without Authelia, leaving the proxy secret empty enables its built-in single-owner `ADMIN_USER` / `ADMIN_PASSWORD` login.
 - **Someone else wanting their own comic collection (Stapel):** Run a second Stapel container with its own port, data volume, subdomain (e.g. `comics-papa.fdahle.de`), Authelia rule (`subject: 'user:papa'`) and `AUTH_PROXY_USERS=papa` in its `.env`.
 
@@ -122,8 +122,8 @@ With the proxy secret set, the app has no login page of its own: it takes the us
 | App | Login & sharing |
 |---|---|
 | Start, Stammtisch, To-do, Notizbuch, Fernweh | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Bypass rules for `/ics/` (Stammtisch, To-do) and `/share/` (Fernweh read-only share links). Notizbuch and To-do open offline with the session they last saw |
-| Watchlist, Checkpoint, Regal, Stapel, Backlog | Behind Authelia (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). All single-library; any app can also run standalone with `ADMIN_USER` / `ADMIN_PASSWORD` |
-| Stammbaum | Behind Authelia (`group:family` in `apps/stammbaum/deploy/authelia.yml`) with `STAMMBAUM_EDITORS=felix` so relatives are read-only |
+| Watchlist, Checkpoint, Regal, Stapel, Backlog | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). All single-library; any app can also run standalone with `ADMIN_USER` / `ADMIN_PASSWORD` |
+| Stammbaum | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Relatives get read-only share links (`/share/…`, a bypass rule in `apps/stammbaum/deploy/authelia.yml`) instead of accounts |
 
 ## Which apps you run
 

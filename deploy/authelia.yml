@@ -3,8 +3,7 @@
 #
 # Every personal app keeps ONE library for you alone (group:admin, plus HOMESTACK_AUTH_PROXY_USERS=felix
 # in homestack.env as defense-in-depth). Public sharing is read-only: Fernweh's secret share links
-# bypass Authelia, and Stammbaum (family.fdahle.de) lets `group:family` view while only
-# STAMMBAUM_EDITORS=felix may edit (see apps/stammbaum/deploy/authelia.yml).
+# and Stammbaum's share links bypass Authelia (see apps/stammbaum/deploy/authelia.yml).
 
 session:
   cookies:
@@ -66,8 +65,7 @@ access_control:
       subject: 'group:admin'
       policy: two_factor
 
-    # Media & reading trackers (films/series, games, books, comics, blogs): also only you.
-    # Switch to two_factor if you prefer one uniform policy everywhere (with remember_me you rarely re-auth).
+    # Media & reading trackers (films/series, games, books, comics, blogs): also only you, with a second factor too.
     - domain:
         - watch.fdahle.de
         - games.fdahle.de
@@ -75,11 +73,11 @@ access_control:
         - comics.fdahle.de
         - read.fdahle.de
       subject: 'group:admin'
-      policy: one_factor
+      policy: two_factor
 
-    # --- read-only family sharing ---
-    # Stammbaum (family.fdahle.de) has its rules for `group:family` in apps/stammbaum/deploy/authelia.yml
-    # (keep STAMMBAUM_EDITORS=felix in apps/stammbaum/.env so relatives are read-only).
+    # --- Stammbaum ---
+    # family.fdahle.de has its rules (only you, plus a bypass for its share links) in
+    # apps/stammbaum/deploy/authelia.yml.
 
     # --- optional: a separate Stapel container for someone else (e.g. comics-papa.fdahle.de) ---
     # Give that container its own data volume, port, and AUTH_PROXY_USERS=papa in its .env:

@@ -15,7 +15,7 @@ export function canShare(): boolean {
  * The current page as a QR code, so the person you are talking to can scan it
  * and look at the same thing on their own phone.
  */
-export function openShare(url: string): void {
+export function openShare(url: string, words: { title?: string; hint?: string } = {}): void {
   const dialog = document.createElement('dialog');
   dialog.className = 'modal modal-bottom sm:modal-middle';
   const box = document.createElement('div');
@@ -25,7 +25,7 @@ export function openShare(url: string): void {
   header.className = 'picker-header';
   const title = document.createElement('h2');
   title.className = 'picker-title';
-  title.textContent = t().shareTitle;
+  title.textContent = words.title ?? t().shareTitle;
   const close = iconButton('close', t().close);
   close.classList.add('btn-sm');
   close.addEventListener('click', () => dialog.close());
@@ -38,7 +38,7 @@ export function openShare(url: string): void {
 
   const hint = document.createElement('p');
   hint.className = 'picker-hint';
-  hint.textContent = t().shareHint;
+  hint.textContent = words.hint ?? t().shareHint;
   const address = document.createElement('p');
   address.className = 'share-url';
   address.textContent = url;

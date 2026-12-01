@@ -1,6 +1,7 @@
 // `@family` is data/ when the private family is there, sample/ otherwise — see vite.config.ts.
 import familyMarkdown from '@family/family.md?raw';
 import type { Edit } from '../parser/write';
+import type { ShareInfo } from '../../server/api';
 import type { FamilySource, Saved } from './types';
 
 // Bundled at build time so the offline single-file build needs no network.
@@ -40,4 +41,19 @@ export async function uploadThumb(_photo: string, _image: Blob): Promise<void> {
 
 export async function uploadPhoto(_image: Blob, _name: string): Promise<string> {
   throw new Error('this copy of the family cannot be changed');
+}
+
+// No server behind this copy, so no share links either (the settings only offer them to editors).
+export const shareUrl = (share: ShareInfo) => share.path;
+
+export async function listShares(): Promise<ShareInfo[]> {
+  return [];
+}
+
+export async function createShare(_label: string): Promise<ShareInfo> {
+  throw new Error('this copy of the family has no server');
+}
+
+export async function deleteShare(_id: string): Promise<void> {
+  throw new Error('this copy of the family has no server');
 }

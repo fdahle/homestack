@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -40,6 +40,29 @@ export interface ApiOptions {
   loginRequired?: boolean;
   /** How many bytes photos/ may hold; an upload that would go past it is turned away. (2 GB) */
   maxPhotoBytes?: number;
+  /**
+   * The logins that may use the app at all, lower case — the owner. Anyone else the proxy
+   * lets through is turned away; relatives get a share link instead. Empty: everyone logged in.
+   */
+  users?: string[];
+}
+
+/** A read-only link to the family, kept in shares.json: `share/<token>/` opens the app without a login. */
+export interface Share {
+  id: string;
+  token: string;
+  /** Who it was made for, as the owner wrote it. */
+  label: string;
+  /** ISO. */
+  created: string;
+}
+
+/** What the owner's settings page gets about a link: its address relative to the app. */
+export interface ShareInfo {
+  id: string;
+  label: string;
+  created: string;
+  path: string;
 }
 
 /** What the app gets: the file, and what goes with it. */
@@ -104,6 +127,8 @@ const KEEP_DAILY_DAYS = 365;
 const DAY = 24 * 60 * 60 * 1000;
 /** How long a photo that nothing names stays in photos/ before the daily tidy-up takes it out. */
 const UNUSED_PHOTO_DAYS = 30;
+/** More share links than anyone hands out; a cap so the file stays small. */
+const MAX_SHARES = 200;
 
 type Next = () => void;
 
@@ -127,8 +152,9 @@ export function familyApi(options: ApiOptions): FamilyApi {
     return run;
   };
 
+  const allowed = (user: string | undefined) => !options.users?.length || (!!user && options.users.includes(user.toLowerCase()));
   const editable = (user: string | undefined) =>
-    options.writable && !!user && (options.editors.length === 0 || options.editors.includes(user.toLowerCase()));
+    options.writable && !!user && allowed(user) && (options.editors.length === 0 || options.editors.includes(user.toLowerCase()));
 
   const payload = async (user: string | undefined): Promise<FamilyPayload> => {
     const markdown = await readFamily(file);
@@ -265,6 +291,100 @@ export function familyApi(options: ApiOptions): FamilyApi {
     });
   };
 
+  const sendFamily = async (request: IncomingMessage, response: ServerResponse, user: string | undefined) => {
+    const family = await payload(user);
+    // The names of the photos count, not just how many: one swapped for another by hand is a change.
+    const pictures = createHash('sha256').update(JSON.stringify([family.photos, family.thumbs])).digest('hex').slice(0, 16);
+    const etag = `"${family.version}-${family.editable ? 1 : 0}-${pictures}"`;
+    response.setHeader('ETag', etag);
+    // private: the family is for whoever logged in, never for a shared cache on the way.
+    response.setHeader('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      response.statusCode = 304;
+      response.end();
+    } else json(response, 200, family);
+  };
+
+  // --- share links: the family read-only, for relatives without a login ---
+
+  const sharesFile = path.join(options.dataDir, 'shares.json');
+  const shareInfo = (share: Share): ShareInfo => ({ id: share.id, label: share.label, created: share.created, path: `share/${share.token}/` });
+
+  /** The owner's list of links; only for someone who may edit. */
+  const listShares = async (request: IncomingMessage, response: ServerResponse) => {
+    if (!editable(options.user(request))) return json(response, 403, { error: 'not allowed' });
+    json(response, 200, { shares: (await readShares(sharesFile)).map(shareInfo) });
+  };
+
+  const createShare = async (request: IncomingMessage, response: ServerResponse) => {
+    const user = editor(request, response);
+    if (!user) return;
+    if (!contentType(request).startsWith('application/json')) return json(response, 415, { error: 'not JSON' });
+    const raw = await body(request, response, 4096);
+    if (!raw) return;
+    let label = '';
+    try {
+      label = String((JSON.parse(raw.toString('utf8')) as { label?: unknown })?.label ?? '');
+    } catch {
+      return json(response, 400, { error: 'not JSON' });
+    }
+    label = label.replace(/\s+/g, ' ').trim().slice(0, 80);
+    await queued(async () => {
+      const shares = await readShares(sharesFile);
+      if (shares.length >= MAX_SHARES) return json(response, 400, { error: 'too many links' });
+      const share: Share = { id: randomBytes(6).toString('hex'), token: randomBytes(24).toString('base64url'), label, created: new Date().toISOString() };
+      await writeSafely(sharesFile, `${sharesFile}.saving`, JSON.stringify([...shares, share], null, 2));
+      await appendFile(path.join(await historyFolder(options.dataDir), 'changes.log'), `${share.created}\t${user}\tLink geteilt${label ? `: ${label}` : ''}\n`, 'utf8');
+      json(response, 200, { share: shareInfo(share) });
+    });
+  };
+
+  const deleteShare = async (request: IncomingMessage, response: ServerResponse, id: string) => {
+    const user = editor(request, response);
+    if (!user) return;
+    await queued(async () => {
+      const shares = await readShares(sharesFile);
+      const gone = shares.find((share) => share.id === id);
+      if (!gone) return json(response, 404, { error: 'no such link' });
+      await writeSafely(sharesFile, `${sharesFile}.saving`, JSON.stringify(shares.filter((share) => share !== gone), null, 2));
+      await appendFile(path.join(await historyFolder(options.dataDir), 'changes.log'), `${new Date().toISOString()}\t${user}\tLink gelöscht${gone.label ? `: ${gone.label}` : ''}\n`, 'utf8');
+      json(response, 200, { ok: true });
+    });
+  };
+
+  /**
+   * `share/<token>/…`: with a token from shares.json, the family, its photos and the page
+   * itself — read-only, and nothing else of api/. The page asks for everything relative to
+   * itself, so below the link it is the same app. A token that isn't there (any more) gets a 404.
+   */
+  const shared = async (request: IncomingMessage, response: ServerResponse, next: Next, token: string, rest: string | undefined, search: string) => {
+    const share = findShare(await readShares(sharesFile), token);
+    if (!share) {
+      response.statusCode = 404;
+      response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      response.end('Dieser Link gilt nicht (mehr). — This link is no longer valid.');
+      return;
+    }
+    if (rest === undefined) {
+      // Without the slash, the page's relative addresses would leave the link.
+      response.statusCode = 301;
+      response.setHeader('Location', `/share/${token}/${search}`);
+      response.end();
+      return;
+    }
+    const reading = request.method === 'GET' || request.method === 'HEAD';
+    if (/^\/(api|photos|thumbs)\//.test(rest) && options.localOnly && !localHost(request.headers.host)) {
+      return json(response, 403, { error: 'not from this machine' });
+    }
+    if (rest === '/api/family' && request.method === 'GET') return sendFamily(request, response, undefined);
+    if (rest.startsWith('/thumbs/') && reading) return thumb(options.dataDir, decode(rest.slice('/thumbs/'.length)), request, response);
+    if (rest.startsWith('/photos/') && reading) return photo(options.dataDir, decode(rest.slice('/photos/'.length)), request, response);
+    if (/^\/(api|photos|thumbs)\//.test(rest)) return json(response, 404, { error: 'not here' });
+    // The page, its scripts and icons, from where they always are.
+    request.url = `${rest}${search}`;
+    next();
+  };
+
   const handle = (request: IncomingMessage, response: ServerResponse, next: Next) => {
     const fail = (error: unknown) => {
       console.error(error);
@@ -274,6 +394,8 @@ export function familyApi(options: ApiOptions): FamilyApi {
     const address = parseAddress(request.url);
     if (!address) return json(response, 400, { error: 'bad address' });
     const { pathname, searchParams } = address;
+    const link = /^\/share\/([A-Za-z0-9_-]{16,64})(\/.*)?$/.exec(pathname);
+    if (link) return void shared(request, response, next, link[1]!, link[2], address.search).catch(fail);
     const reading = request.method === 'GET' || request.method === 'HEAD';
     const data = /^\/(api|photos|thumbs)\//.test(pathname);
     if (options.localOnly && !localHost(request.headers.host) && data) {
@@ -282,22 +404,19 @@ export function familyApi(options: ApiOptions): FamilyApi {
     if (options.loginRequired && data && !options.user(request)) {
       return json(response, 401, { error: 'not logged in' });
     }
+    // Logged in, but not the owner: the family is for the owner, and for share links.
+    if (data && !allowed(options.user(request))) {
+      return json(response, 403, { error: 'not for this login' });
+    }
 
     if (pathname === '/api/family' && request.method === 'GET') {
-      payload(options.user(request))
-        .then((family) => {
-          // The names of the photos count, not just how many: one swapped for another by hand is a change.
-          const pictures = createHash('sha256').update(JSON.stringify([family.photos, family.thumbs])).digest('hex').slice(0, 16);
-          const etag = `"${family.version}-${family.editable ? 1 : 0}-${pictures}"`;
-          response.setHeader('ETag', etag);
-          // private: the family is for whoever logged in, never for a shared cache on the way.
-          response.setHeader('Cache-Control', 'private, no-cache');
-          if (request.headers['if-none-match'] === etag) {
-            response.statusCode = 304;
-            response.end();
-          } else json(response, 200, family);
-        })
-        .catch(fail);
+      sendFamily(request, response, options.user(request)).catch(fail);
+    } else if (pathname === '/api/shares' && request.method === 'GET') {
+      listShares(request, response).catch(fail);
+    } else if (pathname === '/api/shares' && request.method === 'POST') {
+      createShare(request, response).catch(fail);
+    } else if (pathname.startsWith('/api/shares/') && request.method === 'DELETE') {
+      deleteShare(request, response, pathname.slice('/api/shares/'.length)).catch(fail);
     } else if (pathname === '/api/edits' && request.method === 'POST') {
       save(request, response).catch(fail);
     } else if (pathname === '/api/photos' && request.method === 'POST') {
@@ -370,6 +489,36 @@ async function readFamily(file: string): Promise<string> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
     throw error;
   }
+}
+
+/**
+ * The share links in shares.json; none while there is no file. A file that can't be read or
+ * makes no sense is an error, never an empty list the next new link would write over.
+ */
+async function readShares(file: string): Promise<Share[]> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  const list: unknown = JSON.parse(text);
+  if (!Array.isArray(list)) throw new Error(`${file} is not a list`);
+  return list.filter(
+    (entry): entry is Share =>
+      !!entry && typeof entry.id === 'string' && typeof entry.token === 'string' && entry.token.length >= 16 && typeof entry.label === 'string' && typeof entry.created === 'string',
+  );
+}
+
+/** The link with this token, compared so that how long it takes says nothing about the tokens. */
+function findShare(shares: Share[], token: string): Share | undefined {
+  const wanted = createHash('sha256').update(token).digest();
+  let found: Share | undefined;
+  for (const share of shares) {
+    if (timingSafeEqual(createHash('sha256').update(share.token).digest(), wanted)) found = share;
+  }
+  return found;
 }
 
 /** Written to `temporary`, onto the disk, then renamed over `file`: never half a file, not even after a power cut. */

@@ -378,6 +378,81 @@ describe('the api behind the proxy', () => {
   });
 });
 
+describe('one owner, and share links for the family', () => {
+  /** Behind the proxy, for anna alone; the fallback says what address it was asked for. */
+  async function owned() {
+    const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-share-'));
+    folders.push(folder);
+    await writeFile(path.join(folder, 'family.md'), FILE);
+    await mkdir(path.join(folder, 'photos'));
+    await writeFile(path.join(folder, 'photos', 'Anna.JPG'), 'not really a picture');
+    const api = familyApi({
+      dataDir: folder,
+      user: (request) => (request.headers['remote-user'] as string | undefined) || undefined,
+      editors: [],
+      writable: true,
+      loginRequired: true,
+      users: ['anna'],
+    });
+    const server = createServer((request, response) => api(request, response, () => response.end(`page ${request.url}`)));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    others.push(server);
+    return { folder, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  }
+  const as = (login: string, init: RequestInit = {}) => ({ ...init, headers: { 'Remote-User': login, ...init.headers } });
+  const make = (base: string, label: string, headers: Record<string, string> = { 'X-Stammbaum': 'edit' }) =>
+    fetch(`${base}/api/shares`, as('anna', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ label }) }));
+
+  it('lets only the owner in; anyone else logged in is turned away', async () => {
+    const { base } = await owned();
+    expect((await (await fetch(`${base}/api/family`, as('Anna'))).json()).editable).toBe(true);
+    for (const address of ['/api/family', '/photos/Anna.JPG', '/api/shares']) {
+      expect((await fetch(`${base}${address}`, as('cousin'))).status).toBe(403);
+    }
+    expect((await make(base, 'x', { 'X-Stammbaum': 'edit', 'Remote-User': 'cousin' })).status).toBe(403);
+  });
+
+  it('makes, lists and deletes links — only from the app', async () => {
+    const { folder, base } = await owned();
+    expect((await make(base, 'Oma', {})).status).toBe(403);
+    const made = await make(base, '  Oma   und Opa ');
+    expect(made.status).toBe(200);
+    const { share } = await made.json();
+    expect(share).toMatchObject({ label: 'Oma und Opa' });
+    expect(share.path).toMatch(/^share\/[A-Za-z0-9_-]{32}\/$/);
+    expect((await (await fetch(`${base}/api/shares`, as('anna'))).json()).shares).toEqual([share]);
+    expect(await readFile(path.join(folder, 'history', 'changes.log'), 'utf8')).toContain('anna\tLink geteilt: Oma und Opa');
+
+    expect((await fetch(`${base}/api/shares/${share.id}`, as('anna', { method: 'DELETE' }))).status).toBe(403);
+    expect((await fetch(`${base}/api/shares/${share.id}`, as('anna', { method: 'DELETE', headers: { 'X-Stammbaum': 'edit' } }))).status).toBe(200);
+    expect((await (await fetch(`${base}/api/shares`, as('anna'))).json()).shares).toEqual([]);
+    expect((await fetch(`${base}/${share.path}api/family`)).status).toBe(404);
+  });
+
+  it('opens the family read-only with a link, without a login, and nothing more', async () => {
+    const { base } = await owned();
+    const { share } = await (await make(base, 'Tante Eva')).json();
+    const link = `${base}/${share.path}`;
+    const family = await fetch(`${link}api/family`);
+    expect(family.status).toBe(200);
+    expect(await family.json()).toMatchObject({ markdown: FILE, photos: ['Anna.JPG'], editable: false });
+    expect((await fetch(`${link}photos/anna.jpg`)).status).toBe(200);
+    // The page and its files, from where they always are
+    expect(await (await fetch(`${link}assets/app.js?v=1`)).text()).toBe('page /assets/app.js?v=1');
+    expect(await (await fetch(link)).text()).toBe('page /');
+    const bare = await fetch(link.slice(0, -1), { redirect: 'manual' });
+    expect(bare.status).toBe(301);
+    expect(bare.headers.get('location')).toBe(`/${share.path}`);
+    // No editing, no list of links, not even with a login's name along
+    for (const [address, method] of [['api/edits', 'POST'], ['api/photos', 'POST'], ['api/shares', 'GET'], ['api/shares', 'POST']] as const) {
+      expect((await fetch(`${link}${address}`, { method, headers: { 'X-Stammbaum': 'edit', 'Remote-User': 'anna', 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : null })).status).toBe(404);
+    }
+    // A made-up token: nothing
+    expect((await fetch(`${base}/share/${'x'.repeat(32)}/api/family`)).status).toBe(404);
+    expect((await fetch(`${base}/share/${'x'.repeat(32)}/`)).status).toBe(404);
+  });
+});
+
 describe('a photos folder that is full', () => {
   it('turns an upload away with 413 before writing it', async () => {
     const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-full-'));

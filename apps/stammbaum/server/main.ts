@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, familyApi, parseAddress, sendFile } from './api';
-import { megabytes, missingSecret, proxySecret as proxySecretIn, switchedOn } from './settings';
+import { megabytes, missingSecret, proxySecret as proxySecretIn, proxyUsers, switchedOn } from './settings';
 
 /**
  * The app and its family, behind the reverse proxy: the built page from
@@ -14,6 +14,9 @@ import { megabytes, missingSecret, proxySecret as proxySecretIn, switchedOn } fr
  *   DATA_DIR                the folder with family.md and photos/  (./data)
  *   PORT, HOST              where to listen                        (3065, 127.0.0.1)
  *   STAMMBAUM_USER_HEADER   the header naming the login            (Remote-User)
+ *   AUTH_PROXY_USERS        logins that may use the app at all — the owner;
+ *                           relatives get share links (HOMESTACK_AUTH_PROXY_USERS,
+ *                           else everyone logged in)
  *   STAMMBAUM_EDITORS       logins that may edit, comma-separated  (everyone)
  *   STAMMBAUM_READONLY=1    nobody may edit (also true, yes, on)
  *   STAMMBAUM_MAX_PHOTOS_MB how much photos/ may hold, in MB      (2048)
@@ -25,7 +28,8 @@ import { megabytes, missingSecret, proxySecret as proxySecretIn, switchedOn } fr
  *                           docker image, the server will not start without it.
  *                           Behind the proxy the family, its photos and api/
  *                           are only for someone logged in (a 401 otherwise);
- *                           the page, its icons and /healthz are for anyone.
+ *                           the page, its icons and /healthz are for anyone,
+ *                           and share/<token>/ for anyone with a link the owner made.
  */
 const refusal = missingSecret(process.env);
 if (refusal) {
@@ -41,6 +45,7 @@ const editors = (process.env.STAMMBAUM_EDITORS ?? '')
   .split(',')
   .map((login) => login.trim().toLowerCase())
   .filter(Boolean);
+const users = proxyUsers(process.env);
 // Compared as hashes, so the comparison takes as long whatever was sent.
 const secretText = proxySecretIn(process.env);
 const proxySecret = secretText ? digest(secretText) : undefined;
@@ -64,6 +69,7 @@ const api = familyApi({
   },
   editors,
   writable,
+  users,
   // With the secret it stands behind the proxy, which always names who logged in: a request
   // without a name got past the login by mistake (a bypass rule too wide), so no family for it.
   // `npm start` on a laptop has no proxy and no names, and stays open.
@@ -169,8 +175,9 @@ export const server = createServer((request, response) => {
   }
 }).listen(port, host, () => {
   const who = !writable ? 'nobody (read-only)' : editors.length > 0 ? editors.join(', ') : 'everyone logged in';
+  const owners = users.length > 0 ? users.join(', ') : 'everyone logged in';
   const through = proxySecret ? 'only through the proxy' : 'from whatever reaches the port (no AUTH_PROXY_SECRET)';
-  console.log(`Stammbaum on http://${host}:${(server.address() as AddressInfo).port} — family from ${dataDir}, editing: ${who}, answering ${through}`);
+  console.log(`Stammbaum on http://${host}:${(server.address() as AddressInfo).port} — family from ${dataDir}, for ${owners} and share links, editing: ${who}, answering ${through}`);
 });
 
 // Once a day, a minute after starting and then every 24 hours: the photos nothing names any

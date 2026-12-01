@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // What the old menu held, as a page like the other apps' settings: who is looking, where else
-// to go, language, light or dark, causes of death, and saving the tree as a picture.
+// to go, share links for the family (for whoever may edit), language, light or dark, causes of
+// death, and saving the tree as a picture.
 import { computed, ref, watch } from 'vue';
+import { createShare, deleteShare, listShares, shareUrl } from '@source';
+import type { ShareInfo } from '../../server/api';
 import { openNewPerson } from '../edit/editor';
 import { LANGS, lang, t } from '../i18n';
 import { theme, applyTheme } from '../kit/theme.js';
@@ -12,7 +15,7 @@ import { showsCauses } from '../ui/prefs';
 import { canShare, openShare } from '../ui/share';
 import { bubble } from '../ui/tile';
 import SIcon from './SIcon.vue';
-import { changeLanguage, chooseViewer, editable, editorContext, findRelation, getFamily, saveTree, showCauses, state, viewer } from './store';
+import { changeLanguage, chooseViewer, editable, editorContext, findRelation, getFamily, saveTree, showCauses, state, toast, viewer } from './store';
 
 const words = computed(() => (state.version, t()));
 
@@ -49,6 +52,43 @@ const links = computed<Entry[]>(() => {
   if (canShare()) list.push({ icon: 'qr', label: w.share, run: () => openShare(location.href) });
   return list;
 });
+
+// Share links: the family read-only, without a login — for whoever may edit, on the hosted app.
+const canLink = computed(() => (state.version, editable()));
+const shares = ref<ShareInfo[] | null>(null);
+const newLabel = ref('');
+const linking = ref(false);
+watch(
+  canLink,
+  (on) => {
+    if (on && shares.value === null) listShares().then((list) => (shares.value = list), () => (shares.value = []));
+  },
+  { immediate: true },
+);
+const created = (share: ShareInfo) => new Date(share.created).toLocaleDateString(words.value.locale, { day: 'numeric', month: 'short', year: 'numeric' });
+const showLink = (share: ShareInfo) => openShare(shareUrl(share), { title: share.label || words.value.linkTitle, hint: words.value.linkHint });
+async function addLink() {
+  linking.value = true;
+  try {
+    const share = await createShare(newLabel.value);
+    shares.value = [...(shares.value ?? []), share];
+    newLabel.value = '';
+    showLink(share);
+  } catch {
+    toast(words.value.linkFailed);
+  } finally {
+    linking.value = false;
+  }
+}
+async function removeLink(share: ShareInfo) {
+  if (!window.confirm(words.value.linkDeleteAsk(share.label || words.value.linkNoName))) return;
+  try {
+    await deleteShare(share.id);
+    shares.value = (shares.value ?? []).filter((other) => other.id !== share.id);
+  } catch {
+    toast(words.value.linkFailed);
+  }
+}
 
 const MODES = [
   { id: 'auto', mode: 'system', icon: 'auto' },
@@ -88,6 +128,28 @@ const language = computed(() => (state.version, lang()));
           </button>
         </template>
       </div>
+    </section>
+
+    <section v-if="canLink" class="settings-group">
+      <h2 class="settings-label">{{ words.links }}</h2>
+      <ul v-if="shares?.length" class="share-links">
+        <li v-for="share in shares" :key="share.id">
+          <button type="button" class="share-link-open" :title="words.linkShow" @click="showLink(share)">
+            <SIcon name="qr" />
+            <span class="flex-1">{{ share.label || words.linkNoName }}</span>
+            <small class="settings-hint">{{ created(share) }}</small>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm btn-square" :aria-label="words.linkDelete" :title="words.linkDelete" @click="removeLink(share)">
+            <SIcon name="trash" />
+          </button>
+        </li>
+      </ul>
+      <p v-else-if="shares" class="settings-hint">{{ words.linkNone }}</p>
+      <form class="share-new" @submit.prevent="addLink">
+        <input v-model="newLabel" class="input flex-1" maxlength="80" :placeholder="words.linkFor" :aria-label="words.linkFor" />
+        <button class="btn btn-sm btn-primary" :disabled="linking"><SIcon name="link" />{{ words.linkCreate }}</button>
+      </form>
+      <p class="settings-hint">{{ words.linksHint }}</p>
     </section>
 
     <section class="settings-group">

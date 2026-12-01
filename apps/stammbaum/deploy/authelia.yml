@@ -2,6 +2,9 @@
 # into the homestack one (deploy/authelia.yml at the top of the repository) rather than
 # replacing it. family.fdahle.de sits under the session cookie domain fdahle.de set there,
 # so one login covers it with the other apps.
+#
+# Stammbaum is yours alone, like the other apps (AUTH_PROXY_USERS, or HOMESTACK_AUTH_PROXY_USERS
+# in homestack.env). Relatives get a share link from the settings page instead of an account.
 
 access_control:
   default_policy: deny
@@ -14,20 +17,14 @@ access_control:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico)$'
       policy: bypass
 
-    # Only the family, and nobody else with an account on the server.
+    # Share links: share/<token>/ opens the family read-only. The server checks the token
+    # (shares.json) and answers nothing else below share/.
     - domain: family.fdahle.de
-      policy: two_factor # one_factor is kinder to relatives at a party
-      subject: 'group:family'
+      resources:
+        - '^/share/'
+      policy: bypass
 
-# Each relative is a user in the `family` group, e.g. in users_database.yml
-# (hash with `authelia crypto hash generate argon2`):
-#
-# users:
-#   oma:
-#     displayname: "Oma"
-#     password: "$argon2id$..."
-#     email: oma@example.com
-#     groups: [family]
-#
-# Everyone in the group can read the family. Who may also edit is STAMMBAUM_EDITORS in
-# the app's .env (their logins, comma-separated) — left empty, everyone in the group can.
+    # Only you.
+    - domain: family.fdahle.de
+      policy: two_factor
+      subject: 'group:admin'
