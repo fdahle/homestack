@@ -28,9 +28,9 @@ access_control:
         - places.fdahle.de
         - watch.fdahle.de
         - games.fdahle.de
-        - books.fdahle.de
         - comics.fdahle.de
         - read.fdahle.de
+        - backlog.fdahle.de
         - health.fdahle.de
       resources:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
@@ -65,13 +65,13 @@ access_control:
       subject: 'group:admin'
       policy: two_factor
 
-    # Media & reading trackers (films/series, games, books, comics, blogs): also only you, with a second factor too.
+    # Media & reading trackers (films/series, games, books, comics, blogs: read. is Regal, backlog. is Backlog): also only you, with a second factor too.
     - domain:
         - watch.fdahle.de
         - games.fdahle.de
-        - books.fdahle.de
         - comics.fdahle.de
         - read.fdahle.de
+        - backlog.fdahle.de
       subject: 'group:admin'
       policy: two_factor
 
