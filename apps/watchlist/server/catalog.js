@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import * as store from './db.js';
 import { refreshedStatus } from './progress.js';
-import { countries, fetchImage, movieDetails, tvDetails, watchProviders } from './tmdb.js';
+import { countries, fetchImage, movieDetails, seasonEpisodes, tvDetails, watchProviders } from './tmdb.js';
 
 // --- posters ---
 
@@ -73,7 +73,7 @@ export async function refreshFilm(film) {
 export async function addSeries(tmdbId, fields = {}, { createdAt = null } = {}) {
   const { series, episodes } = await tvDetails(tmdbId);
   const t = store.now();
-  const id = store.insertSeries({ ...series, providers_at: t, refreshed_at: t, ...fields }, createdAt);
+  const id = store.insertSeries({ ...series, providers_at: t, refreshed_at: t, overviews_at: t, ...fields }, createdAt);
   store.saveEpisodes(id, episodes);
   await fetchTmdbPoster('series', id);
   return id;
@@ -83,7 +83,7 @@ export async function refreshSeries(s) {
   const { series, episodes } = await tvDetails(s.tmdb_id);
   if (!KINDS.series.get(s.id)) return; // deleted while TMDB answered
   const t = store.now();
-  store.updateSeries(s.id, { ...series, providers_at: t, refreshed_at: t }, { touch: false });
+  store.updateSeries(s.id, { ...series, providers_at: t, refreshed_at: t, overviews_at: t }, { touch: false });
   store.saveEpisodes(s.id, episodes);
   // New episodes (or the show's end) may move it on, as ticking does
   const today = store.localDate();
@@ -91,6 +91,19 @@ export async function refreshSeries(s) {
   const status = refreshedStatus(current, current.episodes, today);
   if (status) store.updateSeries(s.id, { status }, { touch: false });
   if (series.tmdb_poster !== s.tmdb_poster || !s.poster_file) await fetchTmdbPoster('series', s.id);
+}
+
+// The episodes' descriptions, for a show added before Watchlist kept them: fetched once,
+// when you first open one of its seasons. Two seasons opened at once share the request.
+const fetchingOverviews = new Map(); // series id → promise
+export function fetchOverviews(s) {
+  if (!fetchingOverviews.has(s.id)) {
+    const run = seasonEpisodes(s.tmdb_id, s.seasons.map((x) => x.number))
+      .then((episodes) => store.saveOverviews(s.id, episodes))
+      .finally(() => fetchingOverviews.delete(s.id));
+    fetchingOverviews.set(s.id, run);
+  }
+  return fetchingOverviews.get(s.id);
 }
 
 // Just the streaming offers

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BadRequest, cleanFilmInput, cleanSeriesInput, countriesOf, episodesFromSeason, fromTmdbMovie, fromTmdbTv, imageType, isPartialDate, overviewOf, providersFor, searchHit, tmdbLink,
+  withEnglishOverviews,
 } from './titles.js';
 
 test('partial dates', () => {
@@ -28,6 +29,9 @@ test('catalog fields only for titles entered by hand', () => {
     status: 'paused', episode_runtime: 45, first_air_date: '2019-04',
   });
   assert.throws(() => cleanSeriesInput({ status: 'watched' }), BadRequest); // a film status
+  // Spoilers: blurred, shown, or as the general setting says
+  assert.deepEqual([true, false, null].map((spoilers) => cleanSeriesInput({ spoilers }).spoilers), [1, 0, null]);
+  assert.ok(!('spoilers' in cleanSeriesInput({ rating: 3 })));
 });
 
 test('the description falls back to English', () => {
@@ -178,15 +182,21 @@ test('typical episode runtime is the middle one', () => {
 test('episodes of a season', () => {
   assert.deepEqual(episodesFromSeason({
     episodes: [
-      { season_number: 1, episode_number: 1, name: 'Pilot', air_date: '2008-01-20', runtime: 58 },
-      { season_number: 1, episode_number: 2, name: '', air_date: null, runtime: null },
+      { season_number: 1, episode_number: 1, name: 'Pilot', air_date: '2008-01-20', runtime: 58, overview: ' Walt erfährt … ' },
+      { season_number: 1, episode_number: 2, name: '', air_date: null, runtime: null, overview: '' },
       { season_number: 0, episode_number: 1, name: 'Special' },
     ],
   }), [
-    { season: 1, number: 1, name: 'Pilot', air_date: '2008-01-20', runtime: 58 },
-    { season: 1, number: 2, name: null, air_date: null, runtime: null },
+    { season: 1, number: 1, name: 'Pilot', air_date: '2008-01-20', runtime: 58, overview: 'Walt erfährt …' },
+    { season: 1, number: 2, name: null, air_date: null, runtime: null, overview: null },
   ]);
   assert.deepEqual(episodesFromSeason(undefined), []);
+});
+
+test('episode descriptions missing in German come from the English ones', () => {
+  const de = [{ season: 1, number: 1, overview: 'Deutsch' }, { season: 1, number: 2, overview: null }, { season: 1, number: 3, overview: null }];
+  const en = [{ season: 1, number: 1, overview: 'English' }, { season: 1, number: 2, overview: 'Two' }, { season: 1, number: 3, overview: null }];
+  assert.deepEqual(withEnglishOverviews(de, en).map((e) => e.overview), ['Deutsch', 'Two', null]);
 });
 
 test('search hits', () => {

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { hasText, t } from '../i18n.js';
@@ -28,7 +28,7 @@ const showOverview = ref(false);
 const today = isoDate();
 
 const form = ref({});
-const fromSeries = (s) => ({ status: s.status, rating: s.rating, notes: s.notes || '' });
+const fromSeries = (s) => ({ status: s.status, rating: s.rating, notes: s.notes || '', shuffle: Boolean(s.shuffle) });
 
 function setSeries(s, { changed = true, keepNotes = false } = {}) {
   const notes = form.value.notes;
@@ -53,6 +53,7 @@ onMounted(async () => {
   try {
     const settings = await serverSettings();
     region.value = settings.region;
+    hideSpoilersAll.value = settings.hideSpoilers;
     if (settings.tmdb && providersStale(series.value)) setSeries((await api(`/series/${series.value.id}/providers`, { method: 'POST' })).series, { changed: false, keepNotes: true });
   } catch {
     // the old offers stay
@@ -144,6 +145,39 @@ function toggleSeason(n) {
   openSeasons.value = open;
 }
 
+// The episodes' descriptions come when a season is opened, not with the series
+const overviews = ref({}); // episode id → text
+const askedSeasons = new Set();
+async function loadOverviews(n) {
+  if (manual.value || askedSeasons.has(n)) return;
+  askedSeasons.add(n);
+  try {
+    const data = await api(`/series/${series.value.id}/seasons/${n}`);
+    overviews.value = { ...overviews.value, ...data.overviews };
+  } catch {
+    askedSeasons.delete(n); // opening it again tries again
+  }
+}
+watch(openSeasons, (open) => open.forEach(loadOverviews));
+
+// Two lines of a description; a tap shows all of it
+const expanded = ref(new Set());
+// No spoilers: an unseen episode's description is blurred until tapped. The general setting,
+// unless this series says otherwise (spoilers: null = as the setting says).
+const hideSpoilersAll = ref(false);
+const hidesSpoilers = computed(() => (series.value?.spoilers == null ? hideSpoilersAll.value : Boolean(series.value.spoilers)));
+async function setSpoilers(input) {
+  const on = input.checked;
+  if (!(await save({ spoilers: on === hideSpoilersAll.value ? null : on }))) input.checked = hidesSpoilers.value;
+}
+const blurred = (e) => hidesSpoilers.value && !e.watched && !expanded.value.has(e.id);
+function toggleOverview(id) {
+  const open = new Set(expanded.value);
+  if (open.has(id)) open.delete(id);
+  else open.add(id);
+  expanded.value = open;
+}
+
 const percent = (watched, total) => (total ? Math.round((watched / total) * 100) : 0);
 
 async function tick(list, watched) {
@@ -174,6 +208,18 @@ const nextEp = computed(() => {
   const n = series.value?.next;
   return n ? episodes.value.find((e) => e.id === n.id) : null;
 });
+
+// In random order: another episode up next
+async function drawAgain() {
+  ticking.value = true;
+  try {
+    setSeries((await api(`/series/${series.value.id}/shuffle`, { method: 'POST' })).series, { keepNotes: true });
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    ticking.value = false;
+  }
+}
 
 function episodeMeta(e) {
   const parts = [];
@@ -321,10 +367,11 @@ async function remove() {
 
       <section v-if="nextEp && series.status !== 'dropped'" class="card next-box" :class="`st-${series.status === 'watchlist' ? 'watching' : series.status}`">
         <div class="grow">
-          <span class="field-label">{{ t('upnext.next') }}</span>
+          <span class="field-label">{{ t('upnext.next') }}<template v-if="series.shuffle"> · {{ t('series.random') }}</template></span>
           <strong class="next-title">{{ episodeCode(nextEp) }} · {{ episodeName(nextEp) }}</strong>
           <small v-if="episodeMeta(nextEp)" class="muted">{{ episodeMeta(nextEp) }}</small>
         </div>
+        <button v-if="series.shuffle" class="icon-btn" :disabled="ticking" :aria-label="t('series.another')" :title="t('series.another')" @click="drawAgain"><Icon name="dice" /></button>
         <button class="btn primary" :disabled="ticking" @click="tick([nextEp], true)"><Icon name="check" />{{ t('upnext.seen') }}</button>
       </section>
 
@@ -341,6 +388,20 @@ async function remove() {
         <div class="rating-row">
           <span class="field-label">{{ t('rating.label') }}</span>
           <StarRating v-model="form.rating" @update:model-value="setRating" />
+        </div>
+        <div>
+          <label class="check-label">
+            <input v-model="form.shuffle" type="checkbox" @change="save({ shuffle: form.shuffle })" />
+            {{ t('series.shuffle') }}
+          </label>
+          <p class="muted small shuffle-hint">{{ t('series.shuffleHint') }}</p>
+        </div>
+        <div v-if="!manual">
+          <label class="check-label">
+            <input type="checkbox" :checked="hidesSpoilers" @change="setSpoilers($event.target)" />
+            {{ t('series.spoilers') }}
+          </label>
+          <p class="muted small shuffle-hint">{{ t(series.spoilers == null ? 'series.spoilersSame' : 'series.spoilersOwn') }}</p>
         </div>
         <label>
           <span>{{ t('title.notes') }}</span>
@@ -368,7 +429,7 @@ async function remove() {
             </button>
           </div>
           <ol v-if="openSeasons.has(season.number)" class="episodes">
-            <li v-for="e in season.episodes" :key="e.id" class="episode" :class="{ watched: e.watched, future: !isAired(e) }">
+            <li v-for="e in season.episodes" :key="e.id" class="episode" :class="{ watched: e.watched, future: !isAired(e), described: overviews[e.id] }">
               <button
                 class="ep-check" role="checkbox" :aria-checked="e.watched" :disabled="ticking"
                 :aria-label="`${episodeCode(e)} ${episodeName(e)}`" :title="e.watched && e.watched_on ? t('series.watchedOn', { date: formatDay(e.watched_on) }) : undefined"
@@ -380,6 +441,10 @@ async function remove() {
               <span class="ep-body">
                 <span class="ep-name">{{ episodeName(e) }}</span>
                 <small v-if="episodeMeta(e)" class="muted">{{ episodeMeta(e) }}</small>
+                <button
+                  v-if="overviews[e.id]" type="button" class="ep-overview" :class="{ open: expanded.has(e.id), blurred: blurred(e) }"
+                  :aria-expanded="expanded.has(e.id)" :aria-label="blurred(e) ? t('series.reveal') : undefined" @click="toggleOverview(e.id)"
+                >{{ overviews[e.id] }}</button>
               </span>
               <button v-if="!e.watched && isAired(e) && hasGapBefore(e)" class="icon-btn small-btn" :disabled="ticking" :aria-label="t('series.upTo')" :title="t('series.upTo')" @click="tickUpTo(e)">
                 <Icon name="checks" />

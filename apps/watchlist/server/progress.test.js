@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoStatus, isAired, nextEpisode, refreshedStatus, summary, upcomingEpisodes, upNext } from './progress.js';
+import { autoStatus, isAired, nextEpisode, refreshedStatus, shuffleSeed, summary, upcomingEpisodes, upNext } from './progress.js';
 
 const TODAY = '2026-11-20';
 let nextId = 1;
@@ -116,4 +116,34 @@ test('status after a refresh from TMDB', () => {
   // The watchlist and dropped shows stay as they are
   assert.equal(refreshedStatus({ ...ended, status: 'watchlist' }, seen, TODAY), null);
   assert.equal(refreshedStatus({ ...ended, status: 'dropped' }, seen, TODAY), null);
+});
+
+test('random order: any aired episode not seen yet, the same until you tick one or draw again', () => {
+  // 30 aired episodes with every other one seen, and one still to come
+  const eps = Array.from({ length: 30 }, (_, i) => ep(1 + Math.floor(i / 10), 1 + (i % 10), '2020-01-01', i % 2 === 0));
+  eps.push(ep(4, 1, '2026-12-24'));
+  const seed = shuffleSeed({ id: 7, shuffle: 1 });
+  const pick = nextEpisode(eps, TODAY, false, seed);
+  assert.ok(!pick.watched && pick.season < 4);
+  assert.equal(nextEpisode(eps, TODAY, false, seed), pick);
+  assert.equal(summary(eps, TODAY, { random: seed }).next.id, pick.id);
+  // Ticking it, or drawing again, picks among the others; over many draws, all of them
+  pick.watched = true;
+  assert.notEqual(nextEpisode(eps, TODAY, false, seed), pick);
+  pick.watched = false;
+  const drawn = new Set(Array.from({ length: 200 }, (_, n) => nextEpisode(eps, TODAY, false, shuffleSeed({ id: 7, shuffle: n + 1 })).id));
+  assert.equal(drawn.size, 15);
+  // In order: no seed
+  assert.equal(shuffleSeed({ id: 7, shuffle: 0 }), null);
+  // Everything aired seen: nothing up next
+  for (const e of eps) e.watched = e.season < 4;
+  assert.equal(nextEpisode(eps, TODAY, false, seed), null);
+});
+
+test('up next in random order: "left" counts every aired episode not seen yet', () => {
+  const eps = [ep(1, 1, '2020-01-01'), ep(1, 2, '2020-01-08', true), ep(1, 3, '2020-01-15'), ep(2, 1, '2020-02-01', true), ep(2, 2, '2026-12-01')];
+  const s = { id: 3, tmdb_id: 3, title: 'R', status: 'watching', tmdb_status: 'Returning Series', shuffle: 2, episodes: eps };
+  const [n] = upNext([s], TODAY).next;
+  assert.ok([1, 3].includes(n.episode.number) && n.episode.season === 1);
+  assert.equal(n.left, 2);
 });

@@ -91,7 +91,7 @@ const dayLabel = (day) => (daysAway(day) <= 1 ? relativeDay(day, data.value.toda
               <RouterLink :to="itemPath('series', n.series.id, base)" class="next-series">{{ n.series.title }}</RouterLink>
               <strong class="next-title">{{ episodeCode(n.episode) }} · {{ episodeName(n.episode) }}</strong>
               <small class="muted">
-                <template v-if="n.episode.air_date">{{ formatDay(n.episode.air_date) }} · </template>{{ n.left > 1 ? t('upnext.left', { n: n.left - 1 }) : t('upnext.last') }}
+                <template v-if="n.episode.air_date">{{ formatDay(n.episode.air_date) }} · </template>{{ n.series.shuffle ? t('upnext.random', { n: n.left }) : n.left > 1 ? t('upnext.left', { n: n.left - 1 }) : t('upnext.last') }}
               </small>
               <div class="progress st-watching"><span :style="{ '--p': n.series.total ? Math.round((n.series.watched / n.series.total) * 100) : 0 }"></span></div>
             </div>

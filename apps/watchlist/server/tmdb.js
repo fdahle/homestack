@@ -3,7 +3,7 @@
 // (TMDB_API_KEY, sent as ?api_key=). TMDB allows about 40 requests a second; Watchlist
 // stays far below that, one request at a time, at least 150 ms apart.
 
-import { countriesOf, episodesFromSeason, fromTmdbMovie, fromTmdbTv, imageType, providersFor, searchHit } from './titles.js';
+import { countriesOf, episodesFromSeason, fromTmdbMovie, fromTmdbTv, imageType, providersFor, searchHit, withEnglishOverviews } from './titles.js';
 
 const TOKEN = process.env.TMDB_TOKEN || '';
 const API_KEY = process.env.TMDB_API_KEY || '';
@@ -83,14 +83,32 @@ export async function tvDetails(id) {
   const n = tmdbId(id);
   const d = await get(`/tv/${n}`, { append_to_response: 'credits,translations,watch/providers' });
   const series = fromTmdbTv(d, region);
-  const numbers = series.seasons.map((s) => s.number);
+  return { series, episodes: await seasonEpisodes(n, series.seasons.map((s) => s.number)) };
+}
+
+// The episodes of these seasons, 20 seasons per request. Episode descriptions are often
+// not translated; then the same seasons are asked for in English once more. If that
+// fails, those episodes just have no description.
+export async function seasonEpisodes(id, numbers) {
+  const n = tmdbId(id);
+  const fetchChunk = async (chunk, params = {}) => {
+    const data = await get(`/tv/${n}`, { append_to_response: chunk.map((s) => `season/${s}`).join(','), ...params });
+    return chunk.flatMap((s) => episodesFromSeason(data[`season/${s}`]));
+  };
   const episodes = [];
   for (let i = 0; i < numbers.length; i += 20) {
     const chunk = numbers.slice(i, i + 20);
-    const data = await get(`/tv/${n}`, { append_to_response: chunk.map((s) => `season/${s}`).join(',') });
-    for (const s of chunk) episodes.push(...episodesFromSeason(data[`season/${s}`]));
+    let found = await fetchChunk(chunk);
+    if (!LANGUAGE.startsWith('en') && found.some((e) => !e.overview)) {
+      try {
+        found = withEnglishOverviews(found, await fetchChunk(chunk, { language: 'en-US' }));
+      } catch (err) {
+        console.warn(`TMDB's English episode descriptions of show ${n}: ${err.message}`);
+      }
+    }
+    episodes.push(...found);
   }
-  return { series, episodes };
+  return episodes;
 }
 
 // Just where a title comes from (for titles added before Watchlist kept that)

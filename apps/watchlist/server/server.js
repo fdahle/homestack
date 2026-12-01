@@ -7,7 +7,7 @@ import { BadRequest, cleanFilmInput, cleanSeriesInput, FILM_STATUSES, partialDat
 import { autoStatus, isAired, upNext } from './progress.js';
 import { mountLinkApi } from './link.js';
 import { fetchImage, getRegion, IMAGE_SIZES, isImagePath, LANGUAGE, search, setRegion, TMDB_ENABLED, TmdbError, watchRegions } from './tmdb.js';
-import { addFilm, addSeries, fetchTmdbPoster, fillMissingCountries, refreshFilm, refreshProviders, refreshRunningSeries, refreshSeries, removePoster, savePoster } from './catalog.js';
+import { addFilm, addSeries, fetchOverviews, fetchTmdbPoster, fillMissingCountries, refreshFilm, refreshProviders, refreshRunningSeries, refreshSeries, removePoster, savePoster } from './catalog.js';
 
 const PORT = Number(process.env.PORT || 3071);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
@@ -25,8 +25,11 @@ mountAccount(app, { auth, users: store.users, protect: ['/api', '/posters'] });
 const savedRegion = store.users.getSetting('watch_region');
 if (savedRegion) setRegion(savedRegion);
 
+// Whether descriptions of episodes you haven't seen are blurred (each series can say otherwise)
+const hidesSpoilers = () => store.users.getSetting('hide_spoilers') === '1';
+
 const settings = () => ({
-  tmdb: TMDB_ENABLED, language: LANGUAGE, region: getRegion(), filmStatuses: FILM_STATUSES, seriesStatuses: SERIES_STATUSES,
+  tmdb: TMDB_ENABLED, language: LANGUAGE, region: getRegion(), hideSpoilers: hidesSpoilers(), filmStatuses: FILM_STATUSES, seriesStatuses: SERIES_STATUSES,
 });
 app.get('/api/settings', (req, res) => res.json(settings()));
 
@@ -40,6 +43,7 @@ app.patch('/api/settings', (req, res) => {
       store.forgetProviders();
     }
   }
+  if (req.body?.hideSpoilers !== undefined) store.users.setSetting('hide_spoilers', req.body.hideSpoilers ? '1' : '0');
   res.json(settings());
 });
 
@@ -290,6 +294,32 @@ app.post('/api/series/:id/watch', (req, res) => {
   }
   res.json({ series: store.getSeries(series.id, today()), changed, auto });
 });
+
+// A show you watch in random order: another episode instead of the one up next
+app.post('/api/series/:id/shuffle', (req, res) => {
+  const series = store.getSeries(id(req.params.id), today());
+  if (!series) return notFound(res);
+  if (!store.drawAgain(series.id)) return res.status(400).json({ error: 'not_shuffled' });
+  res.json({ series: store.getSeries(series.id, today()) });
+});
+
+// The descriptions of a season's episodes, asked for when you open it: { overviews: { episode id: text } }.
+// A show added before Watchlist kept them gets them from TMDB first; if TMDB can't be
+// reached, there are none this time and the next opened season tries again.
+app.get('/api/series/:id/seasons/:season', route(async (req, res) => {
+  const series = store.getSeries(id(req.params.id), today());
+  if (!series) return notFound(res);
+  const season = Number(req.params.season);
+  if (!Number.isInteger(season) || season < 1) return notFound(res);
+  if (series.tmdb_id && !series.overviews_at && TMDB_ENABLED) {
+    try {
+      await fetchOverviews(series);
+    } catch (err) {
+      console.warn(`Episode descriptions of series ${series.id}: ${err.message}`);
+    }
+  }
+  res.json({ overviews: store.seasonOverviews(series.id, season) });
+}));
 
 // Series entered by hand: another season of n numbered episodes, or the last one removed
 app.post('/api/series/:id/seasons', (req, res) => {

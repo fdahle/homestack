@@ -96,6 +96,10 @@ export function cleanFilmInput(body, { manual = false } = {}) {
 
 export function cleanSeriesInput(body, { manual = false } = {}) {
   const out = yourEntries(body, SERIES_STATUSES);
+  // In random order or not (a draw already made stays, see db.js)
+  if (body.shuffle !== undefined) out.shuffle = body.shuffle ? 1 : 0;
+  // Blur the descriptions of unseen episodes, or not; null: as the general setting says
+  if (body.spoilers !== undefined) out.spoilers = body.spoilers === null ? null : body.spoilers ? 1 : 0;
   if (manual) {
     titleField(body, out);
     out.first_air_date = partialDate(body.firstAirDate);
@@ -259,5 +263,13 @@ export function episodesFromSeason(season) {
       name: String(e.name || '').trim() || null,
       air_date: date(e.air_date),
       runtime: positive(e.runtime),
+      overview: String(e.overview || '').trim() || null,
     }));
+}
+
+// Where an episode has no description in the language asked for, the English one
+// (the same seasons, fetched in English) fills in
+export function withEnglishOverviews(episodes, english) {
+  const texts = new Map(english.filter((e) => e.overview).map((e) => [`${e.season}x${e.number}`, e.overview]));
+  return episodes.map((e) => (e.overview ? e : { ...e, overview: texts.get(`${e.season}x${e.number}`) ?? null }));
 }

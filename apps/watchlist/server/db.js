@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUserStore } from './kit/users.js';
-import { byEpisode, isEnded, nextEpisode, summary } from './progress.js';
+import { byEpisode, isEnded, nextEpisode, shuffleSeed, summary } from './progress.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
 export const POSTER_DIR = join(DATA_DIR, 'posters');
@@ -62,6 +62,12 @@ db.exec(`
   -- seasons: JSON [{ number, name, air_date, episode_count }] without specials.
   -- episode_runtime: minutes, for episodes TMDB has no runtime for.
   -- refreshed_at: when TMDB's data was last fetched (shows still running are fetched daily).
+  -- overviews_at: when the episodes' descriptions were last fetched (NULL: never, for shows
+  -- added before Watchlist kept them; opening a season fetches them, see catalog.js).
+  -- shuffle: 0 = you watch it in order; from 1 on in random order, and the number is the draw
+  -- (it counts up when you ask for another episode, see progress.js).
+  -- spoilers: 1 = blur the descriptions of episodes you haven't seen, 0 = show them,
+  -- NULL = as the general setting says (hide_spoilers in settings).
   CREATE TABLE IF NOT EXISTS series (
     id INTEGER PRIMARY KEY,
     tmdb_id INTEGER UNIQUE,
@@ -89,6 +95,9 @@ db.exec(`
     rating INTEGER,
     notes TEXT,
     refreshed_at TEXT,
+    overviews_at TEXT,
+    shuffle INTEGER NOT NULL DEFAULT 0,
+    spoilers INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -96,6 +105,7 @@ db.exec(`
 
   -- The episodes of a series (from TMDB, or numbered by hand) and whether you saw them.
   -- watched_on: 'YYYY-MM-DD' when you ticked it, NULL when that isn't known (imports).
+  -- overview: TMDB's description; sent only for an opened season, not with the series.
   CREATE TABLE IF NOT EXISTS episodes (
     id INTEGER PRIMARY KEY,
     series_id INTEGER NOT NULL REFERENCES series (id) ON DELETE CASCADE,
@@ -104,6 +114,7 @@ db.exec(`
     name TEXT,
     air_date TEXT,
     runtime INTEGER,
+    overview TEXT,
     watched INTEGER NOT NULL DEFAULT 0,
     watched_on TEXT,
     UNIQUE (series_id, season, number)
@@ -114,7 +125,11 @@ db.exec(`
 for (const name of ['films', 'series']) {
   const columns = db.prepare(`PRAGMA table_info(${name})`).all().map((c) => c.name);
   if (!columns.includes('countries')) db.exec(`ALTER TABLE ${name} ADD COLUMN countries TEXT`);
+  if (name === 'series' && !columns.includes('shuffle')) db.exec('ALTER TABLE series ADD COLUMN shuffle INTEGER NOT NULL DEFAULT 0');
+  if (name === 'series' && !columns.includes('overviews_at')) db.exec('ALTER TABLE series ADD COLUMN overviews_at TEXT');
+  if (name === 'series' && !columns.includes('spoilers')) db.exec('ALTER TABLE series ADD COLUMN spoilers INTEGER');
 }
+if (!db.prepare('PRAGMA table_info(episodes)').all().some((c) => c.name === 'overview')) db.exec('ALTER TABLE episodes ADD COLUMN overview TEXT');
 
 export const now = () => new Date().toISOString();
 
@@ -228,7 +243,7 @@ export const touchFilm = (id) => db.prepare('UPDATE films SET updated_at = ? WHE
 const seriesTable = table('series', [
   'tmdb_id', 'title', 'original_title', 'tagline', 'overview', 'first_air_date', 'last_air_date', 'tmdb_status', 'genres', 'creators',
   'networks', 'cast_names', 'countries', 'episode_runtime', 'seasons', 'next_air_date', 'tmdb_poster', 'poster_file', 'poster_source',
-  'providers', 'providers_at', 'status', 'rating', 'notes', 'refreshed_at',
+  'providers', 'providers_at', 'status', 'rating', 'notes', 'refreshed_at', 'overviews_at', 'shuffle', 'spoilers',
 ], ['genres', 'networks', 'cast_names', 'countries', 'seasons', 'providers']);
 
 export const insertSeries = seriesTable.insert;
@@ -237,6 +252,8 @@ export const deleteSeries = seriesTable.remove;
 export const seriesByTmdbId = seriesTable.byTmdbId;
 export const seriesIdsByTmdbId = seriesTable.idsByTmdbId;
 export const touchSeries = (id) => db.prepare('UPDATE series SET updated_at = ? WHERE id = ?').run(now(), id);
+// Another random episode up next, for a show you watch in random order (false for one in order)
+export const drawAgain = (id) => db.prepare('UPDATE series SET shuffle = shuffle + 1 WHERE id = ? AND shuffle > 0').run(id).changes > 0;
 
 const EPISODE_COLUMNS = 'id, series_id, season, number, name, air_date, runtime, watched, watched_on';
 const episodeFromRow = (r) => ({ ...r, watched: Boolean(r.watched) });
@@ -252,9 +269,9 @@ function allEpisodesBySeries() {
 }
 
 const LIST_SERIES = `SELECT id, tmdb_id, title, original_title, first_air_date, last_air_date, tmdb_status, genres, creators, networks,
-  cast_names, countries, episode_runtime, next_air_date, poster_file, status, rating, created_at, updated_at FROM series ORDER BY title COLLATE NOCASE`;
+  cast_names, countries, episode_runtime, next_air_date, poster_file, status, rating, shuffle, created_at, updated_at FROM series ORDER BY title COLLATE NOCASE`;
 
-const withSummary = (s, episodes, today) => ({ ...s, ...summary(episodes, today, { manual: !s.tmdb_id, runtime: s.episode_runtime }) });
+const withSummary = (s, episodes, today) => ({ ...s, ...summary(episodes, today, { manual: !s.tmdb_id, runtime: s.episode_runtime, random: shuffleSeed(s) }) });
 
 // The library: each series with its progress (no episode lists)
 export function listSeries(today) {
@@ -279,16 +296,37 @@ export function getSeries(id, today) {
 }
 
 // Takes TMDB's episode list: new episodes are added, known ones get their new names and
-// dates, and episodes TMDB no longer has go away unless you have seen them.
+// dates, and episodes TMDB no longer has go away unless you have seen them. A description
+// stays when TMDB's answer has none (its English one may just not have come through).
 export function saveEpisodes(seriesId, episodes) {
-  const upsert = db.prepare(`INSERT INTO episodes (series_id, season, number, name, air_date, runtime) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT (series_id, season, number) DO UPDATE SET name = excluded.name, air_date = excluded.air_date, runtime = excluded.runtime`);
+  const upsert = db.prepare(`INSERT INTO episodes (series_id, season, number, name, air_date, runtime, overview) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (series_id, season, number) DO UPDATE SET name = excluded.name, air_date = excluded.air_date, runtime = excluded.runtime,
+      overview = COALESCE(excluded.overview, episodes.overview)`);
   const keep = new Set(episodes.map((e) => `${e.season}x${e.number}`));
   db.exec('BEGIN');
   try {
-    for (const e of episodes) upsert.run(seriesId, e.season, e.number, e.name ?? null, e.air_date ?? null, e.runtime ?? null);
+    for (const e of episodes) upsert.run(seriesId, e.season, e.number, e.name ?? null, e.air_date ?? null, e.runtime ?? null, e.overview ?? null);
     const del = db.prepare('DELETE FROM episodes WHERE id = ?');
     for (const e of episodesOf(seriesId)) if (!e.watched && !keep.has(`${e.season}x${e.number}`)) del.run(e.id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+// The descriptions of one season's episodes: { episode id: text }, only those that have one
+export const seasonOverviews = (seriesId, season) => Object.fromEntries(db.prepare(`SELECT id, overview FROM episodes
+  WHERE series_id = ? AND season = ? AND overview IS NOT NULL`).all(seriesId, season).map((r) => [r.id, r.overview]));
+
+// Descriptions fetched later for episodes already there (by season and number); the show
+// counts as done even where TMDB has none, so they aren't asked for every time.
+export function saveOverviews(seriesId, episodes) {
+  const update = db.prepare('UPDATE episodes SET overview = COALESCE(?, overview) WHERE series_id = ? AND season = ? AND number = ?');
+  db.exec('BEGIN');
+  try {
+    for (const e of episodes) update.run(e.overview ?? null, seriesId, e.season, e.number);
+    db.prepare('UPDATE series SET overviews_at = ? WHERE id = ?').run(now(), seriesId);
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

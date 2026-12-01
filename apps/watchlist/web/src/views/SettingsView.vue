@@ -32,14 +32,20 @@ const regionChoices = computed(() => {
   return codes.map((code) => ({ code, name: countryName(code) })).sort((a, b) => compareText(a.name, b.name));
 });
 
-async function setRegion(region) {
+async function setHideSpoilers(input) {
+  if (!(await saveSettings({ hideSpoilers: input.checked }))) input.checked = settings.value.hideSpoilers;
+}
+
+async function saveSettings(body) {
   try {
-    const next = await api('/settings', { method: 'PATCH', body: { region } });
+    const next = await api('/settings', { method: 'PATCH', body });
     replaceServerSettings(next);
     settings.value = next;
     showToast(t('saved'));
+    return true;
   } catch (err) {
     showToast(errorText(err));
+    return false;
   }
 }
 </script>
@@ -49,13 +55,21 @@ async function setRegion(region) {
   <main>
     <AccountCards>
       <FadeSetting v-model="fade" :options="FADES.map((value) => ({ value, label: t(`settings.fades.${value}`) }))" :hint="t('settings.fadeHint')" />
+      <section v-if="settings" class="card form">
+        <h2>{{ t('settings.spoilers') }}</h2>
+        <label class="check-label">
+          <input type="checkbox" :checked="settings.hideSpoilers" @change="setHideSpoilers($event.target)" />
+          {{ t('settings.hideSpoilers') }}
+        </label>
+        <p class="muted small">{{ t('settings.spoilersHint') }}</p>
+      </section>
       <section class="card form">
         <h2>{{ t('settings.tmdb') }}</h2>
         <p v-if="settings?.tmdb" class="ok"><Icon name="check" />{{ t('settings.tmdbOn', { language: settings.language }) }}</p>
         <p v-else-if="settings && !settings.tmdb" class="info warn-box">{{ t('settings.tmdbOff') }}</p>
         <label v-if="settings?.tmdb">
           <span>{{ t('settings.region') }}</span>
-          <select :value="settings.region" @change="setRegion($event.target.value)">
+          <select :value="settings.region" @change="saveSettings({ region: $event.target.value })">
             <option v-for="r in regionChoices" :key="r.code" :value="r.code">{{ r.name }}</option>
           </select>
         </label>

@@ -15,9 +15,11 @@ export const isAired = (ep, today, manual = false) => (ep.air_date ? ep.air_date
 const counted = (episodes) => episodes.filter((e) => e.season > 0).sort(byEpisode);
 
 // The episode to watch next: the one after the last one you have seen (so a season
-// you skipped on purpose doesn't come back), if it has aired already.
-export function nextEpisode(episodes, today, manual = false) {
+// you skipped on purpose doesn't come back), if it has aired already. For a show you watch
+// in random order (random: its seed, see shuffleSeed), any aired episode you haven't seen.
+export function nextEpisode(episodes, today, manual = false, random = null) {
   const list = counted(episodes);
+  if (random) return randomEpisode(list, today, manual, random);
   let last = -1;
   list.forEach((e, i) => {
     if (e.watched) last = i;
@@ -26,13 +28,33 @@ export function nextEpisode(episodes, today, manual = false) {
   return next && isAired(next, today, manual) ? next : null;
 }
 
+// Shows watched in random order (series.shuffle > 0, see db.js) pick their next episode from
+// the series, the draw (shuffle counts up with "another one") and how many you have seen:
+// by chance, but the same every time it's asked, until you tick an episode or draw again.
+export const shuffleSeed = (series) => (series.shuffle ? `${series.id}:${series.shuffle}` : null);
+
+function randomEpisode(list, today, manual, seed) {
+  const pool = list.filter((e) => !e.watched && isAired(e, today, manual));
+  if (!pool.length) return null;
+  return pool[hash(`${seed}:${list.length - pool.length}`) % pool.length];
+}
+
+// FNV-1a, mixed once more so that seeds one digit apart land far apart
+function hash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
 // Episodes still to come, nearest first
 export function upcomingEpisodes(episodes, today, limit = 3) {
   return counted(episodes).filter((e) => e.air_date && e.air_date > today && !e.watched).slice(0, limit);
 }
 
 // Everything the library and the stats need about one series
-export function summary(episodes, today, { manual = false, runtime = null } = {}) {
+export function summary(episodes, today, { manual = false, runtime = null, random = null } = {}) {
   const list = counted(episodes);
   const aired = list.filter((e) => isAired(e, today, manual));
   const seen = list.filter((e) => e.watched);
@@ -47,7 +69,7 @@ export function summary(episodes, today, { manual = false, runtime = null } = {}
       if (!lastWatched || e.watched_on > lastWatched) lastWatched = e.watched_on;
     }
   }
-  const next = nextEpisode(list, today, manual);
+  const next = nextEpisode(list, today, manual, random);
   return {
     aired: aired.length,
     watched: seen.length,
@@ -99,11 +121,14 @@ export function upNext(seriesList, today) {
     const manual = !s.tmdb_id;
     const { episodes, ...series } = s;
     if (s.status === 'watching') {
-      const ep = nextEpisode(episodes, today, manual);
+      const random = shuffleSeed(s);
+      const ep = nextEpisode(episodes, today, manual, random);
       if (ep) {
-        // This one and the aired ones after it; an earlier season you skipped doesn't count
+        // This one and the aired ones after it; an earlier season you skipped doesn't count.
+        // In random order: every aired one you haven't seen.
         const list = counted(episodes);
-        const left = list.slice(list.findIndex((e) => e.id === ep.id)).filter((e) => !e.watched && isAired(e, today, manual)).length;
+        const from = random ? 0 : list.findIndex((e) => e.id === ep.id);
+        const left = list.slice(from).filter((e) => !e.watched && isAired(e, today, manual)).length;
         next.push({ series, episode: ep, left });
       }
     }
