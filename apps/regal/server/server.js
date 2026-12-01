@@ -305,6 +305,7 @@ app.delete('/api/books/:id/reader/questions/:qid', (req, res) => {
 });
 
 app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`regal-${store.localDate()}.json`)
     .json({ app: 'regal', exportedAt: store.now(), ...store.exportAll() });
 });
@@ -312,7 +313,8 @@ app.get('/api/export.json', (req, res) => {
 // --- static files ---
 
 servePrivateFiles(app, '/covers', store.COVER_DIR);
-serveFrontend(app, distDir);
+// The barcode scanner's reader is WebAssembly (barcode-detector, kit/README.md)
+serveFrontend(app, distDir, { csp: { 'script-src': "'wasm-unsafe-eval'" } });
 
 app.use(errorHandler((err, req, res) => {
   if (err instanceof GeminiError) {

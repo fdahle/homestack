@@ -59,7 +59,8 @@ export class ActionError extends Error {
 // → { app, data }: the app's card after the change. Throws ActionError: 404 for an action that
 // isn't listed (or an app not set up), 400 with the app's own code when it said no, 502 otherwise.
 export async function actToday(targets, app, action, body, username, { fetch, timeoutMs = 15_000 } = {}) {
-  const source = ACTIONS[app]?.includes(action) ? targets.find((t) => t.id === app) : null;
+  // Own keys only: "constructor" or "__proto__" from the address would find Object's (a 500)
+  const source = Object.hasOwn(ACTIONS, app) && ACTIONS[app].includes(action) ? targets.find((t) => t.id === app) : null;
   if (!source) throw new ActionError(404, 'not_found');
   try {
     const data = await askLink(source.target, `/api/link/${action}?user=${encodeURIComponent(username)}`, { body, fetch, timeoutMs });

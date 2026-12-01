@@ -36,7 +36,7 @@ A search field (`type="search"`) that has the focus when the app goes to the bac
 
 An app with two modes (Watchlist: films and series) gives the second mode its own shade of the accent: it sets `data-mode` on `<html>` and overrides `--accent`, `--accent-soft` and `--bar` under `:root[data-mode="series"]`, as light-dark pairs too.
 
-**Light and dark**: the system decides, unless *Darstellung* in the settings (in `AccountCards`) pins one for this device. `theme.js` sets `data-theme` on `<html>`, which pins `color-scheme` and so every `light-dark()` pair, and gives the phone's status bar (`<meta name="theme-color">`) the chosen theme's colour. The app's `index.html` has a light and a dark `theme-color` meta (with `media`) and, before the title, the one-line script from the top of `theme.js` that sets `data-theme` before the first paint. The app's `manifest.webmanifest` has **no** `theme_color`: an app installed from Chrome on Android paints the system navigation bar (back, home) in that one fixed colour, light even in dark mode. Without it the bar follows the phone's own light or dark.
+**Light and dark**: the system decides, unless *Darstellung* in the settings (in `AccountCards`) pins one for this device. `theme.js` sets `data-theme` on `<html>`, which pins `color-scheme` and so every `light-dark()` pair, and gives the phone's status bar (`<meta name="theme-color">`) the chosen theme's colour. The app's `index.html` has a light and a dark `theme-color` meta (with `media`) and, before the title, `<script src="/theme-init.js"></script>`: `web/public/theme-init.js` holds the one line from the top of `theme.js` that sets `data-theme` before the first paint (a file, not inline: the page's Content-Security-Policy, below, runs scripts from the app itself only). An app that works offline lists `/theme-init.js` among the files its service worker keeps. The app's `manifest.webmanifest` has **no** `theme_color`: an app installed from Chrome on Android paints the system navigation bar (back, home) in that one fixed colour, light even in dark mode. Without it the bar follows the phone's own light or dark.
 
 **Texts**: the app's `i18n.js` calls `addMessages({ de, en })` from `kit/i18n.js` and re-exports `lang` and `t`. The kit brings back/close/save/cancel/delete, login, dates, rating, account settings and the common errors; the app's texts win where both have a key.
 
@@ -101,7 +101,7 @@ A handoff can carry friends too (`people: [{ id, name }]`): Stammtisch's *In To-
 
 Every app is for one person (one library). By default it has its own single account so anyone can run it standalone: `ADMIN_USER`/`ADMIN_PASSWORD` create it, the session cookie lasts 400 days, logging out or changing the password ends the sessions on all devices, and wrong guesses are limited per address, per name and in total. Passwords are 8 to 1024 characters (longer ones get a 400 before scrypt sees them).
 
-Behind **Authelia**, set `AUTH_PROXY_SECRET` and `AUTH_PROXY_USERS` in the app's `.env` — or set `HOMESTACK_AUTH_PROXY_SECRET` and `HOMESTACK_AUTH_PROXY_USERS` once in `homestack.env` for all apps at once (an app's own `.env` still overrides them) — and let nginx pass the user on:
+Behind **Authelia**, set `AUTH_PROXY_SECRET` (each app its own) in the app's `.env` and `AUTH_PROXY_USERS` there or once for all as `HOMESTACK_AUTH_PROXY_USERS` in `homestack.env` (a shared `HOMESTACK_AUTH_PROXY_SECRET` works too, but then one broken app could speak for you to the others), and let nginx pass the user on:
 
 ```nginx
 location / {
@@ -113,7 +113,9 @@ location / {
 }
 ```
 
-The app then trusts `Remote-User` only together with that secret, creates the local profile row the first time it sees a user, and hides the password and logout settings. Without the secret every request gets a 403, so nothing else that reaches the port can claim to be someone. `AUTH_PROXY_USERS` / `HOMESTACK_AUTH_PROXY_USERS` (names separated by commas) narrows who may come in; set it to your login so nobody else with an Authelia account can reach your library even if a rule there is too wide.
+The app then trusts `Remote-User` only together with that secret, creates the local profile row the first time it sees a user, and hides the password and logout settings. Without the secret every request gets a 403, so nothing else that reaches the port can claim to be someone. `AUTH_PROXY_USERS` / `HOMESTACK_AUTH_PROXY_USERS` (names separated by commas) says who may come in; set it to your login so nobody else with an Authelia account can reach your library even if a rule there is too wide. Left empty, **nobody** gets in through the proxy (and the server says so in its log), so a missing `homestack.env` can't open an app to everyone; `*` lets in whoever Authelia lets through. Login attempts are counted per address, an IPv6 address by its /64.
+
+`serveFrontend` sends the page with a Content-Security-Policy (`pagePolicy` in `http.js`): scripts, styles, calls and workers only from the app itself, pictures also from anywhere over https, no plugins, no framing by other sites. An app that needs more adds to it, e.g. `serveFrontend(app, dist, { csp: { 'script-src': "'wasm-unsafe-eval'" } })` for the barcode scanner's WebAssembly (Regal, Stapel). Every response says `X-Content-Type-Options: nosniff`.
 
 Every server from `createApp()` refuses changes under `/api` (anything but GET/HEAD) that a browser says come from another site or another subdomain (`Sec-Fetch-Site`, else `Origin`), with a 403 `cross_site`. SameSite cookies alone don't keep sibling subdomains out. Requests that don't say where they come from (curl, another server) pass.
 

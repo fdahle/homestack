@@ -38,7 +38,7 @@ export function openDatabase(path = join(DATA_DIR, 'puls.db')) {
     for (const [key, value] of Object.entries(changes)) {
       if (key === 'goal') {
         if (!GOALS.includes(value)) throw new BadRequest('bad_goal');
-      } else if (LIMITS[key]) {
+      } else if (Object.hasOwn(LIMITS, key)) {
         const [min, max] = LIMITS[key];
         if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw new BadRequest(`bad_${key}`);
       } else {

@@ -42,7 +42,8 @@ export interface ApiOptions {
   maxPhotoBytes?: number;
   /**
    * The logins that may use the app at all, lower case — the owner. Anyone else the proxy
-   * lets through is turned away; relatives get a share link instead. Empty: everyone logged in.
+   * lets through is turned away; relatives get a share link instead. `*`: everyone logged in.
+   * Empty: nobody behind the proxy (loginRequired), everyone without it.
    */
   users?: string[];
   /** The other homestack apps for the app switcher (HOMESTACK_APPS); for the owner, not for share links. */
@@ -154,7 +155,14 @@ export function familyApi(options: ApiOptions): FamilyApi {
     return run;
   };
 
-  const allowed = (user: string | undefined) => !options.users?.length || (!!user && options.users.includes(user.toLowerCase()));
+  // Behind the proxy an empty list lets nobody in (a homestack.env that didn't load mustn't open the
+  // family to every login); * lets in everyone the proxy lets through. On a laptop it stays open.
+  const allowed = (user: string | undefined) => {
+    const list = options.users ?? [];
+    if (list.includes('*')) return !options.loginRequired || !!user;
+    if (!list.length) return !options.loginRequired;
+    return !!user && list.includes(user.toLowerCase());
+  };
   const editable = (user: string | undefined) =>
     options.writable && !!user && allowed(user) && (options.editors.length === 0 || options.editors.includes(user.toLowerCase()));
 

@@ -363,7 +363,7 @@ describe('a family.md that cannot be read', () => {
 
 describe('the api behind the proxy', () => {
   it('keeps the family and its photos from anyone not logged in', async () => {
-    const { server, base } = await serve({ dataDir: dir, loginRequired: true });
+    const { server, base } = await serve({ dataDir: dir, loginRequired: true, users: ['*'] });
     others.push(server);
     for (const address of ['/api/family', '/photos/Anna.JPG', '/thumbs/anna-berg.jpg', '/api/whatever']) {
       expect((await fetch(`${base}${address}`)).status).toBe(401);
@@ -380,7 +380,7 @@ describe('the api behind the proxy', () => {
 
 describe('one owner, and share links for the family', () => {
   /** Behind the proxy, for anna alone; the fallback says what address it was asked for. */
-  async function owned() {
+  async function owned(users: string[] = ['anna']) {
     const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-share-'));
     folders.push(folder);
     await writeFile(path.join(folder, 'family.md'), FILE);
@@ -392,7 +392,7 @@ describe('one owner, and share links for the family', () => {
       editors: [],
       writable: true,
       loginRequired: true,
-      users: ['anna'],
+      users,
     });
     const server = createServer((request, response) => api(request, response, () => response.end(`page ${request.url}`)));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -410,6 +410,13 @@ describe('one owner, and share links for the family', () => {
       expect((await fetch(`${base}${address}`, as('cousin'))).status).toBe(403);
     }
     expect((await make(base, 'x', { 'X-Stammbaum': 'edit', 'Remote-User': 'cousin' })).status).toBe(403);
+  });
+
+  it('lets nobody in with no owner set, and everyone logged in with *', async () => {
+    const nobody = await owned([]);
+    expect((await fetch(`${nobody.base}/api/family`, as('anna'))).status).toBe(403);
+    const everyone = await owned(['*']);
+    expect((await fetch(`${everyone.base}/api/family`, as('cousin'))).status).toBe(200);
   });
 
   it('makes, lists and deletes links — only from the app', async () => {

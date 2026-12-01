@@ -87,7 +87,7 @@ is logged in.
 | Setting | |
 | --- | --- |
 | `FAMILY_DIR=./sample` | Mount another folder than `./data` |
-| `AUTH_PROXY_USERS=felix` | Who may use the app at all — the owner, as in the other homestack apps; anyone else the proxy lets through is turned away. Relatives get [share links](#share-links). Empty: `HOMESTACK_AUTH_PROXY_USERS` from `homestack.env`, else everyone who can log in |
+| `AUTH_PROXY_USERS=felix` | Who may use the app at all — the owner, as in the other homestack apps; anyone else the proxy lets through is turned away. Relatives get [share links](#share-links). Empty: `HOMESTACK_AUTH_PROXY_USERS` from `homestack.env`; if that's empty too, nobody (`*` for everyone who can log in) |
 | `STAMMBAUM_EDITORS=felix` | Who of them may edit. Empty: everyone who may use the app |
 | `STAMMBAUM_READONLY=1` | Nobody may edit (`true`, `yes`, `on` say the same) |
 | `STAMMBAUM_MAX_PHOTOS_MB=2048` | How much `photos/` may hold; an upload past it is turned away with a message in the app |

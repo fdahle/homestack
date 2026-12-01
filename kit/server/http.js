@@ -47,6 +47,11 @@ export function createApp({ jsonLimit = '1mb', bigBodies = [] } = {}) {
   // req.ip is the address nginx saw, not a client-supplied X-Forwarded-For
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  // Everything is served as the type it says it is, never guessed from the content
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
   app.get('/healthz', (req, res) => res.type('text').send('ok'));
   app.use('/api', sameOriginWrites);
   const json = express.json({ limit: jsonLimit });
@@ -131,16 +136,48 @@ export function servePrivateFiles(app, path, dir) {
   }));
 }
 
+// The page's Content-Security-Policy: scripts only from the app itself, so text that somehow
+// ends up in the page as HTML can't run anything. That's why index.html loads /theme-init.js
+// as a file instead of inline. Pictures may come from anywhere over https (covers from the
+// catalogues before they're saved, the other apps' icons; locally the apps listed in
+// HOMESTACK_APPS too), data and calls only from the app. `extra` adds to a directive, e.g.
+// { 'script-src': "'wasm-unsafe-eval'" } for the barcode scanner (Regal, Stapel).
+const PAGE_POLICY = {
+  'default-src': "'self'",
+  'script-src': "'self'",
+  'style-src': "'self' 'unsafe-inline'",
+  'img-src': "'self' data: blob: https:",
+  'media-src': "'self' blob:",
+  'font-src': "'self' data:",
+  'connect-src': "'self'",
+  'worker-src': "'self'",
+  'manifest-src': "'self'",
+  'object-src': "'none'",
+  'base-uri': "'self'",
+  'form-action': "'self'",
+  'frame-ancestors': "'self'",
+};
+
+export function pagePolicy(extra = {}) {
+  const apps = homestackApps().map((a) => new URL(a.url).origin).filter((o) => o.startsWith('http:'));
+  const policy = { ...PAGE_POLICY };
+  if (apps.length) policy['img-src'] += ` ${apps.join(' ')}`;
+  for (const [name, value] of Object.entries(extra)) policy[name] = policy[name] ? `${policy[name]} ${value}` : value;
+  return Object.entries(policy).map(([name, value]) => `${name} ${value}`).join('; ');
+}
+
 // Unknown /api paths answer 404 as JSON; the built single-page app (if dist/ exists)
-// answers everything else.
-export function serveFrontend(app, distDir) {
+// answers everything else, with the policy above (csp: what pagePolicy adds).
+export function serveFrontend(app, distDir, { csp = {} } = {}) {
   app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
   if (!existsSync(distDir)) return;
+  const policy = pagePolicy(csp);
   app.use(express.static(distDir, { index: false, maxAge: '1h', setHeaders: (res, path) => {
     if (/[\\/]assets[\\/]/.test(path)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     if (/sw\.js$/.test(path)) res.setHeader('Cache-Control', 'no-cache');
+    if (/\.html$/.test(path)) res.setHeader('Content-Security-Policy', policy);
   } }));
-  app.get('/{*path}', (req, res) => res.sendFile('index.html', { root: distDir, headers: { 'Cache-Control': 'no-cache' } }));
+  app.get('/{*path}', (req, res) => res.sendFile('index.html', { root: distDir, headers: { 'Cache-Control': 'no-cache', 'Content-Security-Policy': policy } }));
 }
 
 // The last handler. mapError(err, req, res) may answer app-specific errors and return true.

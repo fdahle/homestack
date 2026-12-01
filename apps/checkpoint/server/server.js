@@ -204,6 +204,7 @@ app.delete('/api/games/:id/cover', route(async (req, res) => {
 }));
 
 app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`checkpoint-${store.localDate()}.json`)
     .json({ app: 'checkpoint', exportedAt: store.now(), ...store.exportAll() });
 });

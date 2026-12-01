@@ -388,11 +388,13 @@ app.get('/api/activity', (req, res) => {
 });
 
 app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`stapel-${new Date().toISOString().slice(0, 10)}.json`)
     .json({ app: 'stapel', exportedAt: store.now(), items: store.exportRows() });
 });
 
 app.get('/api/export.csv', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   const rows = store.exportRows();
   const columns = rows.length ? Object.keys(rows[0]) : ['series'];
   // Text starting with = + - @ would run as a formula in a spreadsheet; a leading ' keeps it text
@@ -406,7 +408,8 @@ app.get('/api/export.csv', (req, res) => {
 
 // Covers are behind the login, so shared caches (Cloudflare) must not keep them
 servePrivateFiles(app, '/covers', store.COVER_DIR);
-serveFrontend(app, distDir);
+// The barcode scanner's reader is WebAssembly (barcode-detector, kit/README.md)
+serveFrontend(app, distDir, { csp: { 'script-src': "'wasm-unsafe-eval'" } });
 
 app.use(errorHandler((err, req, res) => {
   if (err instanceof GcdBusyError) res.status(503).json({ error: 'gcd_busy', retryAt: err.retryAt });

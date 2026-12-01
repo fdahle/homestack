@@ -8,6 +8,16 @@ services:
       - "127.0.0.1:${PORT:-3066}:3000"
     # A small init as PID 1, so `docker stop` shuts the server down cleanly
     init: true
+    # Hardening: the server (Node, as the user node) needs no Linux capabilities and can't gain
+    # any through setuid; a ceiling on processes, and logs that don't fill the disk
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 200
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     # A runaway scan stops here, not at the machine's memory. Parsing a sitemap of the
     # allowed 50 MB takes about 1.1 GB, so this leaves room for that and little more.
     mem_limit: 1536m

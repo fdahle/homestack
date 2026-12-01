@@ -25,6 +25,7 @@ beforeAll(async () => {
     HOST: '127.0.0.1',
     PORT: '0',
     AUTH_PROXY_SECRET: SECRET,
+    AUTH_PROXY_USERS: '*',
   });
   ({ server } = await import('../server/main'));
   if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));

@@ -79,7 +79,7 @@ server {
         proxy_pass http://localhost:3063;
         proxy_set_header Host              $host;
         proxy_set_header X-Real-IP         $remote_addr;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For   $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
@@ -103,7 +103,7 @@ nginx -t && systemctl reload nginx
 cd /srv/docker/homestack/apps/fernweh && docker compose up -d
 ```
 
-With `AUTH_PROXY_SECRET` set, the API trusts `Remote-User` only together with the right secret (compared in constant time) and makes an account for each person the first time (the design kit's login). Fernweh keeps one map, so everyone Authelia lets through shares it; to narrow that down, list the logins that may use it in `AUTH_PROXY_USERS` (for example `AUTH_PROXY_USERS=felix`, comma-separated, any case), and others get a 403. Every other request to the API gets a 403, a session cookie alone included. The login page, signing out and the password change disappear (Settings → Account says you're signed in through the server's login). When the Authelia login runs out, the app reloads itself (at most once a minute) and lands on Authelia's login page. Shared map views stay public: Authelia must let `/share/…`, `/api/public/share/…`, the built files under `/assets/`, and the icons, `manifest.webmanifest`, `sw.js` and `theme-init.js` through without a login (a bypass rule for places.fdahle.de in [deploy/authelia.yml](../../deploy/authelia.yml)). Your places and the accounts stay; leave `AUTH_PROXY_SECRET` empty again and Fernweh asks for a user name and password as before.
+With `AUTH_PROXY_SECRET` set, the API trusts `Remote-User` only together with the right secret (compared in constant time) and makes an account for each person the first time (the design kit's login). Fernweh keeps one map: list the logins that may use it in `AUTH_PROXY_USERS` (for example `AUTH_PROXY_USERS=felix`, comma-separated, any case), and others get a 403. `*` shares it with everyone Authelia lets through; left empty, nobody gets in. Every other request to the API gets a 403, a session cookie alone included. The login page, signing out and the password change disappear (Settings → Account says you're signed in through the server's login). When the Authelia login runs out, the app reloads itself (at most once a minute) and lands on Authelia's login page. Shared map views stay public: Authelia must let `/share/…`, `/api/public/share/…`, the built files under `/assets/`, and the icons, `manifest.webmanifest`, `sw.js` and `theme-init.js` through without a login (a bypass rule for places.fdahle.de in [deploy/authelia.yml](../../deploy/authelia.yml)). Your places and the accounts stay; leave `AUTH_PROXY_SECRET` empty again and Fernweh asks for a user name and password as before.
 
 ### Friends from Stammtisch
 
@@ -167,7 +167,7 @@ docker compose up -d --build
 | `DATA_DIR` | No | Folder of the database, `mapper.db` (default: `data/` next to `server/`; in Docker `/app/data`, which is `./data` on the host) |
 | `MAPPER_DB_PATH` | No | The SQLite file itself, instead of `DATA_DIR` (named after Fernweh's earlier name) |
 | `AUTH_PROXY_SECRET` | No | Sign in through the homestack login (Authelia) instead of the password: the secret nginx sends in `X-Auth-Proxy-Secret` ([above](#sign-in-through-the-homestack-login)) |
-| `AUTH_PROXY_USERS` | No | With `AUTH_PROXY_SECRET`: the logins that may use Fernweh, comma-separated, any case (default: everyone Authelia lets through) |
+| `AUTH_PROXY_USERS` | No | With `AUTH_PROXY_SECRET`: the logins that may use Fernweh, comma-separated, any case (`*`: everyone Authelia lets through; empty: nobody) |
 | `STAMMTISCH_URL` | No | Stammtisch's address server to server, normally `http://stammtisch:3000` over the `homestack` network ([above](#friends-from-stammtisch)) |
 | `STAMMTISCH_LINK_TOKEN` | No | The secret Stammtisch's link API expects (`LINK_TOKEN` there) |
 | `STAMMTISCH_PUBLIC_URL` | No | Stammtisch's address in the browser, e.g. `https://friends.fdahle.de`, for "Open in Stammtisch" (default: its address in `HOMESTACK_APPS`) |

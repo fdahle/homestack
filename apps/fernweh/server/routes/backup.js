@@ -11,6 +11,7 @@ const router = Router()
 router.use(requireAuth)
 
 router.get('/', (_req, res) => {
+  res.set('Cache-Control', 'private, no-store') // all your places: no copy in any cache
   const categories = db.prepare('SELECT id, name, color, created_at FROM categories').all()
   const collections = db.prepare('SELECT id, name, description, start_date, end_date, color, is_trip, show_route_line, show_exact_route, created_at FROM collections').all()
   const persons = db.prepare('SELECT id, name, first_name, last_name, color, address_marker_id, created_at, stammtisch_friend_id, stammtisch_address, stammtisch_address_found, stammtisch_gone FROM persons').all()
@@ -67,6 +68,7 @@ router.get('/', (_req, res) => {
 // Consistent snapshot of the whole SQLite database (account and share links included),
 // safe to take while the app is running.
 router.get('/database', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store') // the whole database: no copy in any cache
   const file = join(tmpdir(), `fernweh-snapshot-${randomBytes(8).toString('hex')}.db`)
   try {
     db.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`)

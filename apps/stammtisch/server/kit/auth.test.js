@@ -4,7 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { createAuth, hashPassword } from './auth.js';
-import { createApp, mountAccount } from './http.js';
+import { createApp, mountAccount, pagePolicy, serveFrontend } from './http.js';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createUserStore } from './users.js';
 
 async function start({ proxySecret = '', proxyUsers = '' } = {}) {
@@ -74,7 +77,7 @@ test('changing the password ends other sessions but keeps this one', async () =>
 });
 
 test('behind a proxy: only with the secret, new users get an account', async () => {
-  const s = await start({ proxySecret: 's3cret' });
+  const s = await start({ proxySecret: 's3cret', proxyUsers: '*' });
   try {
     assert.equal((await s.call('/api/thing', { headers: { 'remote-user': 'felix' } })).status, 403);
     assert.equal((await s.call('/api/thing', { headers: { 'remote-user': 'felix', 'x-auth-proxy-secret': 'nope' } })).status, 403);
@@ -99,6 +102,54 @@ test('behind a proxy with AUTH_PROXY_USERS: only the names listed', async () => 
     assert.equal(s.users.getUserByName('oma'), undefined);
   } finally {
     s.close();
+  }
+});
+
+test('behind a proxy with AUTH_PROXY_USERS empty: nobody, not everyone', async () => {
+  const s = await start({ proxySecret: 's3cret', proxyUsers: '' });
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const res = await s.call('/api/thing', { headers: { 'remote-user': 'felix', 'x-auth-proxy-secret': 's3cret' } });
+    assert.equal(res.status, 403);
+    assert.equal(s.users.getUserByName('oma'), undefined);
+  } finally {
+    console.error = error;
+    s.close();
+  }
+});
+
+test('login attempts from one IPv6 /64 count together', async () => {
+  const { clientKey } = await import('./auth.js');
+  assert.equal(clientKey('2001:db8:1:2:aaaa::1'), '2001:db8:1:2::/64');
+  assert.equal(clientKey('2001:db8:1:2:bbbb:cccc:dddd:eeee'), '2001:db8:1:2::/64');
+  assert.equal(clientKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(clientKey('::ffff:192.0.2.7'), '192.0.2.7');
+  assert.equal(clientKey('192.0.2.7'), '192.0.2.7');
+});
+
+test('the page comes with a Content-Security-Policy that runs only the app’s own scripts', async () => {
+  assert.match(pagePolicy(), /script-src 'self';/);
+  assert.match(pagePolicy(), /object-src 'none'/);
+  assert.match(pagePolicy({ 'script-src': "'wasm-unsafe-eval'" }), /script-src 'self' 'wasm-unsafe-eval';/);
+  const dist = mkdtempSync(join(tmpdir(), 'kit-dist-'));
+  writeFileSync(join(dist, 'index.html'), '<!doctype html>');
+  const app = createApp();
+  serveFrontend(app, dist);
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    for (const path of ['/', '/some/page', '/index.html']) {
+      const res = await fetch(base + path);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-security-policy'), pagePolicy(), path);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    }
+  } finally {
+    server.close();
+    rmSync(dist, { recursive: true, force: true });
   }
 });
 
@@ -162,7 +213,7 @@ test('proxy settings given as functions are read on every request', async () => 
 });
 
 test('behind a proxy: the first visit’s requests at once make one account, not a 500', async () => {
-  const s = await start({ proxySecret: 's3cret' });
+  const s = await start({ proxySecret: 's3cret', proxyUsers: '*' });
   try {
     const headers = { 'remote-user': 'anna', 'x-auth-proxy-secret': 's3cret' };
     const answers = await Promise.all(Array.from({ length: 5 }, () => s.call('/api/thing', { headers })));

@@ -47,7 +47,8 @@ export function proxySecret(env: NodeJS.ProcessEnv): string | undefined {
 
 /**
  * The logins that may use the app — the owner, as in the other homestack apps: AUTH_PROXY_USERS,
- * else HOMESTACK_AUTH_PROXY_USERS from homestack.env. Lower case; empty means everyone logged in.
+ * else HOMESTACK_AUTH_PROXY_USERS from homestack.env. Lower case; `*` means everyone logged in,
+ * empty means nobody (behind the proxy).
  */
 export function proxyUsers(env: NodeJS.ProcessEnv): string[] {
   return (env.AUTH_PROXY_USERS || env.HOMESTACK_AUTH_PROXY_USERS || '')

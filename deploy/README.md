@@ -101,19 +101,26 @@ Every personal app keeps **one library for you alone** (no multi-user accounts i
 
 1. Merge [authelia.yml](authelia.yml) into Authelia's configuration (adjust the domains marked "yours") and put yourself into the `admin` group. Restart Authelia.
 2. `install -m 644 deploy/nginx/homestack-authelia.conf /etc/nginx/snippets/` (next to Authelia's own `authelia-location.conf` and `authelia-authrequest.conf`).
-3. Create **one** shared proxy secret for all apps in `homestack.env` and nginx:
+3. Give **every app its own** proxy secret, in its `.env` and in an nginx file of its own, and say once in `homestack.env` who may come in. Not one secret for all: the apps reach each other over the Docker network, so with a shared secret one broken app could speak for you to all the others.
 
 ```sh
 install -d -m 750 -o root -g www-data /etc/nginx/homestack-secrets
-secret=$(openssl rand -hex 32)
-printf 'HOMESTACK_AUTH_PROXY_SECRET=%s\nHOMESTACK_AUTH_PROXY_USERS=felix\n' "$secret" >> /srv/docker/homestack/homestack.env
-echo "proxy_set_header X-Auth-Proxy-Secret \"$secret\";" > /etc/nginx/homestack-secrets/homestack.conf
-chmod 640 /etc/nginx/homestack-secrets/homestack.conf
+grep -q '^HOMESTACK_AUTH_PROXY_USERS=' /srv/docker/homestack/homestack.env || echo 'HOMESTACK_AUTH_PROXY_USERS=felix' >> /srv/docker/homestack/homestack.env
+for app in backlog checkpoint fernweh notizbuch puls regal stammbaum stammtisch stapel start todo watchlist; do
+  secret=$(openssl rand -hex 32)
+  env=/srv/docker/homestack/apps/$app/.env
+  touch "$env" && sed -i '/^AUTH_PROXY_SECRET=/d; /^STAMMBAUM_PROXY_SECRET=/d' "$env"
+  echo "AUTH_PROXY_SECRET=$secret" >> "$env"
+  echo "proxy_set_header X-Auth-Proxy-Secret \"$secret\";" > /etc/nginx/homestack-secrets/$app.conf
+  chown root:www-data /etc/nginx/homestack-secrets/$app.conf && chmod 640 /etc/nginx/homestack-secrets/$app.conf
+done
+sed -i '/^HOMESTACK_AUTH_PROXY_SECRET=/d' /srv/docker/homestack/homestack.env   # no shared one any more
 ```
 
+   Run it for the apps you have, then do step 4 right away: until nginx sends an app's new secret and the app has restarted with it, that app answers 403.
 4. Copy each app's nginx config from `apps/<app>/deploy/*.conf` into `/etc/nginx/sites-available/`, `nginx -t && systemctl reload nginx`, and run `homestack-deploy --all` (or `docker compose up -d` per app) so every container picks up `homestack.env`.
 
-An app's own `AUTH_PROXY_SECRET` and `AUTH_PROXY_USERS` in `apps/<app>/.env` still override `homestack.env` — so existing per-app secret files (like `stammtisch.conf`, `start.conf`, `fernweh.conf`, `stammbaum.conf`) keep working as they are until you want to switch them to `homestack.conf` too.
+Each app's site in `apps/<app>/deploy/` includes `/etc/nginx/homestack-secrets/<app>.conf`. An app's own `AUTH_PROXY_SECRET` and `AUTH_PROXY_USERS` in `apps/<app>/.env` win over `HOMESTACK_AUTH_PROXY_SECRET` / `HOMESTACK_AUTH_PROXY_USERS` in `homestack.env`; the shared secret still works for a quick try, but isn't what to run. `AUTH_PROXY_USERS` must be set (here once, as `HOMESTACK_AUTH_PROXY_USERS`): left empty, an app behind the proxy lets nobody in and says so in its log; `*` lets in everyone Authelia lets through.
 
 With the proxy secret set, the app has no login page of its own: it takes the user from Authelia, restricts access to `HOMESTACK_AUTH_PROXY_USERS` / `AUTH_PROXY_USERS` even if an Authelia rule is too wide, and keeps all your existing data across the switch (every app is single-library, including To-do, Notizbuch and Stapel). When the Authelia login runs out, the app reloads itself and lands on Authelia's login page.
 

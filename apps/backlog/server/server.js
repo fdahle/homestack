@@ -219,6 +219,7 @@ app.post('/api/mark/add', (req, res) => {
 // --- backup ---
 
 app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`backlog-${new Date().toISOString().slice(0, 10)}.json`).json(store.exportAll());
 });
 

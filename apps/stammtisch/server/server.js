@@ -439,6 +439,7 @@ app.post('/api/push/test', route(async (req, res) => {
 app.get('/api/reminders/due', (req, res) => res.json(dueReminders()));
 
 app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`stammtisch-${new Date().toISOString().slice(0, 10)}.json`)
     .json({ app: 'stammtisch', exportedAt: store.now(), ...store.exportAll() });
 });

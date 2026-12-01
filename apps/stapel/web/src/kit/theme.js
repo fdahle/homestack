@@ -4,9 +4,11 @@ import { ref } from 'vue';
 // Light, dark, or following the system ('auto'): chosen per device, so it also holds on the
 // login page and offline. The colours in tokens.css (and each app's style.css) are
 // light-dark() pairs; which half shows is decided by `color-scheme`, which data-theme on
-// <html> pins (tokens.css). The app's index.html sets data-theme before the first paint:
+// <html> pins (tokens.css). The app's index.html sets data-theme before the first paint with
+// <script src="/theme-init.js"></script>, the app's web/public/theme-init.js holding this line
+// (a file, as the page's Content-Security-Policy runs no inline scripts):
 //
-//   <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+//   try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}
 //
 // The phone's status bar takes its colour from <meta name="theme-color">. Index.html has one
 // for light and one for dark (by media query); with a pinned theme both get that theme's colour,

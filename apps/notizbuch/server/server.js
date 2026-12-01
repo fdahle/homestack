@@ -117,6 +117,7 @@ app.get('/files/:id', (req, res) => {
 
 // Sent as it is made (see zip.js), one file at a time, so a big export doesn't sit in memory
 app.get('/api/export', route(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   const day = new Date().toISOString().slice(0, 10);
   res.set('Content-Type', 'application/zip').attachment(`Notizbuch ${day}.zip`);
   try {

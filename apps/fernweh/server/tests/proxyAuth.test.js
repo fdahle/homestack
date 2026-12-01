@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 process.env.MAPPER_DB_PATH = ':memory:'
 process.env.PORT = '0'
 delete process.env.AUTH_PROXY_SECRET
-delete process.env.AUTH_PROXY_USERS
+// Everyone Authelia lets through, unless a test says otherwise (empty would let nobody in)
+process.env.AUTH_PROXY_USERS = '*'
 delete process.env.ADMIN_PASSWORD
 delete process.env.STAMMTISCH_URL
 const { server } = await import('../server.js')
@@ -23,7 +24,7 @@ before(async () => {
   users.createUser({ username: 'owner', displayName: 'Owner', passwordHash: await hashPassword(PASSWORD) })
 })
 after(async () => { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)) })
-afterEach(() => { delete process.env.AUTH_PROXY_SECRET; delete process.env.AUTH_PROXY_USERS })
+afterEach(() => { delete process.env.AUTH_PROXY_SECRET; process.env.AUTH_PROXY_USERS = '*' })
 
 async function call(path, { method = 'GET', headers = {}, body } = {}) {
   const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -76,7 +77,13 @@ test('AUTH_PROXY_USERS lets only the listed names in, in any case', async () => 
   assert.equal(other.data.error, 'not_logged_in')
   assert.equal(users.getUserByName('mallory'), undefined)
   assert.equal((await call('/api/markers', { method: 'POST', headers: viaProxy(SECRET, 'mallory'), body: { lat: 1, lng: 1 } })).status, 403)
+  // Empty lets nobody in, so a missing setting can't open the map to everyone; * opens it
+  const error = console.error
+  console.error = () => {}
   process.env.AUTH_PROXY_USERS = ''
+  assert.equal((await call('/api/markers', { headers: viaProxy(SECRET, 'felix') })).status, 403)
+  console.error = error
+  process.env.AUTH_PROXY_USERS = '*'
   assert.equal((await call('/api/markers', { headers: viaProxy(SECRET, 'mallory') })).status, 200)
 })
 

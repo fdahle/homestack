@@ -344,6 +344,7 @@ app.delete('/api/series/:id/seasons/last', (req, res) => {
 // --- export ---
 
 app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`watchlist-${today()}.json`)
     .json({ app: 'watchlist', exportedAt: store.now(), ...store.exportAll() });
 });

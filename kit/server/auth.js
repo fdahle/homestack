@@ -8,6 +8,7 @@
 //   can't claim to be someone. A user seen for the first time gets a local account.
 
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import { promisify } from 'node:util';
 
 const MAX_AGE_MS = 400 * 24 * 3600_000; // the longest browsers allow
@@ -25,6 +26,23 @@ async function verifyPassword(password, stored) {
   const expected = Buffer.from(hash || '', 'base64url');
   if (!salt || expected.length !== 32) return false;
   return timingSafeEqual(await scryptAsync(String(password ?? ''), salt, 32), expected);
+}
+
+// Checked against for a name that has no account, so a wrong name costs as long as a wrong password
+const DUMMY_HASH = `scrypt$${randomBytes(16).toString('base64url')}$${randomBytes(32).toString('base64url')}`;
+
+// The address login attempts are counted under. One IPv6 connection usually holds a whole /64,
+// so per full address someone could simply take the next one for every guess.
+export function clientKey(ip = '') {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1];
+  const address = String(ip).split('%')[0];
+  if (!isIPv6(address)) return String(ip);
+  const groups = (part) => (part ? part.split(':') : []);
+  const size = (list) => list.reduce((n, group) => n + (group.includes('.') ? 2 : 1), 0);
+  const [head, tail = []] = address.split('::').map(groups);
+  const full = [...head, ...Array(8 - size(head) - size(tail)).fill('0'), ...tail];
+  return `${full.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':')}::/64`;
 }
 
 const sameString = (a, b) => timingSafeEqual(createHash('sha256').update(String(a)).digest(), createHash('sha256').update(String(b)).digest());
@@ -53,8 +71,10 @@ export class LoginLimitError extends Error {
 // proxySecret / proxyUsers: AUTH_PROXY_SECRET / AUTH_PROXY_USERS in the app's own .env, falling
 // back to HOMESTACK_AUTH_PROXY_SECRET / HOMESTACK_AUTH_PROXY_USERS from homestack.env so all apps
 // behind one Authelia can share one setup and an app's .env can still override it.
-// proxyUsers (comma-separated names, empty = whoever the proxy lets through) restricts who may
-// come in: every app keeps one library, so set it to your login behind a shared Authelia.
+// proxyUsers (comma-separated names) says who may come in: every app keeps one library, so set it
+// to your login behind a shared Authelia. Empty lets nobody in through the proxy (a rule in Authelia
+// that is too wide, or a homestack.env that didn't load, mustn't open the app to everyone);
+// `*` lets in whoever the proxy lets through.
 // proxySecret and proxyUsers may be functions, read on every request (tests switch them).
 // verifyLegacy(password, storedHash) → bool: for an app that had its own password hashes before
 // (Fernweh: bcrypt). A hash that isn't the kit's own is checked with it, and after a login that
@@ -68,6 +88,7 @@ export function createAuth({
 }) {
   const secretNow = () => String((typeof proxySecret === 'function' ? proxySecret() : proxySecret) || '');
   const allowedNow = () => new Set(String((typeof proxyUsers === 'function' ? proxyUsers() : proxyUsers) || '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean));
+  let warnedNobody = false;
   const passwordMatches = async (password, stored) =>
     (String(stored).startsWith('scrypt$') ? verifyPassword(password, stored) : Boolean(verifyLegacy && (await verifyLegacy(String(password ?? ''), String(stored)))));
   // The token includes the session version (bumped on logout) and the password hash,
@@ -76,6 +97,10 @@ export function createAuth({
     createHmac('sha256', users.sessionSecret()).update(`session:${user.id}:${user.session_version}:${user.password_hash}`).digest('base64url');
 
   async function ensureAdmin() {
+    if (secretNow() && !allowedNow().size) {
+      console.error('AUTH_PROXY_SECRET is set but AUTH_PROXY_USERS (or HOMESTACK_AUTH_PROXY_USERS) is empty: nobody will get in. Set it to your login, or to * for everyone the proxy lets through.');
+      warnedNobody = true;
+    }
     if (users.countUsers()) return;
     if (secretNow()) return; // accounts appear with the first login through the proxy
     const password = process.env.ADMIN_PASSWORD;
@@ -97,7 +122,7 @@ export function createAuth({
   const MAX_ATTEMPTS = { ip: 20, user: 10, all: 200 };
   const attempts = new Map(); // key → { n, until }
 
-  const attemptKeys = (username, ip) => [['ip', `ip:${ip}`], ['user', `user:${username.toLowerCase().slice(0, 100)}`], ['all', 'all']];
+  const attemptKeys = (username, ip) => [['ip', `ip:${clientKey(ip)}`],['user', `user:${username.toLowerCase().slice(0, 100)}`], ['all', 'all']];
 
   function checkAttempts(keys) {
     const t = Date.now();
@@ -127,6 +152,7 @@ export function createAuth({
     const keys = attemptKeys(name, ip);
     checkAttempts(keys);
     const user = users.getUserByName(name);
+    if (!user) await verifyPassword(password, DUMMY_HASH);
     if (user && (await passwordMatches(password, user.password_hash))) {
       forgiveAttempt(keys);
       if (!user.password_hash.startsWith('scrypt$')) {
@@ -157,7 +183,12 @@ export function createAuth({
     const name = String(req.get('remote-user') || '').trim().slice(0, 100);
     if (!secret || !sameString(secret, secretNow()) || !name) return null;
     const allowed = allowedNow();
-    if (allowed.size && !allowed.has(name.toLowerCase())) return null;
+    if (!allowed.size) {
+      if (!warnedNobody) console.error('AUTH_PROXY_SECRET is set but AUTH_PROXY_USERS (or HOMESTACK_AUTH_PROXY_USERS) is empty: nobody gets in. Set it to your login, or to * for everyone the proxy lets through.');
+      warnedNobody = true;
+      return null;
+    }
+    if (!allowed.has('*') && !allowed.has(name.toLowerCase())) return null;
     let user = users.getUserByName(name);
     if (!user) {
       const displayName = String(req.get('remote-name') || '').trim().slice(0, 80) || name;

@@ -19,6 +19,17 @@ services:
       - ${FAMILY_DIR:-./data}:/data
     # A small init as PID 1, so `docker stop` reaches the server and it can finish a save.
     init: true
+    # Hardening: the server (Node, as the user node) needs no Linux capabilities and can't gain
+    # any through setuid; a ceiling on processes and memory, and logs that don't fill the disk
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 200
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     # Writes as your own user, so the files in data/ stay yours to edit and back up.
     user: "${STAMMBAUM_UID:-1000}:${STAMMBAUM_GID:-1000}"
     # The other homestack apps (HOMESTACK_APPS), listed once for all of them in homestack.env at

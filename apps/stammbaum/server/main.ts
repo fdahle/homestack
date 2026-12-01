@@ -15,8 +15,8 @@ import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, 
  *   PORT, HOST              where to listen                        (3065, 127.0.0.1)
  *   STAMMBAUM_USER_HEADER   the header naming the login            (Remote-User)
  *   AUTH_PROXY_USERS        logins that may use the app at all — the owner;
- *                           relatives get share links (HOMESTACK_AUTH_PROXY_USERS,
- *                           else everyone logged in)
+ *                           relatives get share links (HOMESTACK_AUTH_PROXY_USERS;
+ *                           * for everyone logged in, empty for nobody)
  *   STAMMBAUM_EDITORS       logins that may edit, comma-separated  (everyone)
  *   STAMMBAUM_READONLY=1    nobody may edit (also true, yes, on)
  *   STAMMBAUM_MAX_PHOTOS_MB how much photos/ may hold, in MB      (2048)
@@ -46,6 +46,9 @@ const editors = (process.env.STAMMBAUM_EDITORS ?? '')
   .map((login) => login.trim().toLowerCase())
   .filter(Boolean);
 const users = proxyUsers(process.env);
+if (proxySecretIn(process.env) && !users.length) {
+  console.error('AUTH_PROXY_SECRET is set but AUTH_PROXY_USERS (or HOMESTACK_AUTH_PROXY_USERS) is empty: nobody will get in, only share links work. Set it to your login, or to * for everyone the proxy lets through.');
+}
 // Compared as hashes, so the comparison takes as long whatever was sent.
 const secretText = proxySecretIn(process.env);
 const proxySecret = secretText ? digest(secretText) : undefined;

@@ -44,6 +44,9 @@ export function unseal(secret, text) {
 
 // users: the kit's store (settings); puls: the Puls store. Client/Api/fetch only for tests.
 export function createGarmin({ users, puls, secret = process.env.GARMIN_SECRET, Client = GarminClient, Api = Garmin, fetchImpl = globalThis.fetch, now = () => new Date(), log = console }) {
+  // The key is only as strong as the secret (SHA-256 of it, no stretching): one from
+  // `openssl rand -hex 32` is; a short word could be guessed from a copy of the database.
+  if (secret && String(secret).length < 32) log.warn('GARMIN_SECRET is short: make one with `openssl rand -hex 32` (then log in to Garmin again in the settings).');
   const get = (key) => users.getSetting(`garmin.${key}`) || '';
   const set = (key, value) => users.setSetting(`garmin.${key}`, value);
 

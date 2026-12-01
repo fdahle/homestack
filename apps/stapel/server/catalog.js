@@ -281,7 +281,7 @@ export async function loadDetails(issue, { background = false, refresh = false }
   const pick = (field, value) => (own.has(field) ? current[field] : value || current[field] || null);
   // GCD doesn't allow servers to download its cover scans, so only the link is kept
   // and the browser shows it. Issues with an ISBN get a stored cover from the DNB.
-  const coverUrl = d.cover && !/no_?cover/i.test(d.cover) ? d.cover : null;
+  const coverUrl = typeof d.cover === 'string' && /^https:///i.test(d.cover) && !/no_?cover/i.test(d.cover) ? d.cover : null;
   const isbn = current.isbn || firstCode(d.isbn, /[^0-9X]/gi);
   store.updateIssueInfo(issue.id, {
     title: current.title || d.title || '',

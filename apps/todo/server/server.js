@@ -22,7 +22,8 @@ const auth = createAuth({ users: store.users, cookie: 'todo_session' });
 app.get('/ics/:file', (req, res) => {
   if (!store.isIcsToken(String(req.params.file).replace(/\.ics$/, ''))) return res.status(404).type('text').send('Not found');
   const origin = `${req.protocol}://${req.get('host')}`;
-  res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, no-cache' });
+  // Your tasks: no copy in any cache on the way (like Stammtisch's feed)
+  res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, no-store' });
   res.send(buildCalendar({ tasks: store.tasks.openTasks(), lists: store.tasks.listNames(), origin }));
 });
 

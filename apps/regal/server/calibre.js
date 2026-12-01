@@ -51,11 +51,12 @@ function grouped(rows) {
   return map;
 }
 
-// A page count from the "Count Pages" plugin's custom column, if the library has one
+// A page count from the "Count Pages" plugin's custom column, if the library has one. The column's id
+// becomes part of a table name, so it's used only as a whole number (the library is a file from elsewhere).
 function pageCounts(db) {
   if (!hasTable(db, 'custom_columns')) return new Map();
   const col = db.prepare("SELECT id FROM custom_columns WHERE lower(label) IN ('pages', 'seiten', 'pagecount', 'page_count') AND datatype IN ('int', 'float') ORDER BY id").get();
-  if (!col || !hasTable(db, `custom_column_${col.id}`)) return new Map();
+  if (!col || !Number.isInteger(col.id) || !hasTable(db, `custom_column_${col.id}`)) return new Map();
   const rows = db.prepare(`SELECT book, value FROM custom_column_${col.id}`).all();
   return new Map(rows.filter((r) => r.value > 0).map((r) => [r.book, Math.round(r.value)]));
 }
@@ -65,7 +66,7 @@ function pageCounts(db) {
 function readFlags(db) {
   if (!hasTable(db, 'custom_columns')) return new Map();
   const col = db.prepare("SELECT id FROM custom_columns WHERE lower(label) IN ('read', 'gelesen') AND datatype = 'bool' ORDER BY id").get();
-  if (!col || !hasTable(db, `custom_column_${col.id}`)) return new Map();
+  if (!col || !Number.isInteger(col.id) || !hasTable(db, `custom_column_${col.id}`)) return new Map();
   const rows = db.prepare(`SELECT book, value FROM custom_column_${col.id}`).all();
   return new Map(rows.map((r) => [r.book, !!r.value]));
 }

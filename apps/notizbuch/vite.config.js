@@ -14,7 +14,7 @@ function serviceWorker() {
     enforce: 'post',
     generateBundle(options, bundle) {
       const built = Object.keys(bundle).filter((f) => !f.endsWith('.map')).map((f) => `/${f}`);
-      const files = [...built, '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
+      const files = [...built, '/theme-init.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
       const version = createHash('sha256').update(built.join('\n')).digest('hex').slice(0, 12);
       const source = readFileSync(new URL('./web/sw.js', import.meta.url), 'utf8')
         .replace('__FILES__', JSON.stringify(files))

@@ -21,8 +21,9 @@ COPY shared ./shared
 COPY --from=web /app/dist ./dist
 
 # The database stays where it always was, /app/data (./data next to docker-compose.yml): a
-# bind-mounted ./data must be writable by this user (uid 1000); see README.
-RUN mkdir -p /app/data && chown -R node:node /app
+# bind-mounted ./data must be writable by this user (uid 1000); see README. Only the data: the
+# code stays root's, so the server can't change itself.
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 EXPOSE 3000
 # Up is up: /healthz answers without a login and says nothing else
