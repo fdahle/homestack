@@ -129,6 +129,13 @@ export async function uploadPhoto(image: Blob, name: string): Promise<string> {
   return body.name;
 }
 
+/** The other homestack apps for the app switcher; none for a share link or when the server lists none. */
+export async function loadApps(): Promise<Array<{ id: string; url: string }>> {
+  const response = await call('api/apps', { cache: 'no-cache' }).catch(() => undefined);
+  if (!response?.ok) return [];
+  return ((await response.json()) as { apps?: Array<{ id: string; url: string }> }).apps ?? [];
+}
+
 // --- share links (only for whoever may edit: the owner) ---
 
 /** The address another phone opens: the app's own, plus the link's path. */

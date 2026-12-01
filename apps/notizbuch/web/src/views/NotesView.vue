@@ -7,6 +7,7 @@ import { plainText } from '../lib/markdown.js';
 import { areaLabel, areas, countLabels, createNote, filesOf, IN_LIST, inArea, purgeNote, store } from '../store/notes.js';
 import AreaSwitch from '../kit/components/AreaSwitch.vue';
 import TopBar from '../kit/components/TopBar.vue';
+import HeaderCorner from '../kit/components/HeaderCorner.vue';
 import Icon from '../kit/components/Icon.vue';
 import NoteCard from '../components/NoteCard.vue';
 import NoteMasonry from '../components/NoteMasonry.vue';
@@ -80,7 +81,6 @@ const cardLink = (n) => ({ name: `${mode}-note`, params: { id: n.id } });
 const menu = computed(() => [
   { to: '/archive', icon: 'archive', label: t('nav.archive') },
   { to: '/trash', icon: 'trash', label: t('nav.trash') },
-  { to: '/settings', icon: 'gear', label: t('nav.settings') },
 ]);
 
 // A new note opens right on top of the list, with the label that's filtered by (or the
@@ -124,6 +124,7 @@ function emptyTrash() {
         <div class="actions">
           <SyncState />
           <MoreMenu v-if="mode === 'notes'" class="phone-only" :items="menu" />
+          <HeaderCorner to="/settings" />
         </div>
       </header>
       <TopBar v-else :title="title" back="/" sidebar-page>

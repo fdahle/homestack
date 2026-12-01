@@ -77,9 +77,7 @@ const unreachable = computed(() => (sections.value || []).filter((s) => s.error)
 </script>
 
 <template>
-  <TopBar title="Start" class="phone-only">
-    <RouterLink to="/settings" class="icon-btn" :aria-label="t('nav.settings')" :title="t('nav.settings')"><Icon name="gear" /></RouterLink>
-  </TopBar>
+  <TopBar title="Start" class="phone-only" />
   <main class="wide">
     <header class="hello">
       <h1>{{ greeting }}</h1>

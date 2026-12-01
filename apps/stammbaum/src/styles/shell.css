@@ -59,6 +59,11 @@
     display: none;
   }
 
+  /* The kit's corner is unlayered CSS, which beats this layer: only !important keeps it out of the tabs */
+  .app-nav .nav-corner {
+    display: none !important;
+  }
+
   .viewer-bubble {
     display: contents;
   }
@@ -147,6 +152,30 @@
 
     .app-nav .nav-extra {
       display: flex;
+    }
+
+    .app-nav .nav-corner {
+      display: flex !important;
+    }
+
+    /* The gear and the apps at the end of the bar: round icons, not tabs (as in the kit) */
+    .app-nav .header-corner .corner-btn {
+      flex: none;
+      display: inline-grid;
+      justify-content: center;
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      gap: 0;
+      border-radius: 50%;
+      color: var(--text);
+    }
+    .app-nav .header-corner .corner-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .app-nav .header-corner .icon {
+      color: inherit;
     }
 
     .toast-note,

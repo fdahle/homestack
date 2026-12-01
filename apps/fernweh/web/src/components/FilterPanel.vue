@@ -190,12 +190,6 @@
               <AppIcon name="barChart" />
               Stats
             </button>
-            <button v-if="!props.readOnly" class="footer-action-btn" @click="$emit('open-settings')" title="Settings">
-              <AppIcon name="settings" />
-              Settings
-            </button>
-            <!-- The other homestack apps (HOMESTACK_APPS), only when there are some -->
-            <AppSwitcher v-if="!props.readOnly" menu class="footer-apps" />
           </div>
         </div>
       </div>
@@ -342,7 +336,6 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { COLOR_MODES, markerColors } from '../utils/mapStyle.js'
 import AppIcon from './AppIcon.vue'
-import AppSwitcher from '../kit/components/AppSwitcher.vue'
 import { stammtischFriendUrl } from '../composables/useStammtisch.js'
 import { useMarkersStore } from '../stores/markers.js'
 import { useCategoriesStore } from '../stores/categories.js'
@@ -360,7 +353,7 @@ const emit = defineEmits([
   'new-collection', 'edit-collection',
   'new-person', 'edit-person',
   'fly-to', 'open-marker',
-  'open-settings', 'open-stats', 'close',
+  'open-stats', 'close',
   'new-marker',
 ])
 
@@ -1230,22 +1223,6 @@ function formatDateRange(item) {
   transition: background 0.1s, color 0.1s;
 }
 .footer-action-btn:hover { background: var(--border); color: var(--text); }
-/* The kit's app switcher, dressed like the buttons beside it; its apps open above it, at the right */
-.footer-apps { flex: 1; }
-.footer-apps :deep(.apps-btn) {
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.footer-apps :deep(.apps-btn .icon) { width: 16px; height: 16px; color: inherit; }
-.footer-apps :deep(.apps-btn:hover), .footer-apps :deep(.apps-btn[aria-expanded="true"]) { background: var(--border); color: var(--text); }
-.footer-apps :deep(.app-grid) { left: auto; right: 0; z-index: 1000; }
 
 /* ── Marker rows ─────────────────────────────────────────────────────────── */
 .marker-row {

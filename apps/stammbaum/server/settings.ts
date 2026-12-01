@@ -56,6 +56,31 @@ export function proxyUsers(env: NodeJS.ProcessEnv): string[] {
     .filter(Boolean);
 }
 
+/** The homestack apps there are, as kit/server/links.js knows them. */
+const APP_IDS = ['backlog', 'checkpoint', 'fernweh', 'notizbuch', 'puls', 'regal', 'stammbaum', 'stammtisch', 'stapel', 'start', 'todo', 'watchlist'];
+
+/**
+ * The other homestack apps for the app switcher, from HOMESTACK_APPS in homestack.env
+ * ("todo=https://tasks.example.org notizbuch=…"), read as the other apps' kit/server/links.js
+ * reads it: unknown names and addresses that aren't http(s) are left out.
+ */
+export function homestackApps(value: string | undefined): Array<{ id: string; url: string }> {
+  const apps: Array<{ id: string; url: string }> = [];
+  for (const entry of (value ?? '').split(/[\s,]+/).filter(Boolean)) {
+    const [name = '', ...rest] = entry.split('=');
+    const id = name.trim().toLowerCase();
+    let url: URL | undefined;
+    try {
+      url = new URL(rest.join('='));
+    } catch {
+      url = undefined;
+    }
+    if (!APP_IDS.includes(id) || !url || !['http:', 'https:'].includes(url.protocol) || apps.some((app) => app.id === id)) continue;
+    apps.push({ id, url: url.origin + url.pathname.replace(/\/+$/, '') });
+  }
+  return apps;
+}
+
 /**
  * A size in megabytes, as bytes: `2048` → 2 GB. Unset or empty is `fallback`;
  * anything that is no positive number is `undefined`, and the server says so.

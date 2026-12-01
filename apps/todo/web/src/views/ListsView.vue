@@ -49,7 +49,6 @@ const link = (task) => ({ name: 'lists-task', params: { id: task.id } });
   <SplitView>
     <TopBar :title="t('lists.title')">
       <SyncState />
-      <RouterLink to="/settings" class="icon-btn phone-only" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
     </TopBar>
     <main>
       <AreaSwitch v-if="!wide" class="page-areas" :areas="areas" />

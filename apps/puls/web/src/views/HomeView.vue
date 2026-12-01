@@ -53,7 +53,6 @@ function start(sportId) {
 <template>
   <TopBar :title="t('nav.today')">
     <SyncState />
-    <RouterLink to="/settings" class="icon-btn phone-only" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
   </TopBar>
   <main class="wide home">
     <p class="muted home-date">{{ dateLine }}</p>

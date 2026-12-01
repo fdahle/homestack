@@ -120,7 +120,6 @@ function resetFilters() {
       >
         <Icon name="filter" /><span v-if="filterCount" class="filter-dot"></span>
       </button>
-      <RouterLink to="/settings" class="icon-btn" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
     </TopBar>
     <main class="wide">
       <p v-if="error" class="error">{{ error }}</p>

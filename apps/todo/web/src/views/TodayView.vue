@@ -35,7 +35,6 @@ function allToToday() {
   <SplitView>
     <TopBar :title="t('today.title')">
       <SyncState />
-      <RouterLink to="/settings" class="icon-btn phone-only" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
     </TopBar>
     <main>
       <AreaSwitch v-if="!wide" class="page-areas" :areas="areas" />

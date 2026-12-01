@@ -102,10 +102,10 @@
         <AppIcon name="hamburger" />
       </button>
 
-      <!-- Settings (only when sidebar is hidden, otherwise use the one in the sidebar) -->
-      <button v-show="!sidebarOpen" class="settings-btn" @click="handleOpenSettings" title="Settings">
-        <AppIcon name="settings" />
-      </button>
+      <!-- Settings and the other homestack apps, at the top right like in every app -->
+      <div class="map-corner">
+        <HeaderCorner @settings="handleOpenSettings" />
+      </div>
 
       <!-- Share -->
       <button class="share-btn" @click="shareOpen = true" title="Share">
@@ -180,7 +180,6 @@
         @edit-person="openManageModal('person', $event)"
         @fly-to="(m) => map && map.flyTo([m.lat, m.lng], Math.max(map.getZoom(), 14))"
         @open-marker="openMarkerModal"
-        @open-settings="handleOpenSettings"
         @open-stats="statsOpen = true"
         @new-marker="toggleAddMode"
         @close="closeSidebar"
@@ -255,6 +254,7 @@ import { usePersonsStore } from '../stores/persons.js'
 import MarkerModal from '../components/MarkerModal.vue'
 import ManageModal from '../components/ManageModal.vue'
 import SettingsModal from '../components/SettingsModal.vue'
+import HeaderCorner from '../kit/components/HeaderCorner.vue'
 import StatsModal from '../components/StatsModal.vue'
 import LocationPanel from '../components/LocationPanel.vue'
 import FilterPanel from '../components/FilterPanel.vue'
@@ -971,13 +971,24 @@ watch(() => markersStore.routeRevision, () => { undoStack.value = [] })
 
 /* Sidebar toggle + settings overlay — only needed on mobile */
 .sidebar-open-btn,
-.settings-btn { display: none; }
+/* The gear and the other apps (kit HeaderCorner), at the top right as a pill over the map */
+.map-corner {
+  position: absolute;
+  top: calc(10px + var(--sat, 0px));
+  right: calc(10px + var(--sar, 0px));
+  z-index: 1010;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--border);
+}
+.map-corner :deep(.corner-btn), .map-corner :deep(.apps-btn) { width: 38px; height: 38px; }
 
 @media (max-width: 640px) {
-  /* Full-width search bar — no buttons at top on mobile */
+  /* Full-width search bar, the gear and the apps beside it */
   .top-bar {
     padding-left: calc(10px + var(--sal, 0px));
-    padding-right: calc(10px + var(--sar, 0px));
+    padding-right: calc(100px + var(--sar, 0px));
     top: calc(10px + var(--sat, 0px));
   }
   .search-wrapper {
@@ -1009,13 +1020,12 @@ watch(() => markersStore.routeRevision, () => { undoStack.value = [] })
   .sidebar-open-btn:active { background: var(--border); }
 
   /* Settings accessible via the sheet footer — hide the floating button */
-  .settings-btn { display: none; }
 }
 
 
 .share-btn {
   position: absolute;
-  top: 52px;
+  top: 102px;
   right: calc(10px + var(--sar, 0px));
   z-index: 1000;
   display: flex;
@@ -1033,12 +1043,12 @@ watch(() => markersStore.routeRevision, () => { undoStack.value = [] })
   transition: background 0.1s, color 0.1s;
 }
 .share-btn:hover { background: var(--surface-2); color: var(--text); }
-.locate-btn { top: 94px; }
+.locate-btn { top: 144px; }
 .locate-btn.busy { color: var(--accent); }
 
 .color-mode-control {
   position: absolute;
-  top: 10px;
+  top: 60px;
   right: calc(10px + var(--sar, 0px));
   z-index: 1000;
 }

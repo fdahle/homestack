@@ -1,19 +1,21 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, provide, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { session } from '../api.js';
 import { lang, t } from '../i18n.js';
 import { toast } from '../util.js';
 import '../theme.js'; // light, dark or auto, and the status bar's colour
 import Icon from './Icon.vue';
-import AppSwitcher from './AppSwitcher.vue';
+import HeaderCorner from './HeaderCorner.vue';
 
 // The frame of every app: the pages, the navigation (tabs at the bottom on the phone,
 // a bar across the top on a computer) and the toast.
 // tabs: [{ to, name, icon, label, also: [other route names that light this tab up] }]
 // extras: like tabs, only on a computer, at the right end of the bar (on the phone they live in a page's top bar).
-// Before them, on a computer, the other homestack apps when the server lists some (AppSwitcher;
-// on the phone they're a card in the settings, AccountCards).
+// The one named 'settings' is the gear at the top right instead, with the other homestack apps
+// after it (HeaderCorner): at the end of the bar on a computer, and at the end of the top bar
+// of every page the navigation leads to (TopBar) on the phone — and on a computer too with
+// nav="side", which has no bar across the top.
 // Slot "sidebar": shown next to the app's name on a computer (a mode switch, for example).
 // Slot "after": after the tabs on a computer (Notizbuch's labels, To-do's lists in the sidebar).
 // nav: 'top' (a bar across the top on a computer) or 'side' (a sidebar instead).
@@ -33,6 +35,11 @@ watch(() => session.user?.lang, (value) => {
     document.documentElement.lang = value;
   }
 }, { immediate: true });
+
+// For TopBar: where the gear leads, and whether the bar across the top has it already
+const settingsTab = computed(() => props.extras.find((tab) => tab.name === 'settings') || null);
+const otherExtras = computed(() => props.extras.filter((tab) => tab.name !== 'settings'));
+provide('appShell', { settings: settingsTab, nav: props.nav });
 
 const isActive = (tab) => route.name === tab.name || tab.also?.includes(route.name) || route.matched.some((m) => m.name === tab.name);
 
@@ -69,11 +76,11 @@ function runToastAction() {
       </RouterLink>
       <div class="nav-after"><slot name="after" /></div>
       <span class="nav-spacer"></span>
-      <AppSwitcher menu class="nav-extra" />
-      <RouterLink v-for="tab in extras" :key="tab.name" :to="tab.to" class="nav-extra" :class="{ active: isActive(tab) }">
+      <RouterLink v-for="tab in otherExtras" :key="tab.name" :to="tab.to" class="nav-extra" :class="{ active: isActive(tab) }">
         <Icon :name="tab.icon" />
         <span>{{ tab.label }}</span>
       </RouterLink>
+      <HeaderCorner v-if="props.nav === 'top' && settingsTab" class="nav-extra nav-corner" :to="settingsTab.to" :active="isActive(settingsTab)" />
     </nav>
 
     <div v-if="toast.text" class="toast" role="status">

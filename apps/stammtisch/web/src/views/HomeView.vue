@@ -39,9 +39,7 @@ const isOpen = (e) => route.path === `/event/${e.id}`;
 
 <template>
   <SplitView>
-    <TopBar :title="t('home.greeting', { name: session.user?.display_name })">
-      <RouterLink class="icon-btn phone-only" to="/settings" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
-    </TopBar>
+    <TopBar :title="t('home.greeting', { name: session.user?.display_name })" />
     <main v-if="data" class="wide">
       <div v-if="!data.friendCount" class="empty">
         <img src="/icon.svg" alt="" width="72" height="72" />

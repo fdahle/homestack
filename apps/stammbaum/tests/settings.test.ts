@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { megabytes, missingSecret, proxySecret, switchedOn } from '../server/settings';
+import { homestackApps, megabytes, missingSecret, proxySecret, switchedOn } from '../server/settings';
 
 describe('the settings the server reads', () => {
   it('takes yes however a .env file writes it', () => {
@@ -32,5 +32,15 @@ describe('the settings the server reads', () => {
     expect(megabytes('500', 2048)).toBe(500 * 1024 * 1024);
     expect(megabytes('0.5', 2048)).toBe(512 * 1024);
     for (const value of ['0', '-1', 'lots', 'Infinity']) expect(megabytes(value, 2048)).toBeUndefined();
+  });
+});
+
+describe('homestackApps', () => {
+  it('reads HOMESTACK_APPS as the other apps do, leaving out what is no app or no address', () => {
+    expect(homestackApps('todo=https://tasks.example.org/ ,watchlist=https://watch.example.org\n bogus=https://x.org regal=ftp://books start=nope todo=https://other.org')).toEqual([
+      { id: 'todo', url: 'https://tasks.example.org' },
+      { id: 'watchlist', url: 'https://watch.example.org' },
+    ]);
+    expect(homestackApps(undefined)).toEqual([]);
   });
 });

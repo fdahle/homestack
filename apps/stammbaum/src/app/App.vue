@@ -4,9 +4,13 @@
 // birthdays, …) are still drawn by views/*.ts into <main>, whenever the address or the family
 // changes; only the settings page is Vue's.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { t, warningText } from '../i18n';
+import { lang, t, warningText } from '../i18n';
+import { loadApps } from '@source';
+import { session } from '../kit/api.js';
+import { lang as kitLang } from '../kit/i18n.js';
 import { readStored, writeStored } from '../ui/storage';
 import type { OverviewView } from '../views/overview';
+import HeaderCorner from '../kit/components/HeaderCorner.vue';
 import AppBar from './AppBar.vue';
 import SettingsPage from './SettingsPage.vue';
 import SIcon from './SIcon.vue';
@@ -106,6 +110,11 @@ function afterSheet(): void {
   });
 }
 
+// The app switcher at the top right (kit HeaderCorner) lists the other homestack apps the server
+// knows of, and speaks the app's language.
+void loadApps().then((apps) => ((session as { user: unknown }).user = { apps }));
+watch(() => (state.version, lang()), (value) => (kitLang.value = value), { immediate: true });
+
 onMounted(() => {
   document.addEventListener('close', afterSheet, true);
   welcome();
@@ -129,14 +138,11 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
         <span>{{ tab.label() }}</span>
       </a>
       <span class="nav-spacer"></span>
-      <a href="#/settings" class="nav-extra" :class="{ active: activeTab === 'settings' }">
-        <SIcon name="settings" />
-        <span>{{ words.menu }}</span>
-      </a>
+      <HeaderCorner class="nav-extra nav-corner" href="#/settings" :active="kind === 'settings'" />
     </nav>
 
     <div class="app-shell">
-      <AppBar :back="!['tree', 'dates', 'stats'].includes(kind)" :back-on-phone-only="kind === 'settings'" />
+      <AppBar :back="!['tree', 'dates', 'stats'].includes(kind)" :back-on-phone-only="kind === 'settings'" :settings-open="kind === 'settings'" />
       <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus"></main>
       <main v-if="kind === 'settings'" class="view">
         <SettingsPage />

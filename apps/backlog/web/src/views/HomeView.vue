@@ -52,9 +52,7 @@ const freshShown = (list) => (allFresh.value ? shown(list) : shown(list).slice(0
 
 <template>
   <!-- On a computer the bar across the top already says "Backlog" -->
-  <TopBar :title="t('home.title')" class="phone-only">
-    <RouterLink to="/settings" class="icon-btn" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
-  </TopBar>
+  <TopBar :title="t('home.title')" class="phone-only" />
   <main class="wide">
     <p v-if="error" class="error">{{ error }}</p>
     <p v-else-if="!data" class="muted center">…</p>

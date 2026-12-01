@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, familyApi, parseAddress, sendFile } from './api';
-import { megabytes, missingSecret, proxySecret as proxySecretIn, proxyUsers, switchedOn } from './settings';
+import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, proxyUsers, switchedOn } from './settings';
 
 /**
  * The app and its family, behind the reverse proxy: the built page from
@@ -70,6 +70,7 @@ const api = familyApi({
   editors,
   writable,
   users,
+  apps: homestackApps(process.env.HOMESTACK_APPS),
   // With the secret it stands behind the proxy, which always names who logged in: a request
   // without a name got past the login by mistake (a bypass rule too wide), so no family for it.
   // `npm start` on a laptop has no proxy and no names, and stays open.

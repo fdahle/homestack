@@ -1,16 +1,18 @@
 <script setup lang="ts">
 // The bar above every page: back, search, and who is looking. On a phone also the family's
-// name and the way to the settings, which on a computer are in the sidebar.
+// name and, at the top right, the gear and the other homestack apps (the kit's HeaderCorner);
+// on a computer those are in the bar across the top (App.vue), as in every app.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { t } from '../i18n';
 import type { Person } from '../parser/types';
 import { navigate } from '../ui/back';
 import { displayName, lifespan } from '../ui/format';
 import { bubble } from '../ui/tile';
+import HeaderCorner from '../kit/components/HeaderCorner.vue';
 import SIcon from './SIcon.vue';
 import { caption, chooseViewer, familyTitle, getFamily, openPerson, relationWords, state, viewer } from './store';
 
-const props = defineProps<{ back: boolean; backOnPhoneOnly: boolean }>();
+const props = defineProps<{ back: boolean; backOnPhoneOnly: boolean; settingsOpen: boolean }>();
 
 /** Read inside every computed: a save, a language or someone else looking draws the bar again. */
 const words = computed(() => (state.version, t()));
@@ -175,9 +177,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
         <span v-show="viewerPerson" ref="viewerSlot" class="viewer-bubble"></span>
         <SIcon v-if="!viewerPerson" name="person" />
       </button>
-      <a href="#/settings" class="btn btn-ghost btn-circle phone-only" :title="words.menu" :aria-label="words.menu">
-        <SIcon name="settings" />
-      </a>
+      <HeaderCorner class="phone-only" href="#/settings" :active="props.settingsOpen" />
     </div>
 
     <div class="search" role="search">

@@ -136,7 +136,6 @@ function resetFilters() {
       >
         <Icon name="filter" /><span v-if="filterCount" class="filter-dot"></span>
       </button>
-      <RouterLink to="/einstellungen" class="icon-btn" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
     </TopBar>
     <main class="wide">
       <ModeSwitch class="phone-only page-mode" />

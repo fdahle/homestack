@@ -75,9 +75,7 @@ const dayLabel = (day) => (daysAway(day) <= 1 ? relativeDay(day, data.value.toda
 
 <template>
   <SplitView>
-    <TopBar :title="t('upnext.title')">
-      <RouterLink to="/einstellungen" class="icon-btn phone-only" :aria-label="t('nav.settings')"><Icon name="gear" /></RouterLink>
-    </TopBar>
+    <TopBar :title="t('upnext.title')" />
     <main class="wide">
       <p v-if="error" class="error">{{ error }}</p>
       <p v-else-if="!data" class="muted center">…</p>

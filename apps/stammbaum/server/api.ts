@@ -45,6 +45,8 @@ export interface ApiOptions {
    * lets through is turned away; relatives get a share link instead. Empty: everyone logged in.
    */
   users?: string[];
+  /** The other homestack apps for the app switcher (HOMESTACK_APPS); for the owner, not for share links. */
+  apps?: Array<{ id: string; url: string }>;
 }
 
 /** A read-only link to the family, kept in shares.json: `share/<token>/` opens the app without a login. */
@@ -411,6 +413,8 @@ export function familyApi(options: ApiOptions): FamilyApi {
 
     if (pathname === '/api/family' && request.method === 'GET') {
       sendFamily(request, response, options.user(request)).catch(fail);
+    } else if (pathname === '/api/apps' && request.method === 'GET') {
+      json(response, 200, { apps: options.apps ?? [] });
     } else if (pathname === '/api/shares' && request.method === 'GET') {
       listShares(request, response).catch(fail);
     } else if (pathname === '/api/shares' && request.method === 'POST') {

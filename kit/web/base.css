@@ -575,10 +575,12 @@ a.bar-label:hover { color: var(--accent); }
   .nav-top .toast { left: 50%; }
   /* In the bar, the tiles aren't nav links: none of their styles */
   .app-nav .app-tile { flex: none; flex-direction: column; justify-content: flex-start; gap: 6px; max-width: none; padding: 10px 4px; border-radius: 12px; color: var(--text); font-size: 0.82rem; font-weight: 550; }
-  /* The bar across the top: only the icon, the apps open below it */
-  .nav-top .apps-btn { padding: 7px 10px; }
-  .nav-top .apps-btn span { display: none; }
-  .nav-top .app-switcher.menu .app-grid { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; }
+  /* The gear and the apps at the end of the bar (HeaderCorner): round icons like in a page's
+     top bar, not tabs */
+  .app-nav .header-corner { margin-left: 6px; }
+  .app-nav .header-corner .corner-btn { flex: none; display: inline-grid; justify-content: center; width: 42px; height: 42px; padding: 0; gap: 0; border-radius: 50%; color: var(--text); }
+  .app-nav .header-corner .corner-btn.active { background: var(--accent-soft); color: var(--accent); }
+  .app-nav .header-corner .icon { color: inherit; }
 
   .grid { --tile-min: 138px; gap: 22px 16px; }
   .shelf { --shelf-w: 150px; }

@@ -43,6 +43,11 @@ export async function uploadPhoto(_image: Blob, _name: string): Promise<string> 
   throw new Error('this copy of the family cannot be changed');
 }
 
+// No server behind this copy, so no other apps to switch to
+export async function loadApps(): Promise<Array<{ id: string; url: string }>> {
+  return [];
+}
+
 // No server behind this copy, so no share links either (the settings only offer them to editors).
 export const shareUrl = (share: ShareInfo) => share.path;
 

@@ -24,9 +24,9 @@
   .app-nav { display: none; }
   .has-nav main { padding-bottom: calc(env(safe-area-inset-bottom) + 32px); }
 }
-/* …and no apps button: the page itself is the list of apps */
+/* …and no tab for the one page; the gear and the apps stay at the top right, as in every app */
 @media (min-width: 1024px) {
-  .app-nav a[href="/"]:not(.brand), .app-nav .app-switcher { display: none; }
+  .app-nav a[href="/"]:not(.brand) { display: none; }
 }
 
 /* --- greeting --- */
