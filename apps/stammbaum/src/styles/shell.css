@@ -64,10 +64,6 @@
     display: none !important;
   }
 
-  .viewer-bubble {
-    display: contents;
-  }
-
   /* Above the tabs, not over them */
   .toast-note,
   .frame .warnings {
@@ -77,11 +73,6 @@
   @media (min-width: 1024px) {
     .phone-only {
       display: none !important;
-    }
-
-    /* The family's name is in the bar at the top */
-    .app-shell > .app-bar .brand {
-      display: none;
     }
 
     .app-nav {
@@ -156,6 +147,22 @@
 
     .app-nav .nav-corner {
       display: flex !important;
+    }
+
+    /* The search, in the bar rather than in a second one under it */
+    .app-nav .nav-search {
+      display: block;
+      flex: 0 1 320px;
+      order: 0;
+      min-width: 180px;
+      margin-right: 6px;
+      padding: 0;
+    }
+
+    .app-nav .nav-search .search-input {
+      width: 100%;
+      height: 40px;
+      font-size: 0.95rem;
     }
 
     /* The gear and the apps at the end of the bar: round icons, not tabs (as in the kit) */

@@ -1391,11 +1391,6 @@
     color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
   }
 
-  .viewer-button .bubble-html {
-    --bubble-size: 30px;
-    flex: none;
-  }
-
   .picker-row .bubble-html {
     --bubble-size: 36px;
     flex: none;

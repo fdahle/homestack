@@ -58,7 +58,6 @@ const de = {
   } satisfies Record<DiagnosticCode, (params: Record<string, string>) => string>,
 
   menu: 'Einstellungen',
-  iAm: 'Ich bin',
   nobody: 'Niemand ausgewählt',
   iAmHint: 'Alle werden mit ihrer Verwandtschaft zu dir beschriftet.',
   whoAreYou: 'Wer bist du?',
@@ -385,7 +384,6 @@ const en: Dict = {
   },
 
   menu: 'Settings',
-  iAm: 'I am',
   nobody: 'Nobody chosen',
   iAmHint: 'Everyone is labelled with how they are related to you.',
   whoAreYou: 'Who are you?',

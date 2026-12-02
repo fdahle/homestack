@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The frame, as in the other homestack apps: tabs at the bottom on a phone, a bar across the
-// top on a computer, the bar with search above the page. The pages themselves (the trees, a person,
+// The frame, as in the other homestack apps: on a phone tabs at the bottom and the bar with the
+// search above the page; on a computer one bar across the top, with the tabs and the search. The pages themselves (the trees, a person,
 // birthdays, …) are still drawn by views/*.ts into <main>, whenever the address or the family
 // changes; only the settings page is Vue's.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -12,6 +12,7 @@ import { readStored, writeStored } from '../ui/storage';
 import type { OverviewView } from '../views/overview';
 import HeaderCorner from '../kit/components/HeaderCorner.vue';
 import AppBar from './AppBar.vue';
+import SearchBox from './SearchBox.vue';
 import SettingsPage from './SettingsPage.vue';
 import SIcon from './SIcon.vue';
 import { dismissWarnings, familyTitle, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
@@ -138,11 +139,12 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
         <span>{{ tab.label() }}</span>
       </a>
       <span class="nav-spacer"></span>
+      <SearchBox class="nav-extra nav-search" />
       <HeaderCorner class="nav-extra nav-corner" href="#/settings" :active="kind === 'settings'" />
     </nav>
 
     <div class="app-shell">
-      <AppBar :back="!['tree', 'dates', 'stats'].includes(kind)" :back-on-phone-only="kind === 'settings'" :settings-open="kind === 'settings'" />
+      <AppBar class="phone-only" :back="!['tree', 'dates', 'stats'].includes(kind)" :settings-open="kind === 'settings'" />
       <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus"></main>
       <main v-if="kind === 'settings'" class="view">
         <SettingsPage />
