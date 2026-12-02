@@ -6,6 +6,7 @@ import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { familyApi } from './server/api';
+import { kitPage } from './scripts/kit/kit-page.js';
 
 // The real family lives in data/, a folder this public repository ignores.
 // Without it — a fresh clone, CI — the app shows the made-up sample family.
@@ -93,7 +94,8 @@ export default defineConfig(({ mode }) => ({
     assetsInlineLimit: mode === 'single' ? 100 * 1024 * 1024 : 4096,
     target: 'es2022',
   },
-  plugins: [vue(), ...(mode === 'single' ? [viteSingleFile(), inlineThemeInit()] : [familyApiPlugin()])],
+  // The settings are a page in the kit's look (scripts/kit/kit-page.js); the rest is Stammbaum's own
+  plugins: [vue(), kitPage(path.join(root, 'src/kit/base.css')), ...(mode === 'single' ? [viteSingleFile(), inlineThemeInit()] : [familyApiPlugin()])],
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],

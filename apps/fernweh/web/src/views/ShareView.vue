@@ -5,14 +5,14 @@
     <div v-if="state === 'password'" class="gate">
       <div class="gate-card">
         <div class="gate-logo">Fernweh</div>
-        <h2>{{ shareMeta?.name || 'Shared map' }}</h2>
-        <p class="gate-hint">This link is password protected.</p>
+        <h2>{{ shareMeta?.name || t('share.sharedMap') }}</h2>
+        <p class="gate-hint">{{ t('share.passwordHint') }}</p>
         <form @submit.prevent="submitPassword">
           <div class="gate-field">
             <input
               v-model="passwordInput"
               :type="showPw ? 'text' : 'password'"
-              placeholder="Enter password"
+              :placeholder="t('share.enterPassword')"
               class="gate-input"
               autofocus
               autocomplete="current-password"
@@ -23,7 +23,7 @@
           </div>
           <p v-if="gateError" class="gate-error">{{ gateError }}</p>
           <button type="submit" class="gate-btn" :disabled="loading">
-            {{ loading ? '…' : 'View map' }}
+            {{ loading ? '…' : t('share.viewMap') }}
           </button>
         </form>
       </div>
@@ -35,7 +35,7 @@
         <div class="gate-logo">Fernweh</div>
         <p class="gate-error-big">{{ errorMessage }}</p>
         <!-- A missing or expired link stays that way; retrying only helps with transient failures. -->
-        <button v-if="errorRetryable" class="gate-btn" @click="requestShare()">Retry</button>
+        <button v-if="errorRetryable" class="gate-btn" @click="requestShare()">{{ t('app.retry') }}</button>
       </div>
     </div>
 
@@ -54,17 +54,17 @@
               @keydown.enter.prevent="onSearchSubmit"
               @focus="searchOpen = true"
               @blur="onSearchBlur"
-              placeholder="Search address or marker…"
+              :placeholder="t('share.search')"
               autocomplete="off"
               type="text"
             />
-            <span v-if="searchLoading" class="search-spinner" aria-label="Searching" />
+            <span v-if="searchLoading" class="search-spinner" :aria-label="t('share.searching')" />
             <button
               v-else-if="searchQuery"
               class="search-clear"
               type="button"
               @mousedown.prevent="clearSearch"
-              aria-label="Clear search"
+              :aria-label="t('share.clearSearch')"
             >✕</button>
             <div class="search-results" v-if="searchOpen && (searchResults.length || (!searchLoading && searchQuery.trim()))">
               <button
@@ -78,10 +78,10 @@
                 <span v-if="r._marker" class="result-pin">◉</span>{{ r.display_name }}
               </button>
               <div v-if="!searchSubmitted && !searchLoading && !searchResults[0]?._coord" class="search-no-results">
-                Press Enter to search places
+                {{ t('share.pressEnter') }}
               </div>
               <div v-else-if="!searchResults.length && !searchLoading" class="search-no-results">
-                No results found
+                {{ t('share.noResults') }}
               </div>
             </div>
           </div>
@@ -90,7 +90,7 @@
         <!-- Tile switcher -->
         <div class="tile-control" ref="tileControlRef">
           <button class="tile-trigger" @click.stop="tileMenuOpen = !tileMenuOpen">
-            <span class="tile-trigger-label">{{ TILE_LABELS[currentTile] ?? 'OSM' }}</span>
+            <span class="tile-trigger-label">{{ tileLabel(currentTile) }}</span>
             <AppIcon name="chevronDown" class="tile-chevron" :class="{ open: tileMenuOpen }" />
           </button>
           <div v-if="tileMenuOpen" class="tile-dropdown">
@@ -100,17 +100,17 @@
               class="tile-option"
               :class="{ active: currentTile === key }"
               @click="switchTile(key); tileMenuOpen = false"
-            >{{ TILE_LABELS[key] }}</button>
+            >{{ tileLabel(key) }}</button>
           </div>
         </div>
 
         <!-- Sidebar toggle -->
-        <button v-show="!sidebarOpen" class="sidebar-open-btn" @click="sidebarOpen = true" title="Open panel">
+        <button v-show="!sidebarOpen" class="sidebar-open-btn" @click="sidebarOpen = true" :title="t('share.openPanel')">
           <AppIcon name="hamburger" />
         </button>
 
         <TripSummaryChip v-if="tripSummary" :summary="tripSummary" />
-        <div v-if="routeError" class="map-status" role="alert">{{ routeError }} <button @click="routeError = ''">Dismiss</button></div>
+        <div v-if="routeError" class="map-status" role="alert">{{ routeError }} <button @click="routeError = ''">{{ t('app.dismiss') }}</button></div>
 
       </div>
 
@@ -142,7 +142,7 @@
     <div v-else class="gate">
       <div class="gate-card">
         <div class="gate-logo">Fernweh</div>
-        <p class="loading-text">Loading…</p>
+        <p class="loading-text">{{ t('share.loading') }}</p>
       </div>
     </div>
 
@@ -169,8 +169,11 @@ import { useCategoriesStore } from '../stores/categories.js'
 import { useCollectionsStore } from '../stores/collections.js'
 import { usePersonsStore } from '../stores/persons.js'
 import { byName } from '../utils/byName.js'
+import { serverMessage } from '../api.js'
+import { t } from '../i18n.js'
 
-const TILE_LABELS = Object.fromEntries(Object.entries(TILES).map(([key, tile]) => [key, tile.label]))
+// The layer names in the page's language; a layer without a text keeps its own name.
+const tileLabel = (key) => TILES[key]?.label ?? TILES.osm.label
 const styleStore = useStyleStore()
 const route = useRoute()
 const markersStore = useMarkersStore()
@@ -211,11 +214,11 @@ watch(tileMenuOpen, (open) => {
 function switchTile(key) {
   currentTile.value = key
   if (!map) return
-  const t = tileOptions(key)
+  const tile = tileOptions(key)
   if (tileLayer) tileLayer.remove()
-  tileLayer = L.tileLayer(t.url, t).addTo(map)
+  tileLayer = L.tileLayer(tile.url, tile).addTo(map)
   // setMaxZoom (unlike assigning options.maxZoom) clamps the view and updates the zoom buttons.
-  map.setMaxZoom(t.maxZoom)
+  map.setMaxZoom(tile.maxZoom)
 }
 
 const getMap = () => map
@@ -244,7 +247,7 @@ async function fetchData(password, signal) {
   let res
   try { res = await fetch(`/api/public/share/${route.params.token}/data`, init) } catch (err) {
     if (err.name === 'AbortError') throw err
-    throw new Error('Could not reach the server. Check your connection and retry.', { cause: err })
+    throw new Error(t('share.noServer'), { cause: err })
   }
   // A proxy or a restarting server can answer with an HTML page instead of JSON.
   let data = null
@@ -298,19 +301,19 @@ async function requestShare(password = null) {
     const { status, data } = await fetchData(password, requestAbort.signal)
     if (id !== requestId) return
     if (status === 401 && data?.requiresPassword) { shareMeta.value = data.meta; state.value = 'password'; return }
-    if (status === 403) { gateError.value = 'Incorrect password. Try again.'; state.value = 'password'; return }
-    if (status === 429 && password) { gateError.value = data?.error || 'Too many attempts. Try again later.'; return }
+    if (status === 403) { gateError.value = t('share.wrongPassword'); state.value = 'password'; return }
+    if (status === 429 && password) { gateError.value = serverMessage(data?.error) || t('share.tooManyAttempts'); return }
     if (status === 404 || status === 410) {
-      errorMessage.value = status === 404 ? 'This share link does not exist.' : 'This share link has expired.'
+      errorMessage.value = status === 404 ? t('share.notFound') : t('share.expired')
       errorRetryable.value = false
       state.value = 'error'
       return
     }
-    if (status !== 200 || !data) throw new Error(status === 429 ? 'Too many requests. Wait a moment, then retry.' : 'Failed to load shared map. Please retry.')
+    if (status !== 200 || !data) throw new Error(status === 429 ? t('share.tooManyRequests') : t('share.loadFailed'))
     await loadMap(data, id)
   } catch (err) {
     if (id !== requestId || err.name === 'AbortError') return
-    if (password) gateError.value = 'Could not load the map. Check your connection and retry.'
+    if (password) gateError.value = t('share.noConnection')
     else {
       errorMessage.value = err.message
       errorRetryable.value = true

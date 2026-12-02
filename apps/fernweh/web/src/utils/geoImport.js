@@ -6,6 +6,7 @@
 // representative point of a shape (or a track) is rarely a place anyone bookmarked.
 import { validLatLng } from '../../../shared/markers.js'
 import { countryName } from './nominatim.js'
+import { t } from '../i18n.js'
 
 const MAX_KMZ_BYTES = 100 * 1024 * 1024
 
@@ -85,9 +86,9 @@ function lookup(props) {
 // ── XML (KML, GPX) ────────────────────────────────────────────────────────────
 
 function parseXml(text, DOMParserImpl) {
-  if (!DOMParserImpl) throw new Error('XML files cannot be read in this browser')
+  if (!DOMParserImpl) throw new Error(t('import.noXml'))
   const doc = new DOMParserImpl().parseFromString(stripBom(text), 'application/xml')
-  if (!doc?.documentElement || doc.getElementsByTagName('parsererror').length) throw new Error('The file is not valid XML')
+  if (!doc?.documentElement || doc.getElementsByTagName('parsererror').length) throw new Error(t('import.badXml'))
   return doc.documentElement
 }
 
@@ -128,7 +129,7 @@ function placemarkPoint(placemark) {
 
 function parseKml(text, DOMParserImpl) {
   const root = parseXml(text, DOMParserImpl)
-  if (root.localName !== 'kml') throw new Error('Not a KML file')
+  if (root.localName !== 'kml') throw new Error(t('import.notKml'))
   const rows = []
   let skipped = 0
   // One pass in file order; each Placemark takes its innermost Folder (a My Maps layer) as its group.
@@ -175,7 +176,7 @@ function kmlPlacemark(placemark, group) {
 
 function parseGpx(text, DOMParserImpl) {
   const root = parseXml(text, DOMParserImpl)
-  if (root.localName !== 'gpx') throw new Error('Not a GPX file')
+  if (root.localName !== 'gpx') throw new Error(t('import.notGpx'))
   const rows = []
   let skipped = 0
   for (const c of root.children) {
@@ -209,7 +210,7 @@ function geoJsonPoints(geometry) {
 }
 
 function parseGeoJson(data) {
-  if (!isGeoJson(data)) throw new Error('Not a GeoJSON file')
+  if (!isGeoJson(data)) throw new Error(t('import.notGeoJson'))
   const features = data.type === 'FeatureCollection' ? (Array.isArray(data.features) ? data.features : [])
     : data.type === 'Feature' ? [data] : [{ type: 'Feature', geometry: data, properties: {} }]
   const rows = []
@@ -251,17 +252,17 @@ export function parsePlaces(text, name = '', { DOMParser: DOMParserImpl = global
   if (format === 'gpx') return { format, ...parseGpx(text, DOMParserImpl) }
   if (format === 'json') {
     let data
-    try { data = JSON.parse(stripBom(text)) } catch { throw new Error('The file is not valid JSON') }
-    if (isFernwehJson(data)) throw new Error('This is a Fernweh export or backup; import it in Settings → Data with "Fernweh export" or "Restore"')
+    try { data = JSON.parse(stripBom(text)) } catch { throw new Error(t('import.badJson')) }
+    if (isFernwehJson(data)) throw new Error(t('import.fernwehFile'))
     return { format: 'geojson', ...parseGeoJson(data) }
   }
-  throw new Error(format === 'xml' ? 'Unknown XML file (expected KML or GPX)' : 'Unknown file format')
+  throw new Error(t(format === 'xml' ? 'import.unknownXml' : 'import.unknownFormat'))
 }
 
 // ── KMZ (a zip with doc.kml) ──────────────────────────────────────────────────
 
 async function inflateRaw(bytes, limit) {
-  if (typeof DecompressionStream !== 'function') throw new Error('KMZ files cannot be unpacked in this browser; extract doc.kml and import that')
+  if (typeof DecompressionStream !== 'function') throw new Error(t('import.kmzNoUnpack'))
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
   const chunks = []
   let size = 0
@@ -269,7 +270,7 @@ async function inflateRaw(bytes, limit) {
     const { done, value } = await reader.read()
     if (done) break
     size += value.length
-    if (size > limit) { reader.cancel().catch(() => {}); throw new Error('The KMZ file is too large') }
+    if (size > limit) { reader.cancel().catch(() => {}); throw new Error(t('import.kmzTooLarge')) }
     chunks.push(value)
   }
   const out = new Uint8Array(size)
@@ -286,7 +287,7 @@ export async function readKmz(buffer) {
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) {
     if (view.getUint32(i, true) === 0x06054b50) { end = i; break }
   }
-  if (end < 0) throw new Error('The KMZ file is not a valid zip archive')
+  if (end < 0) throw new Error(t('import.kmzNotZip'))
   const count = view.getUint16(end + 10, true)
   let p = view.getUint32(end + 16, true)
   const entries = []
@@ -303,13 +304,13 @@ export async function readKmz(buffer) {
   }
   const kmls = entries.filter(e => /\.kml$/i.test(e.name))
   const entry = kmls.find(e => e.name.toLowerCase() === 'doc.kml') ?? kmls.find(e => !e.name.includes('/')) ?? kmls[0]
-  if (!entry) throw new Error('The KMZ file contains no KML')
-  if (entry.flags & 1) throw new Error('Encrypted KMZ files are not supported')
+  if (!entry) throw new Error(t('import.kmzNoKml'))
+  if (entry.flags & 1) throw new Error(t('import.kmzEncrypted'))
   const h = entry.offset
-  if (h + 30 > bytes.length || view.getUint32(h, true) !== 0x04034b50) throw new Error('The KMZ file is damaged')
+  if (h + 30 > bytes.length || view.getUint32(h, true) !== 0x04034b50) throw new Error(t('import.kmzDamaged'))
   const start = h + 30 + view.getUint16(h + 26, true) + view.getUint16(h + 28, true)
   const data = bytes.subarray(start, start + entry.size)
   if (entry.method === 0) return new TextDecoder().decode(data)
-  if (entry.method !== 8) throw new Error('Unsupported compression in the KMZ file')
+  if (entry.method !== 8) throw new Error(t('import.kmzCompression'))
   return new TextDecoder().decode(await inflateRaw(data, MAX_KMZ_BYTES))
 }

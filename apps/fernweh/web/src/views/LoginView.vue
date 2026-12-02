@@ -6,7 +6,7 @@
 
       <form @submit.prevent="submit">
         <div class="field">
-          <label for="login-username">User name</label>
+          <label for="login-username">{{ t('login.username') }}</label>
           <input
             id="login-username"
             v-model="username"
@@ -17,7 +17,7 @@
           />
         </div>
         <div class="field">
-          <label for="login-password">Password</label>
+          <label for="login-password">{{ t('login.password') }}</label>
           <div class="input-wrap">
             <input
               id="login-password"
@@ -32,7 +32,7 @@
               @mousedown.prevent
               @touchstart.prevent="showPassword = !showPassword"
               @click="showPassword = !showPassword"
-              :aria-label="showPassword ? 'Hide password' : 'Show password'"
+              :aria-label="showPassword ? t('login.hidePassword') : t('login.showPassword')"
             >
               <AppIcon :name="showPassword ? 'eyeOff' : 'eye'" />
             </button>
@@ -41,16 +41,16 @@
 
         <p v-if="error" class="error">{{ error }}</p>
         <p v-if="configError && !loading" class="error">
-          Could not reach the server. <button type="button" class="retry-link" @click="loadConfig">Retry</button>
+          {{ t('login.noServer') }} <button type="button" class="retry-link" @click="loadConfig">{{ t('app.retry') }}</button>
         </p>
 
         <button type="submit" class="btn-primary" :disabled="loading">
-          {{ loading ? '...' : 'Sign In' }}
+          {{ loading ? '…' : t('login.submit') }}
         </button>
       </form>
 
       <!-- Until everyone has signed in once since Fernweh had only a password -->
-      <p class="hint">From an older Fernweh? Your password now goes with the user name <code>admin</code> (or <code>ADMIN_USER</code>).</p>
+      <p class="hint">{{ t('login.legacyHint') }} <code>admin</code> ({{ t('login.legacyOr') }} <code>ADMIN_USER</code>).</p>
     </div>
   </div>
 </template>
@@ -60,6 +60,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import AppIcon from '../components/AppIcon.vue'
+import { t } from '../i18n.js'
 
 const authStore = useAuthStore()
 const router = useRouter()

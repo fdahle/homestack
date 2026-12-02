@@ -1,6 +1,7 @@
 import { apiFetch } from '../api.js'
 import { defineStore } from 'pinia'
 import { session } from '../kit/api.js'
+import { t } from '../i18n.js'
 
 // Sign-in the homestack way (the design kit's routes, api/accounts.js): POST /api/login with a
 // user name and password, POST /api/logout (every device), GET/PATCH /api/me. Behind the homestack
@@ -9,14 +10,18 @@ import { session } from '../kit/api.js'
 
 // The kit answers with codes; these are what the person reads
 const MESSAGES = {
-  wrong_login: 'Wrong user name or password',
-  too_many_attempts: 'Too many sign-in attempts. Please wait 15 minutes.',
-  wrong_password: 'Current password is incorrect',
-  password_too_short: 'The new password needs at least 8 characters',
-  login_via_proxy: 'Sign-in goes through the server’s login page. Reload the page.',
-  not_logged_in: 'Your session has expired. Please sign in again.',
+  wrong_login: 'login.wrong',
+  too_many_attempts: 'login.tooMany',
+  wrong_password: 'errors.wrong_password',
+  password_too_short: 'errors.password_too_short',
+  password_too_long: 'errors.password_too_long',
+  login_via_proxy: 'errors.login_via_proxy',
+  not_logged_in: 'errors.notLoggedIn',
 }
-export const authMessage = (err) => MESSAGES[err?.message] || err?.message || 'Something went wrong. Please try again.'
+export function authMessage(err) {
+  const key = MESSAGES[err?.code] ?? MESSAGES[err?.message]
+  return key ? t(key) : err?.message || t('errors.generic')
+}
 
 async function send(url, method, body) {
   try {

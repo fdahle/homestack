@@ -14,7 +14,7 @@
     <div class="mobile-mode-row">
       <div class="mobile-cm-wrap" ref="mobileCmRef">
         <button class="mobile-cm-trigger" @click.stop="mobileCmOpen = !mobileCmOpen">
-          Color: <span class="mobile-cm-label">{{ currentColorLabel }}</span>
+          {{ t('filter.colorBy') }}: <span class="mobile-cm-label">{{ currentColorLabel }}</span>
           <AppIcon name="chevronDown" class="mobile-cm-chevron" :class="{ open: mobileCmOpen }" />
         </button>
         <div v-if="mobileCmOpen" class="mobile-cm-dropdown">
@@ -39,14 +39,14 @@
               <input
                 v-model="overviewQuery"
                 type="search"
-                :placeholder="activeTab === 'category' ? 'Filter categories…' : activeTab === 'collection' ? 'Filter collections…' : 'Filter persons…'"
+                :placeholder="t(`filter.find.${activeTab}`)"
                 class="search-input"
                 autocomplete="off"
               />
-              <button v-if="overviewQuery" class="search-clear" type="button" @click="overviewQuery = ''" title="Clear">✕</button>
+              <button v-if="overviewQuery" class="search-clear" type="button" @click="overviewQuery = ''" :title="t('filter.clear')">✕</button>
             </div>
             <div class="sort-wrap" ref="sortBtnRef">
-              <button class="icon-btn sort-btn" :class="{ active: sortOverview !== DEFAULT_SORT }" @click.stop="toggleSortMenu" title="Sort" aria-label="Sort">
+              <button class="icon-btn sort-btn" :class="{ active: sortOverview !== DEFAULT_SORT }" @click.stop="toggleSortMenu" :title="t('filter.sort')" :aria-label="t('filter.sort')">
                 <AppIcon name="sort" />
               </button>
               <div v-if="sortMenuOpen" class="sort-menu">
@@ -64,14 +64,14 @@
                 </button>
               </div>
             </div>
-            <button class="icon-btn collapse-btn" @click="$emit('close')" title="Close" aria-label="Close">
+            <button class="icon-btn collapse-btn" @click="$emit('close')" :title="t('close')" :aria-label="t('close')">
               <AppIcon name="close" />
             </button>
           </div>
           <div class="tab-row">
-            <button class="tab-btn" :class="{ active: activeTab === 'collection' }" @click="activeTab = 'collection'; overviewQuery = ''">Collections</button>
-            <button class="tab-btn" :class="{ active: activeTab === 'person' }" @click="activeTab = 'person'; overviewQuery = ''">Persons</button>
-            <button class="tab-btn" :class="{ active: activeTab === 'category' }" @click="activeTab = 'category'; overviewQuery = ''">Categories</button>
+            <button class="tab-btn" :class="{ active: activeTab === 'collection' }" @click="activeTab = 'collection'; overviewQuery = ''">{{ t('filter.tabs.collection') }}</button>
+            <button class="tab-btn" :class="{ active: activeTab === 'person' }" @click="activeTab = 'person'; overviewQuery = ''">{{ t('filter.tabs.person') }}</button>
+            <button class="tab-btn" :class="{ active: activeTab === 'category' }" @click="activeTab = 'category'; overviewQuery = ''">{{ t('filter.tabs.category') }}</button>
           </div>
         </div>
 
@@ -87,7 +87,7 @@
               @click="drillInto({ type: 'smart', id: list.id })"
             >
               <span class="smart-icon" :style="{ color: list.color }" aria-hidden="true">{{ list.icon }}</span>
-              <span class="group-name">{{ list.name }}</span>
+              <span class="group-name">{{ t(list.nameKey) }}</span>
               <span class="group-count">{{ smartCounts[list.id] }}</span>
               <span class="group-arrow">›</span>
             </button>
@@ -110,15 +110,15 @@
             <div
               v-if="uncategorizedCount > 0"
               class="group-row group-row-muted"
-              @click="drillInto({ type: 'category', id: '__none__', name: 'Uncategorized', color: '#9ca3af', item: null })"
+              @click="drillInto({ type: 'category', id: '__none__', name: t('filter.none.category'), color: '#9ca3af', item: null })"
             >
               <span class="group-dot" style="background: #9ca3af" />
-              <span class="group-name">Uncategorized</span>
+              <span class="group-name">{{ t('filter.none.category') }}</span>
               <span class="group-count">{{ uncategorizedCount }}</span>
               <span class="group-arrow">›</span>
             </div>
-            <p v-if="filteredCategories.length === 0 && overviewQuery" class="empty-hint">No categories match</p>
-            <p v-else-if="categoriesStore.items.length === 0" class="empty-hint">No categories yet</p>
+            <p v-if="filteredCategories.length === 0 && overviewQuery" class="empty-hint">{{ t('filter.noMatch.category') }}</p>
+            <p v-else-if="categoriesStore.items.length === 0" class="empty-hint">{{ t('filter.noneYet.category') }}</p>
           </template>
 
           <!-- Collections tab -->
@@ -140,15 +140,15 @@
             <div
               v-if="noCollectionCount > 0"
               class="group-row group-row-muted"
-              @click="drillInto({ type: 'collection', id: '__none__', name: 'No collection', color: '#9ca3af', item: null })"
+              @click="drillInto({ type: 'collection', id: '__none__', name: t('filter.none.collection'), color: '#9ca3af', item: null })"
             >
               <span class="group-dot" style="background: #9ca3af" />
-              <span class="group-name">No collection</span>
+              <span class="group-name">{{ t('filter.none.collection') }}</span>
               <span class="group-count">{{ noCollectionCount }}</span>
               <span class="group-arrow">›</span>
             </div>
-            <p v-if="filteredCollections.length === 0 && overviewQuery" class="empty-hint">No collections match</p>
-            <p v-else-if="collectionsStore.items.length === 0" class="empty-hint">No collections yet</p>
+            <p v-if="filteredCollections.length === 0 && overviewQuery" class="empty-hint">{{ t('filter.noMatch.collection') }}</p>
+            <p v-else-if="collectionsStore.items.length === 0" class="empty-hint">{{ t('filter.noneYet.collection') }}</p>
           </template>
 
           <!-- Persons tab -->
@@ -168,27 +168,27 @@
             <div
               v-if="noPersonCount > 0"
               class="group-row group-row-muted"
-              @click="drillInto({ type: 'person', id: '__none__', name: 'No person', color: '#9ca3af', item: null })"
+              @click="drillInto({ type: 'person', id: '__none__', name: t('filter.none.person'), color: '#9ca3af', item: null })"
             >
               <span class="group-dot" style="background: #9ca3af" />
-              <span class="group-name">No person</span>
+              <span class="group-name">{{ t('filter.none.person') }}</span>
               <span class="group-count">{{ noPersonCount }}</span>
               <span class="group-arrow">›</span>
             </div>
-            <p v-if="filteredPersons.length === 0 && overviewQuery" class="empty-hint">No persons match</p>
-            <p v-else-if="personsStore.items.length === 0" class="empty-hint">No persons yet</p>
+            <p v-if="filteredPersons.length === 0 && overviewQuery" class="empty-hint">{{ t('filter.noMatch.person') }}</p>
+            <p v-else-if="personsStore.items.length === 0" class="empty-hint">{{ t('filter.noneYet.person') }}</p>
           </template>
 
         </div>
 
         <div class="sidebar-footer">
           <button v-if="!props.readOnly" class="add-group-btn footer-add-btn" @click="activeTab === 'category' ? $emit('new-category') : activeTab === 'collection' ? $emit('new-collection') : $emit('new-person')">
-            {{ activeTab === 'category' ? '+ New category' : activeTab === 'collection' ? '+ New collection' : '+ New person' }}
+            {{ t(`filter.add.${activeTab}`) }}
           </button>
           <div class="footer-actions">
-            <button v-if="!props.readOnly" class="footer-action-btn" @click="$emit('open-stats')" title="Statistics">
+            <button v-if="!props.readOnly" class="footer-action-btn" @click="$emit('open-stats')" :title="t('stats.title')">
               <AppIcon name="barChart" />
-              Stats
+              {{ t('filter.stats') }}
             </button>
           </div>
         </div>
@@ -199,14 +199,14 @@
 
         <div class="sidebar-header">
           <div class="header-row1">
-            <button class="back-btn" @click="goBack" title="Back" aria-label="Back">
+            <button class="back-btn" @click="goBack" :title="t('back')" :aria-label="t('back')">
               <AppIcon name="chevronLeft" />
             </button>
             <span v-if="detailGroup" class="group-dot" :style="{ background: detailGroup.color }" />
             <span class="detail-title">{{ detailGroup?.name ?? '' }}</span>
-            <span class="detail-count">({{ detailQuery.trim() ? `${detailMarkers.length} of ${markersStore.filtered.length}` : markersStore.filtered.length }})</span>
+            <span class="detail-count">({{ detailQuery.trim() ? t('filter.countOf', { n: detailMarkers.length, total: markersStore.filtered.length }) : markersStore.filtered.length }})</span>
             <div class="sort-wrap" ref="detailSortBtnRef">
-              <button class="icon-btn sort-btn" :class="{ active: sortBy !== 'added' }" @click.stop="toggleDetailSortMenu" title="Sort" aria-label="Sort">
+              <button class="icon-btn sort-btn" :class="{ active: sortBy !== 'added' }" @click.stop="toggleDetailSortMenu" :title="t('filter.sort')" :aria-label="t('filter.sort')">
                 <AppIcon name="sort" />
               </button>
               <div v-if="detailSortMenuOpen" class="sort-menu">
@@ -219,19 +219,19 @@
                 >{{ opt.label }}</button>
               </div>
             </div>
-            <a v-if="detailStammtischUrl" class="icon-btn stammtisch-btn" :href="detailStammtischUrl" target="_blank" rel="noopener" title="Open in Stammtisch" aria-label="Open in Stammtisch">
+            <a v-if="detailStammtischUrl" class="icon-btn stammtisch-btn" :href="detailStammtischUrl" target="_blank" rel="noopener" :title="t('filter.openStammtisch')" :aria-label="t('filter.openStammtisch')">
               <AppIcon name="externalLink" />
             </a>
-            <button v-if="!props.readOnly && detailGroup?.item" class="icon-btn" @click="editDetailGroup" title="Edit" aria-label="Edit">
+            <button v-if="!props.readOnly && detailGroup?.item" class="icon-btn" @click="editDetailGroup" :title="t('filter.edit')" :aria-label="t('filter.edit')">
               <AppIcon name="edit" />
             </button>
-            <button class="icon-btn collapse-btn" @click="$emit('close')" title="Collapse" aria-label="Collapse">
+            <button class="icon-btn collapse-btn" @click="$emit('close')" :title="t('filter.collapse')" :aria-label="t('filter.collapse')">
               <AppIcon name="close" />
             </button>
           </div>
           <div v-if="detailGroup?.type === 'category' || detailGroup?.type === 'person'" class="header-row2">
             <div class="segmented">
-              <button class="seg-btn" :class="{ active: markersStore.visitedFilter === 'all' }"       @click="markersStore.setVisitedFilter('all')">All</button>
+              <button class="seg-btn" :class="{ active: markersStore.visitedFilter === 'all' }"       @click="markersStore.setVisitedFilter('all')">{{ t('filter.all') }}</button>
               <button class="seg-btn" :class="{ active: markersStore.visitedFilter === 'visited' }"   @click="markersStore.setVisitedFilter('visited')">✓</button>
               <button class="seg-btn" :class="{ active: markersStore.visitedFilter === 'unvisited' }" @click="markersStore.setVisitedFilter('unvisited')">○</button>
             </div>
@@ -239,31 +239,31 @@
           <!-- Refinements: further groups the listed markers must (also) belong to -->
           <div v-if="detailGroup && (refineChips.length || refineTabs.length)" class="refine-row">
             <span v-for="r in refineChips" :key="r.type + ':' + r.id" class="refine-chip" :style="{ background: r.color + '22', color: r.color }">
-              <span v-if="r.or" class="refine-or">or</span>
+              <span v-if="r.or" class="refine-or">{{ t('filter.or') }}</span>
               <span class="refine-chip-name">{{ r.name }}</span>
-              <button type="button" class="refine-chip-remove" :aria-label="`Remove ${r.name}`" title="Remove" @click="markersStore.removeRefineFilter(r)">✕</button>
+              <button type="button" class="refine-chip-remove" :aria-label="t('filter.removeName', { name: r.name })" :title="t('filter.remove')" @click="markersStore.removeRefineFilter(r)">✕</button>
             </span>
-            <button v-if="refineTabs.length" type="button" class="refine-add-btn" :class="{ active: refineOpen }" :aria-expanded="refineOpen" @click="toggleRefine">+ Narrow down</button>
+            <button v-if="refineTabs.length" type="button" class="refine-add-btn" :class="{ active: refineOpen }" :aria-expanded="refineOpen" @click="toggleRefine">{{ t('filter.narrow') }}</button>
           </div>
           <div v-if="refineOpen && detailGroup" class="refine-picker">
             <div class="refine-tabs">
               <button
-                v-for="t in refineTabs"
-                :key="t.type"
+                v-for="tab in refineTabs"
+                :key="tab.type"
                 type="button"
                 class="tab-btn"
-                :class="{ active: currentRefineTab?.type === t.type }"
-                @click="refineTab = t.type; refineQuery = ''"
-              >{{ t.label }}</button>
-              <button type="button" class="refine-done" @click="refineOpen = false">Done</button>
+                :class="{ active: currentRefineTab?.type === tab.type }"
+                @click="refineTab = tab.type; refineQuery = ''"
+              >{{ tab.label }}</button>
+              <button type="button" class="refine-done" @click="refineOpen = false">{{ t('filter.done') }}</button>
             </div>
             <div v-if="(currentRefineTab?.options.length ?? 0) > 8" class="refine-search">
               <div class="search-wrap">
-                <input v-model="refineQuery" type="search" :placeholder="`Filter ${currentRefineTab.label.toLowerCase()}…`" class="search-input" autocomplete="off" />
-                <button v-if="refineQuery" class="search-clear" type="button" @click="refineQuery = ''" title="Clear">✕</button>
+                <input v-model="refineQuery" type="search" :placeholder="t(`filter.find.${currentRefineTab.type}`)" class="search-input" autocomplete="off" />
+                <button v-if="refineQuery" class="search-clear" type="button" @click="refineQuery = ''" :title="t('filter.clear')">✕</button>
               </div>
             </div>
-            <p v-if="currentRefineTab?.widens" class="refine-hint">Adds places in any of the chosen {{ currentRefineTab.label.toLowerCase() }}</p>
+            <p v-if="currentRefineTab?.widens" class="refine-hint">{{ t(`filter.widens.${currentRefineTab.type}`) }}</p>
             <div class="refine-list">
               <button
                 v-for="o in refineOptions"
@@ -276,8 +276,8 @@
                 <span class="group-name">{{ o.name }}</span>
                 <span class="group-count">{{ o.count }}</span>
               </button>
-              <p v-if="!currentRefineTab" class="empty-hint">Nothing more to narrow down</p>
-              <p v-else-if="!refineOptions.length" class="empty-hint">No matches</p>
+              <p v-if="!currentRefineTab" class="empty-hint">{{ t('filter.nothingToNarrow') }}</p>
+              <p v-else-if="!refineOptions.length" class="empty-hint">{{ t('filter.noMatches') }}</p>
             </div>
           </div>
           <div class="header-search">
@@ -285,11 +285,11 @@
               <input
                 v-model="detailQuery"
                 type="search"
-                placeholder="Search markers…"
+                :placeholder="t('filter.searchMarkers')"
                 class="search-input"
                 autocomplete="off"
               />
-              <button v-if="detailQuery" class="search-clear" type="button" @click="detailQuery = ''" title="Clear">✕</button>
+              <button v-if="detailQuery" class="search-clear" type="button" @click="detailQuery = ''" :title="t('filter.clear')">✕</button>
             </div>
           </div>
         </div>
@@ -307,10 +307,10 @@
               <span class="row-label">
                 <span v-if="detailGroup?.item?.is_trip && tripPosition(m) != null" class="stop-badge">#{{ tripPosition(m) }}</span>
                 {{ m.label || coords(m) }}
-                <span v-if="m.visited_at" class="visited-dot" title="Visited">✓</span>
-                <span v-if="styleStore.showRatings && m.is_favorite" class="fav-dot" title="Favorite">♥</span>
-                <span v-if="styleStore.showRatings && m.rating" class="rating-dot" :title="`Rated ${m.rating} of 5`">★{{ m.rating }}</span>
-                <span v-if="m.planned_at && !m.visited_at" class="planned-dot" title="Planned">{{ m.planned_at }}</span>
+                <span v-if="m.visited_at" class="visited-dot" :title="t('filter.visited')">✓</span>
+                <span v-if="styleStore.showRatings && m.is_favorite" class="fav-dot" :title="t('filter.favorite')">♥</span>
+                <span v-if="styleStore.showRatings && m.rating" class="rating-dot" :title="t('filter.rated', { n: m.rating })">★{{ m.rating }}</span>
+                <span v-if="m.planned_at && !m.visited_at" class="planned-dot" :title="t('filter.plannedMark')">{{ m.planned_at }}</span>
               </span>
               <span
                 class="row-meta"
@@ -322,9 +322,9 @@
               </span>
             </div>
           </button>
-          <p v-if="detailMarkers.length === 0" class="empty">No markers here.</p>
+          <p v-if="detailMarkers.length === 0" class="empty">{{ t('filter.empty') }}</p>
 
-          <button v-if="!props.readOnly" class="add-group-btn" @click="$emit('new-marker')">+ Add marker here</button>
+          <button v-if="!props.readOnly" class="add-group-btn" @click="$emit('new-marker')">{{ t('filter.addMarker') }}</button>
         </div>
 
       </div>
@@ -343,6 +343,7 @@ import { useCollectionsStore } from '../stores/collections.js'
 import { usePersonsStore } from '../stores/persons.js'
 import { useStyleStore } from '../stores/style.js'
 import { searchTerms, matchesTerms } from '../utils/markerSearch.js'
+import { t, lang } from '../i18n.js'
 
 const props = defineProps({
   readOnly: { type: Boolean, default: false },
@@ -363,7 +364,7 @@ const collectionsStore = useCollectionsStore()
 const personsStore = usePersonsStore()
 const styleStore = useStyleStore()
 
-const currentColorLabel = computed(() => COLOR_MODES.find(m => m.value === styleStore.colorMode)?.label ?? 'Marker')
+const currentColorLabel = computed(() => COLOR_MODES.find(m => m.value === styleStore.colorMode)?.label ?? t('style.colorModes.marker'))
 const mobileCmOpen = ref(false)
 const mobileCmRef = ref(null)
 watch(mobileCmOpen, (open) => {
@@ -410,11 +411,10 @@ const detailGroup = computed(() => {
   const { type, id } = detailFilter.value
   if (type === 'smart') {
     const list = SMART_LISTS.find(l => l.id === id)
-    return list ? { type, id, name: list.name, color: list.color, item: null } : null
+    return list ? { type, id, name: t(list.nameKey), color: list.color, item: null } : null
   }
   if (id === '__none__') {
-    const noneNames = { category: 'Uncategorized', collection: 'No collection', person: 'No person' }
-    return { type, id, name: noneNames[type], color: '#9ca3af', item: null }
+    return { type, id, name: t(`filter.none.${type}`), color: '#9ca3af', item: null }
   }
   const store = type === 'category' ? categoriesStore : type === 'collection' ? collectionsStore : personsStore
   const item = store.items.find(c => c.id === id)
@@ -462,11 +462,7 @@ function editDetailGroup() {
 
 // ── Refinements ─────────────────────────────────────────────────────────────
 // Narrow the open group down by further groups (the store ANDs types and ORs groups of a type).
-const REFINE_TYPES = [
-  { type: 'collection', label: 'Collections' },
-  { type: 'person', label: 'Persons' },
-  { type: 'category', label: 'Categories' },
-]
+const REFINE_TYPES = [{ type: 'collection' }, { type: 'person' }, { type: 'category' }]
 const refineOpen = ref(false)
 const refineTab = ref(null)
 const refineQuery = ref('')
@@ -477,7 +473,7 @@ function groupName(type, item) { return type === 'person' && styleStore.firstNam
 // Grouped by type, each after the first of its type (or of the primary's type) marked "or".
 const refineChips = computed(() => {
   const seen = new Set([markersStore.activeGroupFilter?.type])
-  const order = REFINE_TYPES.map((t) => t.type)
+  const order = REFINE_TYPES.map((r) => r.type)
   return markersStore.refineFilters
     .map((r) => ({ r, item: groupStore(r.type).items.find((i) => i.id === r.id) }))
     .filter(({ item }) => item)
@@ -494,16 +490,16 @@ const refineChips = computed(() => {
 const refineTabs = computed(() => {
   const counts = markersStore.refineCounts
   const active = [markersStore.activeGroupFilter, ...markersStore.refineFilters].filter(Boolean)
-  return REFINE_TYPES.map(({ type, label }) => {
+  return REFINE_TYPES.map(({ type }) => {
     const { base, extra } = counts[type]
     const options = groupStore(type).items
       .filter((item) => extra.get(item.id) > 0 && !active.some((g) => g.type === type && g.id === item.id))
       .map((item) => ({ id: item.id, name: groupName(type, item), color: item.color, count: base + extra.get(item.id) }))
-    return { type, label, options, widens: active.some((g) => g.type === type) }
-  }).filter((t) => t.options.length)
+    return { type, label: t(`filter.tabs.${type}`), options, widens: active.some((g) => g.type === type) }
+  }).filter((tab) => tab.options.length)
 })
 
-const currentRefineTab = computed(() => refineTabs.value.find((t) => t.type === refineTab.value) ?? refineTabs.value[0] ?? null)
+const currentRefineTab = computed(() => refineTabs.value.find((tab) => tab.type === refineTab.value) ?? refineTabs.value[0] ?? null)
 
 const refineOptions = computed(() => {
   const q = refineQuery.value.trim().toLowerCase()
@@ -516,9 +512,9 @@ function toggleRefine() {
   refineOpen.value = !refineOpen.value
   if (!refineOpen.value) return
   refineQuery.value = ''
-  if (refineTabs.value.some((t) => t.type === refineTab.value)) return
+  if (refineTabs.value.some((tab) => tab.type === refineTab.value)) return
   const primaryType = markersStore.activeGroupFilter?.type
-  refineTab.value = (refineTabs.value.find((t) => t.type !== primaryType) ?? refineTabs.value[0])?.type ?? null
+  refineTab.value = (refineTabs.value.find((tab) => tab.type !== primaryType) ?? refineTabs.value[0])?.type ?? null
 }
 
 watch(() => { const f = markersStore.activeGroupFilter; return f ? `${f.type}:${f.id}` : '' }, () => {
@@ -532,20 +528,12 @@ const overviewQuery = ref('')
 
 // The stores keep groups sorted by name, so a separate "Default" order would be the same list.
 const DEFAULT_SORT = 'name-asc'
-const BASE_SORT_OPTIONS = [
-  { value: 'name',    label: 'Name' },
-  { value: 'count',   label: 'Count' },
-]
-const COLLECTION_SORT_OPTIONS = [
-  ...BASE_SORT_OPTIONS,
-  { value: 'start', label: 'Start date' },
-  { value: 'end',   label: 'End date' },
-]
-const sortOptions = computed(() => activeTab.value === 'collection' ? COLLECTION_SORT_OPTIONS : BASE_SORT_OPTIONS)
+const sortOptions = computed(() => (activeTab.value === 'collection' ? ['name', 'count', 'start', 'end'] : ['name', 'count'])
+  .map((value) => ({ value, label: t(`filter.sortBy.${value}`) })))
 
 const SMART_LISTS = [
-  { id: 'favorites', name: 'Favorites', icon: '♥', color: '#e11d48' },
-  { id: 'planned', name: 'Wishlist (planned)', icon: '◷', color: '#0ea5e9' },
+  { id: 'favorites', nameKey: 'filter.favorites', icon: '♥', color: '#e11d48' },
+  { id: 'planned', nameKey: 'filter.planned', icon: '◷', color: '#0ea5e9' },
 ]
 const smartCounts = computed(() => ({
   favorites: styleStore.showRatings ? markersStore.items.filter(m => m.is_favorite).length : 0,
@@ -615,16 +603,11 @@ const detailSortMenuOpen = ref(false)
 const detailSortBtnRef   = ref(null)
 
 const detailSortOptions = computed(() => {
-  const opts = [
-    { value: 'added',   label: 'Added' },
-    { value: 'name',    label: 'Name' },
-    { value: 'visited', label: 'Visited' },
-    { value: 'rating',  label: 'Rating' },
-    { value: 'planned', label: 'Planned date' },
-  ].filter(o => o.value !== 'rating' || (styleStore.showRatings && markersStore.items.some(m => m.rating)))
+  const opts = ['added', 'name', 'visited', 'rating', 'planned'].map((value) => ({ value, label: t(`filter.sortBy.${value}`) }))
+    .filter(o => o.value !== 'rating' || (styleStore.showRatings && markersStore.items.some(m => m.rating)))
     // Share links never include ratings or planned dates, so these sorts would do nothing there.
     .filter(o => o.value !== 'planned' || markersStore.items.some(m => m.planned_at))
-  if (detailGroup.value?.item?.is_trip) opts.push({ value: 'stop', label: 'Stop #' })
+  if (detailGroup.value?.item?.is_trip) opts.push({ value: 'stop', label: t('filter.sortBy.stop') })
   return opts
 })
 
@@ -748,14 +731,14 @@ function formatDateRange(item) {
     const parts = d.split('-')
     if (parts.length === 1) return parts[0]
     const [y, mo, day] = parts
-    if (day) return new Date(+y, +mo - 1, +day).toLocaleDateString('default', { day: 'numeric', month: 'short', year: 'numeric' })
-    return new Date(+y, +mo - 1, 1).toLocaleDateString('default', { month: 'short', year: 'numeric' })
+    if (day) return new Date(+y, +mo - 1, +day).toLocaleDateString(lang.value, { day: 'numeric', month: 'short', year: 'numeric' })
+    return new Date(+y, +mo - 1, 1).toLocaleDateString(lang.value, { month: 'short', year: 'numeric' })
   }
   const start = fmt(item?.start_date)
   const end = fmt(item?.end_date)
   if (start && end) return `${start} – ${end}`
-  if (start) return `From ${start}`
-  if (end) return `Until ${end}`
+  if (start) return t('filter.from', { date: start })
+  if (end) return t('filter.until', { date: end })
   return null
 }
 </script>

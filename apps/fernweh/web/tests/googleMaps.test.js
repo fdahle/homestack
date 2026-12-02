@@ -1,6 +1,10 @@
 import test, { afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { findGoogleMapsLink, parseGoogleMapsUrl, resolveGoogleMapsPlace } from '../src/utils/googleMaps.js'
+import { lang } from '../src/kit/i18n.js'
+
+// The assertions compare English texts
+lang.value = 'en'
 
 const nativeFetch = globalThis.fetch
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })

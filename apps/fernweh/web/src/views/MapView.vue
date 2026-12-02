@@ -10,26 +10,26 @@
         <div v-if="filterChip" class="filter-chip" role="status">
           <button type="button" class="filter-chip-label" :title="filterChip.title" @click="openSidebar">
             <span class="filter-chip-dot" :style="{ background: filterChip.color }" />
-            Filtered: <strong>{{ filterChip.name }}</strong>
+            {{ t('map.filtered') }} <strong>{{ filterChip.name }}</strong>
             <span v-if="filterChip.more" class="filter-chip-more">+{{ filterChip.more }}</span>
           </button>
-          <button type="button" class="filter-chip-clear" aria-label="Clear filters" title="Clear filters" @click="markersStore.clearGroupFilter()">✕</button>
+          <button type="button" class="filter-chip-clear" :aria-label="t('map.clearFilters')" :title="t('map.clearFilters')" @click="markersStore.clearGroupFilter()">✕</button>
         </div>
         <!-- Move mode: drag the pin or click the map, then save -->
-        <div v-if="moveTarget" class="move-banner" role="dialog" aria-label="Move marker">
-          <span>Drag the pin or click the map to move <strong>{{ moveTarget.label || 'this marker' }}</strong></span>
+        <div v-if="moveTarget" class="move-banner" role="dialog" :aria-label="t('map.move')">
+          <span>{{ t('map.moveHintBefore') }}<strong>{{ moveTarget.label || t('map.moveThisPlace') }}</strong>{{ t('map.moveHintAfter') }}</span>
           <span v-if="moveError" class="move-error">{{ moveError }}</span>
           <div class="move-actions">
-            <button type="button" class="btn-secondary" :disabled="moveSaving" @click="cancelMove">Cancel</button>
-            <button type="button" class="btn-primary" :disabled="moveSaving" @click="saveMove">{{ moveSaving ? '…' : 'Save position' }}</button>
+            <button type="button" class="btn-secondary" :disabled="moveSaving" @click="cancelMove">{{ t('cancel') }}</button>
+            <button type="button" class="btn-primary" :disabled="moveSaving" @click="saveMove">{{ moveSaving ? '…' : t('map.savePosition') }}</button>
           </div>
         </div>
         <div v-if="mapLoading || mapLoadError" class="map-status" role="status">
-          {{ mapLoadError || 'Loading map…' }}
-          <button v-if="mapLoadError" @click="initializeMap">Retry</button>
+          {{ mapLoadError || t('map.loading') }}
+          <button v-if="mapLoadError" @click="initializeMap">{{ t('map.retry') }}</button>
         </div>
-        <div v-if="routeError" class="map-status" role="alert">{{ routeError }} <button @click="routeError = ''">Dismiss</button></div>
-        <div v-if="locateError" class="map-status" role="alert">{{ locateError }} <button @click="locateError = ''">Dismiss</button></div>
+        <div v-if="routeError" class="map-status" role="alert">{{ routeError }} <button @click="routeError = ''">{{ t('map.dismiss') }}</button></div>
+        <div v-if="locateError" class="map-status" role="alert">{{ locateError }} <button @click="locateError = ''">{{ t('map.dismiss') }}</button></div>
       </div>
 
       <!-- Centered address search bar -->
@@ -43,17 +43,17 @@
             @paste="onSearchPaste"
             @focus="searchOpen = true"
             @blur="onSearchBlur"
-            placeholder="Search address or paste a Google Maps link…"
+            :placeholder="t('search.placeholder')"
             autocomplete="off"
             type="text"
           />
-          <span v-if="searchLoading" class="search-spinner" aria-label="Searching" />
+          <span v-if="searchLoading" class="search-spinner" :aria-label="t('search.searching')" />
           <button
             v-else-if="searchQuery"
             class="search-clear"
             type="button"
             @mousedown.prevent="clearSearch"
-            aria-label="Clear search"
+            :aria-label="t('search.clear')"
           >✕</button>
           <div class="search-results" v-if="searchOpen && (searchResults.length || (!searchLoading && searchQuery.trim()))">
             <button
@@ -70,10 +70,10 @@
               <span class="search-error-icon">⚠</span>{{ searchError }}
             </div>
             <div v-else-if="!searchSubmitted && !searchLoading && !searchResults[0]?._coord" class="search-no-results">
-              Press Enter to search places
+              {{ t('search.pressEnter') }}
             </div>
             <div v-else-if="!searchResults.length && !searchLoading" class="search-no-results">
-              No results found
+              {{ t('search.noResults') }}
             </div>
           </div>
         </div>
@@ -98,7 +98,7 @@
       />
 
       <!-- Sidebar toggle (shown when sidebar is collapsed) -->
-      <button v-show="!sidebarOpen" class="sidebar-open-btn" @click="openSidebar" title="Open panel">
+      <button v-show="!sidebarOpen" class="sidebar-open-btn" @click="openSidebar" :title="t('map.openPanel')">
         <AppIcon name="hamburger" />
       </button>
 
@@ -108,19 +108,19 @@
       </div>
 
       <!-- Share -->
-      <button class="share-btn" @click="shareOpen = true" title="Share">
+      <button class="share-btn" @click="shareOpen = true" :title="t('map.share')">
         <AppIcon name="share" />
       </button>
 
       <!-- Locate me -->
-      <button class="share-btn locate-btn" :class="{ busy: locating }" :disabled="locating" @click="locateMe" title="Show my location" aria-label="Show my location">
+      <button class="share-btn locate-btn" :class="{ busy: locating }" :disabled="locating" @click="locateMe" :title="t('map.locate')" :aria-label="t('map.locate')">
         <AppIcon name="location" />
       </button>
 
       <!-- Color mode dropdown -->
       <div class="color-mode-control" ref="colorModeRef">
-        <button class="cm-trigger" @click.stop="colorMenuOpen = !colorMenuOpen" :title="'Color by: ' + currentColorMode.label">
-          <span class="cm-trigger-label">{{ currentColorMode.label }}</span>
+        <button class="cm-trigger" @click.stop="colorMenuOpen = !colorMenuOpen" :title="t('map.colorBy', { mode: colorModeLabel(currentColorMode) })">
+          <span class="cm-trigger-label">{{ colorModeLabel(currentColorMode) }}</span>
           <AppIcon name="chevronDown" class="cm-chevron" :class="{ open: colorMenuOpen }" />
         </button>
         <div v-if="colorMenuOpen" class="cm-dropdown">
@@ -130,7 +130,7 @@
             class="cm-option"
             :class="{ active: styleStore.colorMode === m.value }"
             @click="styleStore.setColorMode(m.value); colorMenuOpen = false"
-          >{{ m.label }}</button>
+          >{{ colorModeLabel(m) }}</button>
         </div>
       </div>
 
@@ -139,17 +139,17 @@
         v-if="undoStack.length > 0"
         class="undo-btn"
         @click="undoRouteEdit"
-        title="Undo (Ctrl+Z)"
-      ><AppIcon name="undo" /> Undo</button>
+        :title="t('map.undoTitle')"
+      ><AppIcon name="undo" /> {{ t('map.undo') }}</button>
 
 <!-- Active trip: distance, duration and GPX export -->
       <TripSummaryChip v-if="tripSummary" :summary="tripSummary" />
 
 <!-- Undo the last marker deletion -->
       <div v-if="markersStore.lastDeleted" class="delete-toast" role="status">
-        <span>Deleted “{{ markersStore.lastDeleted.label || 'marker' }}”</span>
-        <button type="button" :disabled="undoingDelete" @click="undoDelete">Undo</button>
-        <button type="button" class="toast-close" aria-label="Dismiss" @click="markersStore.lastDeleted = null">✕</button>
+        <span>{{ markersStore.lastDeleted.label ? t('map.deleted', { name: markersStore.lastDeleted.label }) : t('map.deletedUnnamed') }}</span>
+        <button type="button" :disabled="undoingDelete" @click="undoDelete">{{ t('map.undo') }}</button>
+        <button type="button" class="toast-close" :aria-label="t('map.dismiss')" @click="markersStore.lastDeleted = null">✕</button>
       </div>
 
 <!-- Add marker FAB -->
@@ -157,10 +157,10 @@
         class="add-marker-btn"
         :class="{ active: addMode }"
         @click="toggleAddMode"
-        :title="addMode ? 'Click on map to place marker — Esc to cancel' : 'Add a marker'"
+        :title="addMode ? t('map.addModeTitle') : t('map.addTitle')"
       >
         <span class="add-icon">{{ addMode ? '✕' : '+' }}</span>
-        {{ addMode ? 'Click map…' : 'Add Marker' }}
+        {{ addMode ? t('map.clickMap') : t('map.add') }}
       </button>
     </div>
 
@@ -241,6 +241,7 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { loadSettings } from '../utils/settings.js'
+import { t } from '../i18n.js'
 import { COLOR_MODES, tileOptions, tooltipText, validTileKey } from '../utils/mapStyle.js'
 import AppIcon from '../components/AppIcon.vue'
 import L from 'leaflet'
@@ -296,6 +297,7 @@ let tileLayer = null
 const colorMenuOpen = ref(false)
 const colorModeRef = ref(null)
 const currentColorMode = computed(() => COLOR_MODES.find(m => m.value === styleStore.colorMode) ?? COLOR_MODES[0])
+const colorModeLabel = (m) => m.label
 watch(colorMenuOpen, (open) => {
   const handler = (e) => { if (colorModeRef.value && !colorModeRef.value.contains(e.target)) colorMenuOpen.value = false }
   if (open) document.addEventListener('click', handler, { once: true })
@@ -364,7 +366,7 @@ async function undoDelete() {
   if (!deleted || undoingDelete.value) return
   undoingDelete.value = true
   try { await markersStore.restoreFromTrash(deleted.id) }
-  catch (err) { routeError.value = 'Could not restore the marker: ' + err.message }
+  catch (err) { routeError.value = t('map.restoreFailed', { error: err.message }) }
   finally { undoingDelete.value = false }
 }
 
@@ -374,7 +376,7 @@ const locateError = ref('')
 let locationLayer = null
 
 function locateMe() {
-  if (!navigator.geolocation) { locateError.value = 'This browser cannot share your location.'; return }
+  if (!navigator.geolocation) { locateError.value = t('map.noGeolocation'); return }
   locating.value = true
   locateError.value = ''
   navigator.geolocation.getCurrentPosition(
@@ -392,7 +394,7 @@ function locateMe() {
     (err) => {
       locating.value = false
       // Geolocation also requires HTTPS; browsers report that as a permission error.
-      locateError.value = err.code === 1 ? 'Location access was denied (it also needs HTTPS).' : 'Could not determine your location.'
+      locateError.value = err.code === 1 ? t('map.locationDenied') : t('map.locationFailed')
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
   )
@@ -440,7 +442,7 @@ async function saveMove() {
     const updated = await markersStore.update(moveTarget.value.id, { lat: +lat.toFixed(6), lng: +lng.toFixed(6) })
     endMove()
     openMarkerModal(updated)
-    resetLegsAround(updated.id).catch((err) => { if (!disposed) routeError.value = 'The route around the moved stop could not be reset: ' + err.message })
+    resetLegsAround(updated.id).catch((err) => { if (!disposed) routeError.value = t('map.resetLegsFailed', { error: err.message }) })
   } catch (err) {
     moveError.value = err.message
     moveSaving.value = false
@@ -597,11 +599,11 @@ onUnmounted(() => { window.removeEventListener('popstate', handlePopState) })
 
 function applyTileLayer(key) {
   if (!map) return
-  const t = tileOptions(key)
+  const tile = tileOptions(key)
   if (tileLayer) tileLayer.remove()
-  tileLayer = L.tileLayer(t.url, t).addTo(map)
+  tileLayer = L.tileLayer(tile.url, tile).addTo(map)
   // setMaxZoom (unlike assigning options.maxZoom) clamps the view and updates the zoom buttons.
-  map.setMaxZoom(t.maxZoom)
+  map.setMaxZoom(tile.maxZoom)
 }
 
 async function initializeMap() {
@@ -774,19 +776,17 @@ desktopQuery?.addEventListener?.('change', onDesktopChange)
 onUnmounted(() => desktopQuery?.removeEventListener?.('change', onDesktopChange))
 
 // With the sidebar closed nothing else says that markers are hidden by a filter.
-const NONE_NAMES = { category: 'Uncategorized', collection: 'No collection', person: 'No person' }
-const SMART_NAMES = { favorites: 'Favorites', planned: 'Planned' }
 const GROUP_STORES = { category: categoriesStore, collection: collectionsStore, person: personsStore }
 const filterChip = computed(() => {
   const filter = markersStore.activeGroupFilter
   if (!filter || sidebarOpen.value) return null
   const item = GROUP_STORES[filter.type]?.items.find((i) => i.id === filter.id)
-  const name = filter.type === 'smart' ? SMART_NAMES[filter.id] : filter.id === '__none__' ? NONE_NAMES[filter.type] : item?.name
-  const visited = { visited: ' · visited', unvisited: ' · not visited' }[markersStore.visitedFilter] ?? ''
+  const name = filter.type === 'smart' ? t('map.smartNames.' + filter.id) : filter.id === '__none__' ? t('map.noneNames.' + filter.type) : item?.name
+  const visited = { visited: t('map.visitedSuffix'), unvisited: t('map.unvisitedSuffix') }[markersStore.visitedFilter] ?? ''
   // Refinements show as a count to keep the chip short; their names are in the tooltip.
   const refined = markersStore.refineFilters.map((r) => GROUP_STORES[r.type]?.items.find((i) => i.id === r.id)?.name).filter(Boolean)
-  const title = refined.length ? `Show in panel (also: ${refined.join(', ')})` : 'Show in panel'
-  return { name: (name || 'Group') + visited, more: markersStore.refineFilters.length, title, color: item?.color || '#9ca3af' }
+  const title = refined.length ? t('map.showInPanelAlso', { names: refined.join(', ') }) : t('map.showInPanel')
+  return { name: (name || t('map.group')) + visited, more: markersStore.refineFilters.length, title, color: item?.color || '#9ca3af' }
 })
 
 watch(() => styleStore.colorMode, () => {

@@ -2,15 +2,16 @@
   <div class="trip-summary" role="status">
     <AppIcon name="trip" />
     <span>
-      {{ formatDistance(summary.distance) }}<template v-if="!summary.routed"> (straight)</template><template v-if="summary.duration != null"> · {{ formatDuration(summary.duration) }}</template>
+      {{ formatDistance(summary.distance) }}<template v-if="!summary.routed">{{ ` ${t('trip.straight')}` }}</template><template v-if="summary.duration != null"> · {{ formatDuration(summary.duration) }}</template>
     </span>
-    <button type="button" class="trip-gpx-btn" title="Download the trip as GPX" @click="downloadGpx">GPX</button>
+    <button type="button" class="trip-gpx-btn" :title="t('trip.gpx')" @click="downloadGpx">GPX</button>
   </div>
 </template>
 
 <script setup>
 import AppIcon from './AppIcon.vue'
 import { formatDistance, formatDuration, buildGpx, gpxFilename } from '../utils/trip.js'
+import { t } from '../i18n.js'
 
 const props = defineProps({
   summary: { type: Object, required: true },

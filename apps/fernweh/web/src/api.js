@@ -1,3 +1,68 @@
+import { t } from './i18n.js'
+
+// The server answers in English (its logs and tests read the same texts). The ones a person can
+// meet are shown in the app's language here; any other text passes through unchanged.
+const SERVER_MESSAGES = {
+  'Not found': 'errors.not_found',
+  'API route not found': 'errors.not_found',
+  not_found: 'errors.not_found',
+  'Name required': 'errors.nameRequired',
+  'First name required': 'errors.firstNameRequired',
+  'Invalid color': 'errors.invalidColor',
+  'Color must be a six-digit hex color': 'errors.invalidColor',
+  'Invalid name or color': 'errors.invalidNameOrColor',
+  'Not a trip': 'errors.notATrip',
+  'Address marker not found': 'errors.addressMarkerNotFound',
+  'Marker not found': 'errors.markerNotFound',
+  'Collection not found': 'errors.collectionNotFound',
+  'Not in trash': 'errors.notInTrash',
+  'Not a valid link': 'errors.notALink',
+  'Not a Google Maps link': 'errors.notAGoogleLink',
+  'Google didn’t answer — try again shortly.': 'errors.googleNoAnswer',
+  'This Google Maps link doesn’t exist (anymore).': 'errors.googleLinkGone',
+  'Too many requests. Please wait a few minutes.': 'errors.tooManyRequests',
+  'Write limit reached. Please wait before retrying.': 'errors.writeLimit',
+  'Requests from other sites are not allowed.': 'errors.crossSite',
+  cross_site: 'errors.crossSite',
+  'Internal server error': 'errors.serverError',
+  server_error: 'errors.serverError',
+  bad_request: 'errors.generic',
+  not_logged_in: 'errors.notLoggedIn',
+  'Share link not found': 'errors.shareNotFound',
+  'This share link has expired': 'errors.shareExpired',
+  'Too many incorrect passwords. Try again in 15 minutes.': 'errors.tooManyPasswords',
+  'Incorrect password': 'errors.wrongSharePassword',
+  'filter is required': 'errors.filterRequired',
+  'Password must be text and at most 72 bytes': 'errors.sharePasswordLong',
+  'Expiry must be a date, or a date and time with a time zone': 'errors.badExpiry',
+  'The Stammtisch import is not set up': 'errors.stammtischOff',
+  'Restore failed': 'errors.restoreFailed',
+  'Unsupported backup file': 'errors.badBackup',
+  'Could not save this marker': 'errors.markerNotSaved',
+  'Latitude/longitude are out of range': 'errors.badCoords',
+  'Rating must be between 1 and 5': 'errors.badRating',
+  'Enter a valid year, month or calendar date': 'errors.badDate',
+  'Start date must be before end date': 'errors.startAfterEnd',
+  'Waypoints must contain valid coordinates (maximum 100)': 'errors.badViaPoints',
+  'Reorder duplicate stops before enabling trip mode': 'errors.duplicateStops',
+}
+// Texts with a value in them: [pattern, key, the values for t()]
+const SERVER_PATTERNS = [
+  [/^Password must be at least (\d+) characters$/, 'errors.sharePasswordShort', (m) => ({ n: m[1] })],
+  [/^Stop #(\d+) is already used in this trip$/, 'errors.stopTaken', (m) => ({ n: m[1] })],
+  [/^\w+ must be a valid date$/, 'errors.badDate'],
+  [/^\w+ must be an HTTP\(S\) URL$/, 'errors.badUrl'],
+]
+export function serverMessage(text) {
+  if (typeof text !== 'string') return text
+  if (Object.hasOwn(SERVER_MESSAGES, text)) return t(SERVER_MESSAGES[text])
+  for (const [pattern, key, vars] of SERVER_PATTERNS) {
+    const match = pattern.exec(text)
+    if (match) return t(key, vars?.(match))
+  }
+  return text
+}
+
 let onUnauthorized = () => {}
 export function setUnauthorizedHandler(handler) { onUnauthorized = handler }
 
@@ -29,7 +94,7 @@ export async function apiFetch(url, { retryRateLimit = false, onRetry, ...option
     const response = await fetch(url, { redirect: 'manual', ...options })
     if (response.type === 'opaqueredirect') {
       proxyLoginExpired()
-      throw new Error('Your sign-in has expired. Reload the page to sign in again.')
+      throw new Error(t('errors.proxyExpired'))
     }
     if (response.status === 429 && retryRateLimit) {
       const header = response.headers.get('Retry-After')
@@ -46,9 +111,9 @@ export async function apiFetch(url, { retryRateLimit = false, onRetry, ...option
         // user's input away, so the caller shows this error and the form stays open.
         const write = !['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())
         onUnauthorized({ write })
-        if (write) throw Object.assign(new Error('Your session has expired. Sign in again in a new tab, then save again.'), { status: 401 })
+        if (write) throw Object.assign(new Error(t('errors.sessionExpired')), { status: 401 })
       }
-      throw Object.assign(new Error(data?.error || `Request failed (${response.status})`), { status: response.status, requiresPassword: data?.requiresPassword, meta: data?.meta })
+      throw Object.assign(new Error(serverMessage(data?.error) || t('errors.requestFailed', { status: response.status })), { status: response.status, code: data?.error, requiresPassword: data?.requiresPassword, meta: data?.meta })
     }
     return response
   }
@@ -56,11 +121,11 @@ export async function apiFetch(url, { retryRateLimit = false, onRetry, ...option
 
 export async function apiJson(url, options) {
   const response = await apiFetch(url, options)
-  try { return await response.json() } catch { throw new Error('The server returned an invalid response. Please retry.') }
+  try { return await response.json() } catch { throw new Error(t('errors.badResponse')) }
 }
 
 export async function apiList(url, options) {
   const data = await apiJson(url, options)
-  if (!Array.isArray(data)) throw new Error('The server returned an invalid list. Please retry.')
+  if (!Array.isArray(data)) throw new Error(t('errors.badList'))
   return data
 }

@@ -6,8 +6,10 @@ import { safeHex } from '../utils/mapStyle.js'
 import { settingsRevision } from '../utils/settings.js'
 import { fetchSegmentRoute, getOrsApiKey } from './useTripRouting.js'
 import { haversineMeters, formatDistance, formatDuration, summarizeLegs, viaInsertIndex } from '../utils/trip.js'
+import { t } from '../i18n.js'
 
-const MODE_LABELS = { walk: 'walking', hike: 'hiking', bike: 'cycling', drive: 'driving' }
+const MODES = ['walk', 'hike', 'bike', 'drive']
+const modeLabel = (mode) => (MODES.includes(mode) ? t('route.modes.' + mode) : null)
 // Legs are routed a few at a time: fast for long trips without hammering the public servers.
 const ROUTE_CONCURRENCY = 3
 
@@ -86,7 +88,7 @@ export function useTripRouteLayer(getMap, { getSegments, onEdit = null }) {
     viaPoints.forEach((vp, j) => {
       const handle = L.marker([vp.lat, vp.lng], {
         draggable: true,
-        title: 'Drag to move · Click to delete',
+        title: t('route.dragHandle'),
         icon: handleIcon(`<div style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid #fff;cursor:grab;box-shadow:0 1px 5px rgba(0,0,0,0.45)"></div>`, 14),
       }).addTo(map)
       handle.on('dragend', (e) => edit(viaPoints.map((v, k) => k === j ? point(e.target.getLatLng()) : v)))
@@ -98,7 +100,7 @@ export function useTripRouteLayer(getMap, { getSegments, onEdit = null }) {
     for (let j = 0; j < allWps.length - 1; j++) {
       const handle = L.marker([(allWps[j].lat + allWps[j + 1].lat) / 2, (allWps[j].lng + allWps[j + 1].lng) / 2], {
         draggable: true,
-        title: 'Drag to add a waypoint here',
+        title: t('route.dragAdd'),
         icon: handleIcon(`<div style="width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid ${color};opacity:0.75;cursor:grab;box-shadow:0 1px 3px rgba(0,0,0,0.3)"></div>`, 10),
         zIndexOffset: -100,
       }).addTo(map)
@@ -139,7 +141,7 @@ export function useTripRouteLayer(getMap, { getSegments, onEdit = null }) {
       const to = markers[i + 1]
       return { from, to, path: [[from.lat, from.lng], [to.lat, to.lng]], distance: haversineMeters(from, to), duration: null, mode: 'walk', viaPoints: [] }
     })
-    const summarize = (routed) => { tripSummary.value = { name: col.name || 'Trip', stops: markers, legs, routed, ...summarizeLegs(legs) } }
+    const summarize = (routed) => { tripSummary.value = { name: col.name || t('route.trip'), stops: markers, legs, routed, ...summarizeLegs(legs) } }
 
     // Straight reference lines
     if (showStraight) {
@@ -154,7 +156,7 @@ export function useTripRouteLayer(getMap, { getSegments, onEdit = null }) {
     let segmentMap
     try { segmentMap = await getSegments(col.id, signal) } catch (err) {
       if (stale() || signal.aborted) return
-      setError('Could not load the trip legs; showing straight distances. ' + err.message)
+      setError(t('route.legsFailed', { error: err.message }))
       return summarize(false)
     }
     if (stale()) return
@@ -175,7 +177,7 @@ export function useTripRouteLayer(getMap, { getSegments, onEdit = null }) {
       }
       if (stale()) return
       const routedPoly = L.polyline(leg.path, { color, weight: 4, opacity: 0.88 }).addTo(getMap())
-      routedPoly.bindTooltip([formatDistance(leg.distance), formatDuration(leg.duration), MODE_LABELS[leg.mode]].filter(Boolean).join(' · '), { sticky: true })
+      routedPoly.bindTooltip([formatDistance(leg.distance), formatDuration(leg.duration), modeLabel(leg.mode)].filter(Boolean).join(' · '), { sticky: true })
       polylines.push(routedPoly)
       if (onEdit) addEditHandles(getMap(), col, color, leg, routedPoly)
     }
@@ -186,8 +188,9 @@ export function useTripRouteLayer(getMap, { getSegments, onEdit = null }) {
     if (stale()) return
 
     if (failures.length) {
-      const scope = failures.length === legs.length ? 'Route unavailable' : `${failures.length} of ${legs.length} legs could not be routed`
-      setError(`${scope}; showing straight lines. ${failures[0]}`)
+      const scope = failures.length === legs.length ? t('route.unavailable')
+        : t(failures.length === 1 ? 'route.someFailedOne' : 'route.someFailedMany', { n: failures.length, total: legs.length })
+      setError(t('route.straightLines', { scope, error: failures[0] }))
     } else if (warnings.size) setError([...warnings][0])
     summarize(failures.length < legs.length)
   }

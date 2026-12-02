@@ -1,3 +1,5 @@
+import { t } from '../i18n.js'
+
 // navigator.clipboard only exists on HTTPS/localhost; fall back for plain-HTTP LAN setups.
 export async function copyText(text) {
   if (navigator.clipboard) return navigator.clipboard.writeText(text)
@@ -7,5 +9,5 @@ export async function copyText(text) {
   area.select()
   const ok = document.execCommand('copy')
   area.remove()
-  if (!ok) throw new Error('Copy failed')
+  if (!ok) throw new Error(t('errors.copyFailed'))
 }

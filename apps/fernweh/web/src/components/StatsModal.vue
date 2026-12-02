@@ -2,34 +2,34 @@
   <div class="overlay" @mousedown="onOverlayMousedown" @click="onOverlayClick">
     <div ref="dialogEl" class="modal" role="dialog" aria-modal="true" aria-labelledby="stats-modal-title" tabindex="-1">
       <div class="modal-header">
-        <h2 id="stats-modal-title">Statistics</h2>
-        <button class="close-btn" aria-label="Close" @click="requestClose"><AppIcon name="close" /></button>
+        <h2 id="stats-modal-title">{{ t('stats.title') }}</h2>
+        <button class="close-btn" :aria-label="t('close')" @click="requestClose"><AppIcon name="close" /></button>
       </div>
 
       <div class="modal-body">
         <div class="stat-row">
-          <span class="stat-label">Total markers</span>
+          <span class="stat-label">{{ t('stats.total') }}</span>
           <span class="stat-value">{{ stats.total }}</span>
         </div>
         <div class="stat-row">
-          <span class="stat-label">Visited</span>
+          <span class="stat-label">{{ t('stats.visited') }}</span>
           <span class="stat-value">{{ stats.visited }}</span>
         </div>
         <div class="stat-row">
-          <span class="stat-label">Not visited</span>
+          <span class="stat-label">{{ t('stats.notVisited') }}</span>
           <span class="stat-value">{{ stats.unvisited }}</span>
         </div>
         <div v-if="stats.visited > 0" class="stat-row">
           <span class="stat-label">
-            Countries visited
-            <span v-if="geocoding" class="geocoding-hint">looking up {{ geocodeRemaining }}…</span>
+            {{ t('stats.countriesVisited') }}
+            <span v-if="geocoding" class="geocoding-hint">{{ t('stats.lookingUp', { n: geocodeRemaining }) }}</span>
           </span>
           <span class="stat-value">{{ stats.countriesVisited }}</span>
         </div>
 
         <template v-if="stats.byCategory.length">
           <div class="stat-divider" />
-          <div class="stat-section-label">By category</div>
+          <div class="stat-section-label">{{ t('stats.byCategory') }}</div>
           <div v-for="row in stats.byCategory" :key="row.name" class="stat-row">
             <span class="stat-label">
               <span class="dot" :style="{ background: row.color }" />
@@ -38,8 +38,8 @@
             <span class="stat-value-group">
               <span class="stat-value">{{ row.total }}</span>
               <span v-if="stats.visited > 0" class="stat-sub">
-                {{ row.visited }} visited
-                <span class="stat-pct">({{ pct(row.visited, row.total) }}%)</span>
+                {{ t('stats.visitedCount', { n: row.visited }) }}
+                <span class="stat-pct">{{ t('stats.pct', { n: pct(row.visited, row.total) }) }}</span>
               </span>
             </span>
           </div>
@@ -47,7 +47,7 @@
 
         <template v-if="stats.byCollection.length">
           <div class="stat-divider" />
-          <div class="stat-section-label">By collection</div>
+          <div class="stat-section-label">{{ t('stats.byCollection') }}</div>
           <div v-for="row in stats.byCollection" :key="row.name" class="stat-row">
             <span class="stat-label">
               <span class="dot" :style="{ background: row.color }" />
@@ -56,14 +56,14 @@
             <span class="stat-value-group">
               <span class="stat-value">{{ row.total }}</span>
               <span v-if="stats.visited > 0" class="stat-sub">
-                {{ row.visited }} visited
-                <span class="stat-pct">({{ pct(row.visited, row.total) }}%)</span>
+                {{ t('stats.visitedCount', { n: row.visited }) }}
+                <span class="stat-pct">{{ t('stats.pct', { n: pct(row.visited, row.total) }) }}</span>
               </span>
             </span>
           </div>
         </template>
 
-        <p v-if="!stats.total" class="empty">No markers yet.</p>
+        <p v-if="!stats.total" class="empty">{{ t('stats.empty') }}</p>
       </div>
     </div>
   </div>
@@ -82,6 +82,7 @@ import { useMarkersStore } from '../stores/markers.js'
 import { reverseGeocode, countryName } from '../utils/nominatim.js'
 import AppIcon from './AppIcon.vue'
 import { useDialog } from '../composables/useDialog.js'
+import { t } from '../i18n.js'
 
 const emit = defineEmits(['close'])
 const dialogEl = ref(null)

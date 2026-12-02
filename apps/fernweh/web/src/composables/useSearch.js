@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { nominatim } from '../utils/nominatim.js'
 import { searchMarkers } from '../utils/markerSearch.js'
 import { findGoogleMapsLink, resolveGoogleMapsPlace } from '../utils/googleMaps.js'
+import { t } from '../i18n.js'
 
 const COORD_RE = /^(-?\d+\.?\d*)[,\s]+(-?\d+\.?\d*)$/
 
@@ -70,7 +71,7 @@ export function useSearch(getMap, getMarkers, onMarkerSelect, onSharedPlace) {
     if (!q) { searchResults.value = []; searchLoading.value = false; return }
 
     if (onSharedPlace && findGoogleMapsLink(q)) {
-      searchResults.value = [{ place_id: '__gmaps__', display_name: 'Open this Google Maps place', _gmaps: true }]
+      searchResults.value = [{ place_id: '__gmaps__', display_name: t('search.openGoogle'), _gmaps: true }]
       return
     }
 
@@ -115,7 +116,7 @@ export function useSearch(getMap, getMarkers, onMarkerSelect, onSharedPlace) {
     } catch {
       if (currentId !== requestId) return
       searchResults.value = [...localResults]
-      searchError.value = 'Search is temporarily unavailable — the geocoding service didn’t respond.'
+      searchError.value = t('search.unavailable')
     }
     searchSubmitted.value = true
     searchLoading.value = false
@@ -150,7 +151,7 @@ export function useSearch(getMap, getMarkers, onMarkerSelect, onSharedPlace) {
       if (currentId !== requestId || err.name === 'AbortError') return
       searchLoading.value = false
       searchSubmitted.value = true
-      searchError.value = err.status === 401 ? 'Sign in again to open Google Maps links.' : err.message
+      searchError.value = err.status === 401 ? t('search.signInAgain') : err.message
     }
   }
 

@@ -2,10 +2,10 @@
   <RouterView />
   <!-- Writes rejected with 401 keep the page; signing in elsewhere renews the shared cookie. -->
   <div v-if="route.meta.requiresAuth && authStore.sessionExpired" class="app-banner" role="alert">
-    Session expired — <a href="/login" target="_blank" rel="noopener">sign in</a> in a new tab, then save again.
+    {{ t('app.expired') }} <a href="/login" target="_blank" rel="noopener">{{ t('app.expiredLink') }}</a>{{ t('app.expiredAfter') }}
   </div>
   <div v-else-if="route.meta.requiresAuth && authStore.offline" class="app-banner" role="status">
-    Offline — the server can’t be reached right now.
+    {{ t('app.offline') }}
   </div>
 </template>
 
@@ -13,6 +13,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { useAuthStore } from './stores/auth.js'
+import { t } from './i18n.js'
 
 const authStore = useAuthStore()
 const route = useRoute()

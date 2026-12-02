@@ -1,12 +1,13 @@
 import { loadSettings } from '../utils/settings.js'
 import { apiFetch } from '../api.js'
 import { fetchJson } from '../utils/fetchJson.js'
+import { t } from '../i18n.js'
 
 export function getOrsApiKey() { return loadSettings().orsApiKey?.trim() || '' }
 
 export async function loadSegments(collectionId, signal) {
   const res = await apiFetch(`/api/collections/${collectionId}/segments`, { signal })
-  if (!res.ok) throw new Error('Failed to load segments')
+  if (!res.ok) throw new Error(t('route.loadFailed'))
   const rows = await res.json()
   return Object.fromEntries(rows.map(r => [`${r.from_marker_id}-${r.to_marker_id}`, r]))
 }
@@ -17,7 +18,7 @@ export async function saveSegment(collectionId, fromId, toId, mode, viaPoints) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode, via_points: viaPoints }),
   })
-  if (!res.ok) throw new Error((await res.json()).error || 'Failed to save segment')
+  if (!res.ok) throw new Error((await res.json()).error || t('route.saveFailed'))
 }
 
 // Routed paths are cached so re-rendering a trip does not query the routing service again.
@@ -51,7 +52,7 @@ export async function fetchSegmentRoute(from, to, viaPoints, mode, signal) {
     // Cached under the OSRM key only, so ORS is asked again once the key is fixed.
     const route = routeCache.get(osrmKey) ?? await fetchOsrmRoute(all, mode, signal)
     cacheRoute(osrmKey, route)
-    return { ...route, warning: 'OpenRouteService rejected the API key (check it in Settings); using OSRM instead.' }
+    return { ...route, warning: t('route.orsFallback') }
   }
   if (routeCache.has(osrmKey)) return routeCache.get(osrmKey)
   const route = await fetchOsrmRoute(all, mode, signal)
@@ -62,9 +63,9 @@ export async function fetchSegmentRoute(from, to, viaPoints, mode, signal) {
 // Turns transport failures into messages a user can act on; keeps .status for callers.
 function routingError(err, service, messages) {
   if (err.name === 'AbortError') return err
-  const message = err.name === 'TimeoutError' ? `${service} did not respond within ${ROUTE_TIMEOUT_MS / 1000} s.`
-    : err.status ? messages[err.status] ?? `${service} failed (error ${err.status}).`
-    : `${service} is unreachable.`
+  const message = err.name === 'TimeoutError' ? t('route.timeout', { service, s: ROUTE_TIMEOUT_MS / 1000 })
+    : err.status ? messages[err.status] ?? t('route.failed', { service, status: err.status })
+    : t('route.unreachable', { service })
   return Object.assign(new Error(message), { status: err.status })
 }
 
@@ -80,14 +81,14 @@ async function fetchOsrmRoute(points, mode, signal) {
     data = await fetchJson(`https://routing.openstreetmap.de/${server}/route/v1/${profile}/${coords}?overview=full&geometries=geojson`, { signal, timeoutMs: ROUTE_TIMEOUT_MS, label: 'OSRM' })
   } catch (err) {
     // OSRM answers 400 when a point cannot be snapped to a road or path.
-    throw routingError(err, 'The routing service (OSRM)', {
-      400: 'No route found between these points.',
-      404: 'No route found between these points.',
-      429: 'The routing service (OSRM) is busy; try again in a minute.',
+    throw routingError(err, t('route.osrm'), {
+      400: t('route.noRoute'),
+      404: t('route.noRoute'),
+      429: t('route.osrmBusy'),
     })
   }
   const route = data?.routes?.[0]
-  if (!route) throw new Error('No route found between these points.')
+  if (!route) throw new Error(t('route.noRoute'))
   return { path: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]), distance: route.distance, duration: route.duration }
 }
 
@@ -106,15 +107,15 @@ async function fetchOrsRoute(points, mode, apiKey, signal) {
     })
   } catch (err) {
     throw routingError(err, 'OpenRouteService', {
-      400: 'OpenRouteService could not route this leg (too long, or a point is far from any road).',
-      401: 'OpenRouteService rejected the API key.',
-      403: 'OpenRouteService rejected the API key.',
-      404: 'No route found between these points (a point may be far from any road).',
-      429: 'The OpenRouteService quota is used up; try again later.',
+      400: t('route.orsCantRoute'),
+      401: t('route.orsRejected'),
+      403: t('route.orsRejected'),
+      404: t('route.noRouteFar'),
+      429: t('route.orsQuota'),
     })
   }
   const feature = data?.features?.[0]
-  if (!feature) throw new Error('No route found between these points.')
+  if (!feature) throw new Error(t('route.noRoute'))
   const summary = feature.properties?.summary ?? {}
   return { path: feature.geometry.coordinates.map(([lng, lat]) => [lat, lng]), distance: summary.distance ?? null, duration: summary.duration ?? null }
 }

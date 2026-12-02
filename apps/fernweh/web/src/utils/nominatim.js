@@ -1,6 +1,7 @@
 // Shared Nominatim access. The usage policy allows at most one request per second per client,
 // so every caller goes through one queue, and repeated lookups are answered from a small cache.
 import { fetchJson } from './fetchJson.js'
+import { lang } from '../i18n.js'
 
 const BASE = 'https://nominatim.openstreetmap.org'
 const MIN_INTERVAL_MS = 1100
@@ -95,6 +96,19 @@ export function countryName(address) {
   const code = address?.country_code?.toUpperCase()
   if (code && englishRegions) {
     try { return englishRegions.of(code) } catch { /* unknown code */ }
+  }
+  return address?.country ?? null
+}
+
+// The country to show, in the app's language; Nominatim's own name when the code is unknown.
+const regionNames = new Map()
+export function localCountryName(address) {
+  const code = address?.country_code?.toUpperCase()
+  if (code && typeof Intl.DisplayNames === 'function') {
+    try {
+      if (!regionNames.has(lang.value)) regionNames.set(lang.value, new Intl.DisplayNames([lang.value], { type: 'region' }))
+      return regionNames.get(lang.value).of(code)
+    } catch { /* unknown code */ }
   }
   return address?.country ?? null
 }

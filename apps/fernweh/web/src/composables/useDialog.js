@@ -1,4 +1,5 @@
 import { onMounted, onBeforeUnmount } from 'vue'
+import { t } from '../i18n.js'
 
 // Open dialogs, topmost last, so Escape only closes the one on top.
 const stack = []
@@ -45,7 +46,7 @@ function onKeyDown(e) {
 // confirmed; `isDirty` makes every way of closing ask first (with `message`, a string or a
 // function returning one); `escape` overrides the Escape key. A `modal` dialog keeps Tab inside it
 // while it is the topmost; side panels that leave the map usable pass `modal: false`.
-export function useDialog(dialogEl, { close, isDirty = () => false, message = 'Discard your unsaved changes?', escape, modal = true } = {}) {
+export function useDialog(dialogEl, { close, isDirty = () => false, message = () => t('app.discardChanges'), escape, modal = true } = {}) {
   const entry = { modal, el: () => dialogEl?.value, escape: () => (escape ? escape() : requestClose()) }
   let pressedOnOverlay = false
   let previousFocus = null

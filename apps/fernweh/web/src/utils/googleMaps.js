@@ -4,6 +4,7 @@
 // are then looked up in OpenStreetMap.
 import { apiJson } from '../api.js'
 import { nominatim } from './nominatim.js'
+import { t } from '../i18n.js'
 
 const LINK_RE = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.|maps\.)?google\.[a-z]{2,3}(?:\.[a-z]{2})?\/maps|maps\.google\.[a-z]{2,3}(?:\.[a-z]{2})?)[^\s<>"']*/i
 const SHORT_RE = /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i
@@ -68,19 +69,19 @@ function nameFromSharedText(text, link) {
 // Throws an Error with a message for the user.
 export async function resolveGoogleMapsPlace(sharedText, { signal } = {}) {
   const link = findGoogleMapsLink(sharedText)
-  if (!link) throw new Error('No Google Maps link found.')
+  if (!link) throw new Error(t('search.noLink'))
   const expanded = SHORT_RE.test(link)
     ? (await apiJson(`/api/links/google-maps?url=${encodeURIComponent(link)}`, { signal })).url
     : link
   const place = parseGoogleMapsUrl(expanded)
-  if (!place) throw new Error('This Google Maps link couldn’t be read.')
+  if (!place) throw new Error(t('search.unreadable'))
   const hasCoords = place.lat != null
   const name = (hasCoords ? place.text : place.text?.split(SEPARATOR_RE)[0]) || nameFromSharedText(sharedText, link)
   if (hasCoords) return { lat: place.lat, lng: place.lng, name, approximate: false }
-  if (!place.text) throw new Error('This Google Maps link has no place in it.')
+  if (!place.text) throw new Error(t('search.noPlace'))
   for (const q of geocodeQueries(place.text)) {
     const [hit] = await nominatim('search', { q, limit: 1 }, { signal })
     if (hit) return { lat: parseFloat(hit.lat), lng: parseFloat(hit.lon), name, approximate: true }
   }
-  throw new Error(`Couldn’t find “${place.text}” on the map — Google’s link has no coordinates, only this address.`)
+  throw new Error(t('search.notFound', { address: place.text }))
 }

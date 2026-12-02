@@ -5,6 +5,10 @@ import { createRenderer, h, nextTick, reactive } from 'vue'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { fetchJson } from '../src/utils/fetchJson.js'
 import { nominatim, reverseGeocode } from '../src/utils/nominatim.js'
+import { lang } from '../src/kit/i18n.js'
+
+// The assertions compare English texts
+lang.value = 'en'
 
 const nativeFetch = globalThis.fetch
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })

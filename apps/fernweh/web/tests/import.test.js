@@ -7,6 +7,10 @@ import { useCategoriesStore } from '../src/stores/categories.js'
 import { useCollectionsStore } from '../src/stores/collections.js'
 import { useImportExport } from '../src/composables/useImportExport.js'
 import { parsePlaces, detectFormat, htmlToText, readKmz } from '../src/utils/geoImport.js'
+import { lang } from '../src/kit/i18n.js'
+
+// The assertions compare English texts
+lang.value = 'en'
 
 // Node has no DOMParser. This stand-in builds just the part of the DOM the parsers use
 // (documentElement, children, localName, textContent, getAttribute, parsererror) and,

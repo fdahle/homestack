@@ -54,6 +54,7 @@ onMounted(() => {
 const trashCount = computed(() => trash.value?.length || null)
 
 const sync = computed(() => {
+  if (!stammtisch.enabled.value) return { state: 'off', value: t('settings.stammtischOff') }
   if (stammtisch.syncing.value) return { state: 'off', value: t('settings.syncing') }
   const last = stammtisch.last.value
   if (stammtisch.syncError.value || last?.errors.length) return { state: 'error', value: t('account.syncError') }
@@ -91,7 +92,7 @@ const sync = computed(() => {
 
       <SettingsGroup :title="t('account.connections')">
         <SettingsRow icon="route" :label="t('settings.routing')" :value="routing" to="/settings/routing" />
-        <SettingsRow v-if="stammtisch.enabled.value" icon="sync" label="Stammtisch" v-bind="sync" to="/settings/stammtisch" />
+        <SettingsRow icon="sync" label="Stammtisch" v-bind="sync" to="/settings/stammtisch" />
       </SettingsGroup>
 
       <GeneralSettings>

@@ -2,14 +2,14 @@
   <div class="overlay" @mousedown="onOverlayMousedown" @click="onOverlayClick">
     <div ref="dialogEl" class="modal" role="dialog" aria-modal="true" aria-labelledby="trip-order-title" tabindex="-1">
       <div class="modal-header">
-        <h2 id="trip-order-title">Stop order — {{ collection.name }}</h2>
-        <button class="close-btn" aria-label="Close" @click="requestClose"><AppIcon name="close" /></button>
+        <h2 id="trip-order-title">{{ t('trip.orderTitle', { name: collection.name }) }}</h2>
+        <button class="close-btn" :aria-label="t('close')" @click="requestClose"><AppIcon name="close" /></button>
       </div>
 
-      <p class="hint">Drag or use ↑ ↓ to reorder. Set transport mode between stops. Click ⊘ to exclude a marker from the route.</p>
+      <p class="hint">{{ t('trip.orderHint') }}</p>
 
       <div class="modal-body">
-        <p v-if="localItems.length === 0" class="empty">No markers in this trip yet.</p>
+        <p v-if="localItems.length === 0" class="empty">{{ t('trip.empty') }}</p>
         <template v-for="(item, index) in localItems" :key="item.markerId">
           <div
             class="order-row"
@@ -24,21 +24,21 @@
             <span class="stop-num">{{ item.excluded ? '–' : stopNum(item) }}</span>
             <span class="dot" :style="{ background: effectiveColor(item.marker) }" />
             <span class="marker-name">{{ item.marker.label || coords(item.marker) }}</span>
-            <button type="button" class="move-btn" :disabled="index === 0" :aria-label="`Move ${item.marker.label || 'stop'} up`" title="Move up" @click="move(index, -1)">↑</button>
-            <button type="button" class="move-btn" :disabled="index === localItems.length - 1" :aria-label="`Move ${item.marker.label || 'stop'} down`" title="Move down" @click="move(index, 1)">↓</button>
-            <button type="button" class="exclude-btn" :class="{ active: item.excluded }" :aria-pressed="item.excluded" :aria-label="`Exclude ${item.marker.label || 'stop'} from route`" @click="toggleExclude(item)" title="Exclude from route">⊘</button>
+            <button type="button" class="move-btn" :disabled="index === 0" :aria-label="t('trip.moveUp', { name: item.marker.label || t('trip.stop') })" :title="t('trip.up')" @click="move(index, -1)">↑</button>
+            <button type="button" class="move-btn" :disabled="index === localItems.length - 1" :aria-label="t('trip.moveDown', { name: item.marker.label || t('trip.stop') })" :title="t('trip.down')" @click="move(index, 1)">↓</button>
+            <button type="button" class="exclude-btn" :class="{ active: item.excluded }" :aria-pressed="item.excluded" :aria-label="t('trip.exclude', { name: item.marker.label || t('trip.stop') })" @click="toggleExclude(item)" :title="t('trip.excludeHint')">⊘</button>
           </div>
           <div v-if="!item.excluded && nextStop(index)" class="segment-row">
             <div class="seg-line" :style="{ background: collection.color || '#10b981' }" />
             <div class="mode-pills">
               <button
-                v-for="m in MODES"
-                :key="m.value"
+                v-for="mode in MODES"
+                :key="mode"
                 type="button"
                 class="mode-pill"
-                :class="{ active: getSegMode(index) === m.value }"
-                @click="setSegMode(index, m.value)"
-              >{{ m.label }}</button>
+                :class="{ active: getSegMode(index) === mode }"
+                @click="setSegMode(index, mode)"
+              >{{ t(`trip.modes.${mode}`) }}</button>
             </div>
           </div>
         </template>
@@ -48,9 +48,9 @@
 
       <div class="modal-actions">
         <div class="spacer" />
-        <button type="button" class="btn-secondary" @click="requestClose">Cancel</button>
+        <button type="button" class="btn-secondary" @click="requestClose">{{ t('cancel') }}</button>
         <button type="button" class="btn-primary" @click="save" :disabled="saving || loading || loadError">
-          {{ saving ? '…' : 'Save' }}
+          {{ saving ? '…' : t('save') }}
         </button>
       </div>
     </div>
@@ -63,13 +63,9 @@ import { loadSegments } from '../composables/useTripRouting.js'
 import { useMarkersStore } from '../stores/markers.js'
 import AppIcon from './AppIcon.vue'
 import { useDialog } from '../composables/useDialog.js'
+import { t } from '../i18n.js'
 
-const MODES = [
-  { value: 'walk',  label: 'Walk'  },
-  { value: 'hike',  label: 'Hike'  },
-  { value: 'bike',  label: 'Bike'  },
-  { value: 'drive', label: 'Drive' },
-]
+const MODES = ['walk', 'hike', 'bike', 'drive']
 
 const props = defineProps({
   collection: { type: Object, required: true },
@@ -101,7 +97,7 @@ onMounted(async () => {
     .sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity))
 
   try { segments.value = await loadSegments(props.collection.id) }
-  catch (err) { error.value = err.message + '. Close and reopen to retry.'; loadError.value = true }
+  catch (err) { error.value = t('trip.loadFailed', { error: err.message }); loadError.value = true }
   finally { loading.value = false; initialState = orderKey() }
 })
 

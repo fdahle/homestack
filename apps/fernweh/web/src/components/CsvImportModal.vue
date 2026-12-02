@@ -1,8 +1,8 @@
 <template>
   <div ref="dialogEl" class="csv-panel" role="dialog" aria-labelledby="csv-import-title" tabindex="-1">
     <div class="panel-header">
-      <h2 id="csv-import-title">Import places</h2>
-      <button class="close-btn" aria-label="Close" @click="requestClose"><AppIcon name="close" /></button>
+      <h2 id="csv-import-title">{{ t('import.title') }}</h2>
+      <button class="close-btn" :aria-label="t('close')" @click="requestClose"><AppIcon name="close" /></button>
     </div>
 
     <!-- Phase: Select & Geocode -->
@@ -10,31 +10,31 @@
       <input type="file" ref="csvInput" accept=".csv,.kml,.kmz,.gpx,.geojson,.json" multiple style="display:none" @change="onCsvSelected" />
 
       <template v-if="!csvRows">
-        <p class="hint">Select one or more files: Google Maps saved lists (.csv) or Takeout "Saved Places.json", Google My Maps or Google Earth (.kml, .kmz), GPX waypoints (.gpx) or GeoJSON (.geojson, .json). Places without coordinates are geocoded via OpenStreetMap.</p>
-        <button type="button" class="btn-primary full" @click="csvInput.click()">Choose files…</button>
+        <p class="hint">{{ t('import.hint') }}</p>
+        <button type="button" class="btn-primary full" @click="csvInput.click()">{{ t('import.chooseFiles') }}</button>
         <p v-if="csvError" class="msg error">{{ csvError }}</p>
       </template>
 
       <template v-else>
         <div class="file-summary">
-          <span class="file-name">{{ csvFiles.length === 1 ? csvFiles[0].name : `${csvFiles.length} files` }}</span>
-          <span class="file-count">{{ csvRows.length }} places</span>
-          <button type="button" class="icon-btn" @click="resetCsv" title="Clear" aria-label="Clear selected files">✕</button>
+          <span class="file-name">{{ csvFiles.length === 1 ? csvFiles[0].name : t('import.files', { n: csvFiles.length }) }}</span>
+          <span class="file-count">{{ t(csvRows.length === 1 ? 'import.placesOne' : 'import.placesMany', { n: csvRows.length }) }}</span>
+          <button type="button" class="icon-btn" @click="resetCsv" :title="t('import.clear')" :aria-label="t('import.clearFiles')">✕</button>
         </div>
         <p v-if="csvError" class="msg error">{{ csvError }}</p>
         <p v-if="csvNotice" class="msg">{{ csvNotice }}</p>
 
         <template v-if="!geocoding">
           <button type="button" class="btn-primary full" @click="doGeocode">
-            Process {{ csvRows.length }} places…
+            {{ t(csvRows.length === 1 ? 'import.processOne' : 'import.processMany', { n: csvRows.length }) }}
           </button>
         </template>
         <template v-else>
-          <p class="msg">Geocoding {{ geocodeProgress }} / {{ csvRows.length }}…</p>
+          <p class="msg">{{ t('import.geocoding', { done: geocodeProgress, n: csvRows.length }) }}</p>
           <div class="progress-bar">
             <div class="progress-fill" :style="{ width: geocodePercent + '%' }" />
           </div>
-          <button type="button" class="btn-ghost full" @click="cancelGeocode">Cancel</button>
+          <button type="button" class="btn-ghost full" @click="cancelGeocode">{{ t('cancel') }}</button>
         </template>
       </template>
     </div>
@@ -42,7 +42,7 @@
     <!-- Phase: Preview -->
     <template v-else-if="phase === 'preview'">
       <div class="country-summary">
-        <span class="accepted-count">{{ acceptedCount }} of {{ geocodedMarkers.length }}</span>
+        <span class="accepted-count">{{ t('import.accepted', { n: acceptedCount, total: geocodedMarkers.length }) }}</span>
         <span
           v-for="(count, country) in countryCounts"
           :key="country"
@@ -54,27 +54,27 @@
         <p v-if="csvError" class="msg error" role="alert">{{ csvError }}</p>
         <p v-if="csvStatus" class="msg">{{ csvStatus }}</p>
         <details v-if="csvNotFound.length" class="not-found">
-          <summary>{{ csvNotFound.length }} not found</summary>
+          <summary>{{ t('import.notFound', { n: csvNotFound.length }) }}</summary>
           <ul><li v-for="(title, i) in csvNotFound" :key="i">{{ title }}</li></ul>
         </details>
         <div v-if="csvFailed.length" class="failed-list">
-          Failed: {{ csvFailed.map(f => f.label).join(', ') }}
+          {{ t('import.failed', { names: csvFailed.map(f => f.label).join(', ') }) }}
         </div>
       </div>
 
       <div class="filter-row">
-        <select v-model="countryFilter" class="country-select" aria-label="Country">
-          <option value="">All countries</option>
-          <option v-for="c in uniqueCountries" :key="c" :value="c">{{ c || 'Unknown' }}</option>
+        <select v-model="countryFilter" class="country-select" :aria-label="t('import.country')">
+          <option value="">{{ t('import.allCountries') }}</option>
+          <option v-for="c in uniqueCountries" :key="c" :value="c">{{ c || t('import.unknownCountry') }}</option>
         </select>
-        <span class="filter-count">{{ filteredMarkers.length }} shown</span>
+        <span class="filter-count">{{ t('import.shown', { n: filteredMarkers.length }) }}</span>
       </div>
 
       <div v-if="groupNames.length" class="filter-row">
-        <select v-model="groupAs" class="country-select" :aria-label="'Folders (' + groupNames.length + ')'">
-          <option value="collection">{{ groupNames.length }} {{ groupNames.length === 1 ? 'folder' : 'folders' }} → collections</option>
-          <option value="category">{{ groupNames.length }} {{ groupNames.length === 1 ? 'folder' : 'folders' }} → categories</option>
-          <option value="">Ignore folders</option>
+        <select v-model="groupAs" class="country-select" :aria-label="t('import.folders', { n: groupNames.length })">
+          <option value="collection">{{ t(groupNames.length === 1 ? 'import.foldersToCollectionsOne' : 'import.foldersToCollectionsMany', { n: groupNames.length }) }}</option>
+          <option value="category">{{ t(groupNames.length === 1 ? 'import.foldersToCategoriesOne' : 'import.foldersToCategoriesMany', { n: groupNames.length }) }}</option>
+          <option value="">{{ t('import.ignoreFolders') }}</option>
         </select>
       </div>
 
@@ -94,36 +94,36 @@
             class="row-reject"
             :class="{ active: rejectedSet.has(m._origIdx) }"
             @click="toggleReject(m._origIdx)"
-            :title="rejectedSet.has(m._origIdx) ? 'Restore' : 'Reject'"
-            :aria-label="rejectedSet.has(m._origIdx) ? 'Restore' : 'Reject'"
+            :title="rejectedSet.has(m._origIdx) ? t('import.restore') : t('import.reject')"
+            :aria-label="rejectedSet.has(m._origIdx) ? t('import.restore') : t('import.reject')"
           >
             <AppIcon :name="rejectedSet.has(m._origIdx) ? 'undo' : 'trash'" />
           </button>
         </div>
-        <div v-if="filteredMarkers.length === 0" class="empty">No markers for this filter.</div>
+        <div v-if="filteredMarkers.length === 0" class="empty">{{ t('import.noMarkers') }}</div>
       </div>
 
       <div class="panel-footer">
         <div class="nav-controls">
-          <button class="nav-btn" aria-label="Previous place" @click="navigate(-1)" :disabled="filteredMarkers.length === 0 || currentNavIdx === 0">
+          <button class="nav-btn" :aria-label="t('import.previous')" @click="navigate(-1)" :disabled="filteredMarkers.length === 0 || currentNavIdx === 0">
             <AppIcon name="chevronLeft" />
           </button>
           <span class="nav-pos">
             {{ filteredMarkers.length > 0 ? currentNavIdx + 1 : 0 }} / {{ filteredMarkers.length }}
           </span>
-          <button class="nav-btn nav-next" aria-label="Next place" @click="navigate(1)" :disabled="filteredMarkers.length === 0 || currentNavIdx >= filteredMarkers.length - 1">
+          <button class="nav-btn nav-next" :aria-label="t('import.next')" @click="navigate(1)" :disabled="filteredMarkers.length === 0 || currentNavIdx >= filteredMarkers.length - 1">
             <AppIcon name="chevronLeft" />
           </button>
         </div>
         <button class="btn-primary" :disabled="acceptedCount === 0" @click="startImport">
-          Import {{ acceptedCount }} markers
+          {{ t(acceptedCount === 1 ? 'import.importOne' : 'import.importMany', { n: acceptedCount }) }}
         </button>
       </div>
     </template>
 
     <!-- Phase: Importing -->
     <div v-else-if="phase === 'importing'" class="panel-body">
-      <p class="msg">Importing {{ csvImportProgress }} / {{ importTotal }}…</p>
+      <p class="msg">{{ t('import.importing', { done: csvImportProgress, n: importTotal }) }}</p>
       <div class="progress-bar">
         <div class="progress-fill" :style="{ width: importPercent + '%' }" />
       </div>
@@ -133,9 +133,9 @@
     <div v-else-if="phase === 'done'" class="panel-body">
       <p class="msg ok">{{ csvStatus }}</p>
       <div v-if="csvFailed.length" class="failed-list">
-        Failed: {{ csvFailed.map(f => f.label).join(', ') }}
+        {{ t('import.failed', { names: csvFailed.map(f => f.label).join(', ') }) }}
       </div>
-      <button class="btn-primary full" @click="requestClose">Close</button>
+      <button class="btn-primary full" @click="requestClose">{{ t('close') }}</button>
     </div>
   </div>
 </template>
@@ -149,6 +149,7 @@ import { useCollectionsStore } from '../stores/collections.js'
 import { useImportExport } from '../composables/useImportExport.js'
 import { useMapControl } from '../composables/useMapControl.js'
 import { useDialog } from '../composables/useDialog.js'
+import { t } from '../i18n.js'
 
 const emit = defineEmits(['close'])
 
@@ -166,9 +167,9 @@ const { requestClose } = useDialog(dialogEl, {
   close: handleClose,
   modal: false, // a side panel: the map stays usable for checking the results
   isDirty: () => geocoding.value || csvImporting.value || !!geocodedMarkers.value,
-  message: () => csvImporting.value ? 'The import is still running. Closing stops it; markers imported so far stay saved. Close anyway?'
-    : geocoding.value ? 'Stop processing the places and close?'
-    : 'Close and discard the processed places?',
+  message: () => csvImporting.value ? t('import.closeRunning')
+    : geocoding.value ? t('import.closeGeocoding')
+    : t('import.closeProcessed'),
 })
 
 const { csvPreviewMarkers, flyTo } = useMapControl()

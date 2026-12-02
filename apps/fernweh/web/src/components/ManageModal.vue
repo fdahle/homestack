@@ -7,88 +7,88 @@
     />
     <div ref="dialogEl" class="modal" role="dialog" aria-modal="true" aria-labelledby="manage-modal-title" tabindex="-1">
       <div class="modal-header">
-        <h2 id="manage-modal-title">{{ isEdit ? `Edit ${label}` : `New ${label}` }}</h2>
-        <button class="close-btn" aria-label="Close" @click="requestClose"><AppIcon name="close" /></button>
+        <h2 id="manage-modal-title">{{ t(`manage.title.${isEdit ? 'edit' : 'new'}.${type}`) }}</h2>
+        <button class="close-btn" :aria-label="t('close')" @click="requestClose"><AppIcon name="close" /></button>
       </div>
 
       <form @submit.prevent="save">
         <div class="form-body">
           <div class="row" v-if="type === 'person'">
             <div class="field">
-              <label for="manage-first-name">First name</label>
-              <input id="manage-first-name" v-model="form.first_name" type="text" placeholder="First name" required />
+              <label for="manage-first-name">{{ t('manage.firstName') }}</label>
+              <input id="manage-first-name" v-model="form.first_name" type="text" :placeholder="t('manage.firstName')" required />
             </div>
             <div class="field">
-              <label for="manage-last-name">Last name</label>
-              <input id="manage-last-name" v-model="form.last_name" type="text" placeholder="Last name" />
+              <label for="manage-last-name">{{ t('manage.lastName') }}</label>
+              <input id="manage-last-name" v-model="form.last_name" type="text" :placeholder="t('manage.lastName')" />
             </div>
           </div>
 
           <div class="field" v-else>
-            <label for="manage-name">Name</label>
-            <input id="manage-name" v-model="form.name" type="text" :placeholder="label + ' name'" required />
+            <label for="manage-name">{{ t('manage.name') }}</label>
+            <input id="manage-name" v-model="form.name" type="text" :placeholder="t(`manage.namePlaceholder.${type}`)" required />
           </div>
 
           <p v-if="type === 'person' && props.item?.stammtisch_friend_id != null" class="stammtisch-link">
-            <template v-if="props.item.stammtisch_gone">No longer in Stammtisch: kept here, no longer synced.</template>
+            <template v-if="props.item.stammtisch_gone">{{ t('manage.stammtischGone') }}</template>
             <template v-else>
-              From Stammtisch: the name follows Stammtisch, the address pin moves when the address changes there.
-              <a v-if="stammtischUrl" :href="stammtischUrl" target="_blank" rel="noopener">Open in Stammtisch <AppIcon name="externalLink" /></a>
+              {{ t('manage.stammtischFrom') }}
+              <a v-if="stammtischUrl" :href="stammtischUrl" target="_blank" rel="noopener">{{ t('filter.openStammtisch') }} <AppIcon name="externalLink" /></a>
             </template>
           </p>
 
           <div class="field" v-if="type === 'collection'">
-            <label for="manage-description">Description</label>
-            <textarea id="manage-description" v-model="form.description" rows="2" placeholder="Optional notes" />
+            <label for="manage-description">{{ t('manage.description') }}</label>
+            <textarea id="manage-description" v-model="form.description" rows="2" :placeholder="t('manage.descriptionPlaceholder')" />
           </div>
 
           <div class="field" v-if="type === 'collection'">
             <label class="checkbox-label">
               <input type="checkbox" v-model="form.is_trip" @change="if (!form.is_trip) { form.start_date = ''; form.end_date = ''; form.show_route_line = false }" />
-              This is a trip
+              {{ t('manage.isTrip') }}
             </label>
           </div>
 
           <div class="row" v-if="type === 'collection' && form.is_trip">
             <div class="field">
-              <label for="manage-start">Start</label>
-              <input id="manage-start" v-model="form.start_date" type="text" placeholder="e.g. 2024, 06/2024, 15.06.2024" />
+              <label for="manage-start">{{ t('manage.start') }}</label>
+              <input id="manage-start" v-model="form.start_date" type="text" :placeholder="t('manage.datePlaceholder')" />
             </div>
             <div class="field">
-              <label for="manage-end">End</label>
-              <input id="manage-end" v-model="form.end_date" type="text" placeholder="e.g. 2024, 06/2024, 15.06.2024" />
+              <label for="manage-end">{{ t('manage.end') }}</label>
+              <input id="manage-end" v-model="form.end_date" type="text" :placeholder="t('manage.datePlaceholder')" />
             </div>
           </div>
 
           <div class="field" v-if="type === 'collection' && form.is_trip">
             <label class="checkbox-label">
               <input type="checkbox" v-model="form.show_route_line" />
-              Show straight line between stops
+              {{ t('manage.routeLine') }}
             </label>
           </div>
 
           <div class="field" v-if="type === 'collection' && form.is_trip">
             <label class="checkbox-label">
               <input type="checkbox" v-model="form.show_exact_route" />
-              Show road-snapped route
+              {{ t('manage.exactRoute') }}
             </label>
-            <p v-if="form.show_exact_route" class="hint-text">Click the route to add waypoints · Click a waypoint to delete it · Drag to move</p>
+            <p v-if="form.show_exact_route" class="hint-text">{{ t('manage.exactRouteHint') }}</p>
           </div>
 
           <div v-if="type === 'collection' && form.is_trip && isEdit" class="field">
             <button type="button" class="btn-order" @click="tripOrderOpen = true">
-              <AppIcon name="reorder" /> Manage stop order
+              <AppIcon name="reorder" /> {{ t('manage.stopOrder') }}
             </button>
           </div>
 
           <div class="field" v-if="type === 'person'">
-            <label for="manage-address-marker">Address marker</label>
+            <label for="manage-address-marker">{{ t('manage.addressMarker') }}</label>
             <div class="address-marker-row">
               <input
                 id="manage-address-marker"
                 v-model="markerSearch"
                 type="text"
-                placeholder="Search markers…"
+                :placeholder="t('filter.searchMarkers')"
                 @focus="markerDropdownOpen = true"
                 @blur="onMarkerBlur"
                 autocomplete="off"
@@ -103,19 +103,19 @@
                 class="marker-option"
                 @mousedown.prevent="selectMarker(m)"
               >
-                <span class="marker-label">{{ m.label || '(no label)' }}</span>
+                <span class="marker-label">{{ m.label || t('manage.noLabel') }}</span>
                 <span v-if="m.address" class="marker-addr">{{ m.address }}</span>
               </button>
             </div>
             <p v-if="form.address_marker_id && selectedMarkerDisplay" class="hint-text">
-              Selected: {{ selectedMarkerDisplay }}
+              {{ t('manage.selected', { name: selectedMarkerDisplay }) }}
             </p>
           </div>
 
           <div class="field">
-            <label id="manage-color-label">Color</label>
+            <label id="manage-color-label">{{ t('manage.color') }}</label>
             <div class="color-row" role="group" aria-labelledby="manage-color-label">
-              <input v-model="form.color" type="color" class="color-input" aria-label="Custom color" />
+              <input v-model="form.color" type="color" class="color-input" :aria-label="t('manage.customColor')" />
               <div class="color-presets">
                 <button
                   v-for="c in presets"
@@ -125,7 +125,7 @@
                   :style="{ background: c, outline: form.color === c ? '2px solid #000' : 'none' }"
                   @click="form.color = c"
                 />
-                <button type="button" class="preset auto-preset" @click="form.color = generateAutoColor()" title="Pick a color distinct from existing ones">Auto</button>
+                <button type="button" class="preset auto-preset" @click="form.color = generateAutoColor()" :title="t('manage.autoColorHint')">{{ t('manage.autoColor') }}</button>
               </div>
             </div>
           </div>
@@ -137,16 +137,16 @@
 
         <div class="modal-actions">
           <template v-if="isEdit">
-            <button v-if="!confirmDelete" type="button" class="btn-danger" @click="confirmDelete = true" :disabled="saving">Delete</button>
+            <button v-if="!confirmDelete" type="button" class="btn-danger" @click="confirmDelete = true" :disabled="saving">{{ t('delete') }}</button>
             <template v-else>
-              <button type="button" class="btn-danger" @click="del" :disabled="saving">Yes, delete</button>
-              <button type="button" class="btn-ghost" :aria-label="`Keep ${label.toLowerCase()}`" :title="`Keep ${label.toLowerCase()}`" @click="confirmDelete = false"><AppIcon name="close" /></button>
+              <button type="button" class="btn-danger" @click="del" :disabled="saving">{{ t('manage.confirmDelete') }}</button>
+              <button type="button" class="btn-ghost" :aria-label="t(`manage.keep.${type}`)" :title="t(`manage.keep.${type}`)" @click="confirmDelete = false"><AppIcon name="close" /></button>
             </template>
           </template>
           <div class="spacer" />
-          <button type="button" class="btn-secondary" @click="requestClose">Cancel</button>
+          <button type="button" class="btn-secondary" @click="requestClose">{{ t('cancel') }}</button>
           <button type="submit" class="btn-primary" :disabled="saving">
-            {{ saving ? '...' : 'Save' }}
+            {{ saving ? '…' : t('save') }}
           </button>
         </div>
       </form>
@@ -165,6 +165,7 @@ import { usePersonsStore } from '../stores/persons.js'
 import { useMarkersStore } from '../stores/markers.js'
 import TripOrderModal from './TripOrderModal.vue'
 import { useDialog } from '../composables/useDialog.js'
+import { t } from '../i18n.js'
 
 const props = defineProps({
   type: { type: String, required: true }, // 'category' | 'collection' | 'person'
@@ -178,7 +179,6 @@ const personsStore = usePersonsStore()
 const markersStore = useMarkersStore()
 
 const isEdit = computed(() => !!props.item)
-const label = computed(() => props.type === 'category' ? 'Category' : props.type === 'collection' ? 'Collection' : 'Person')
 const saving = ref(false)
 const error = ref(null)
 const tripOrderOpen = ref(false)
@@ -195,12 +195,11 @@ const deleteWarning = computed(() => {
   if (!props.item) return ''
   const key = { category: 'categories', collection: 'collections', person: 'persons' }[props.type]
   const count = markersStore.items.filter((m) => m[key]?.some((x) => x.id === props.item.id)).length
-  const kind = label.value.toLowerCase()
-  const usage = count
-    ? `${count} marker${count === 1 ? '' : 's'} ${count === 1 ? 'uses' : 'use'} it; the markers are kept without this ${kind}.`
-    : `No markers use this ${kind}.`
-  const trip = props.item.is_trip ? ' Its stop order and routes are removed.' : ''
-  return `Delete "${props.item.name}"? ${usage}${trip} This cannot be undone.`
+  const kind = t(`manage.kind.${props.type}`)
+  const usage = count === 0 ? t('manage.usedByNone', { kind })
+    : t(count === 1 ? 'manage.usedByOne' : 'manage.usedByMany', { n: count, kind })
+  const trip = props.item.is_trip ? t('manage.tripRemoved') : ''
+  return t('manage.deleteWarning', { name: props.item.name, usage, trip })
 })
 const markerDropdownOpen = ref(false)
 
@@ -291,13 +290,13 @@ async function save() {
   error.value = null
   if (form.value.is_trip) {
     if (!isValidDate(form.value.start_date) || !isValidDate(form.value.end_date)) {
-      error.value = 'Accepted: 2024 · 06/2024 · 15.06.2024 · 2024-06-15'
+      error.value = t('manage.dateFormats')
       return
     }
     const startNorm = parseDate(form.value.start_date)
     const endNorm = parseDate(form.value.end_date)
     if (startNorm && endNorm && normDate(startNorm, false) > normDate(endNorm, true)) {
-      error.value = 'Start date must be before end date'
+      error.value = t('manage.startAfterEnd')
       return
     }
     form.value.start_date = startNorm

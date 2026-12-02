@@ -8,8 +8,9 @@ import SettingsRow from './SettingsRow.vue';
 
 // The last group of every app's settings: light or dark (this device), the app's own rows in the
 // slot (export, import, this device's copy), then the account, which opens AccountPage
-// (the app routes it as the settings' child `account`).
-const props = defineProps({ account: { type: String, default: '/settings/account' } });
+// (the app routes it as the settings' child `account`). account: false leaves it out (Stammbaum
+// has no account of its own: the server's login decides).
+const props = defineProps({ account: { type: [String, Boolean], default: '/settings/account' } });
 const LANGS = { de: 'Deutsch', en: 'English' };
 const who = computed(() => [session.user?.display_name || session.user?.username, LANGS[session.user?.lang]].filter(Boolean).join(' · '));
 </script>
@@ -24,6 +25,6 @@ const who = computed(() => [session.user?.display_name || session.user?.username
       </div>
     </SettingsRow>
     <slot />
-    <SettingsRow v-if="session.user" icon="user" :label="t('account.title')" :value="who" :to="props.account" />
+    <SettingsRow v-if="session.user && props.account" icon="user" :label="t('account.title')" :value="who" :to="props.account" />
   </SettingsGroup>
 </template>

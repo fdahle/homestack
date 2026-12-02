@@ -2,7 +2,7 @@
   <div class="overlay" @mousedown="onOverlayMousedown" @click="onOverlayClick">
     <div ref="dialogEl" class="modal" role="dialog" aria-modal="true" aria-labelledby="marker-modal-title" tabindex="-1">
       <div class="modal-header">
-        <h2 id="marker-modal-title">{{ viewing ? (form.label || 'Marker') : isEdit ? 'Edit Marker' : 'Add Marker' }}</h2>
+        <h2 id="marker-modal-title">{{ viewing ? (form.label || t('marker.marker')) : isEdit ? t('marker.edit') : t('marker.add') }}</h2>
         <div class="header-actions">
           <button
             v-if="viewing && !props.readOnly && styleStore.showRatings"
@@ -10,7 +10,7 @@
             class="fav-btn"
             :class="{ active: form.is_favorite }"
             :aria-pressed="!!form.is_favorite"
-            :title="form.is_favorite ? 'Remove from favorites' : 'Add to favorites'"
+            :title="form.is_favorite ? t('marker.favoriteRemove') : t('marker.favoriteAdd')"
             @click="toggleFavorite"
           >♥</button>
           <button
@@ -18,11 +18,11 @@
             type="button"
             class="share-btn"
             :class="{ done: shareCopied }"
-            :aria-label="shareCopied ? 'Copied' : 'Share this place'"
-            :title="shareCopied ? 'Copied to clipboard' : 'Share this place'"
+            :aria-label="shareCopied ? t('marker.copied') : t('marker.share')"
+            :title="shareCopied ? t('marker.copiedClipboard') : t('marker.share')"
             @click="sharePlace"
           ><AppIcon :name="shareCopied ? 'check' : 'share'" /></button>
-          <button class="close-btn" aria-label="Close" @click="requestClose"><AppIcon name="close" /></button>
+          <button class="close-btn" :aria-label="t('close')" @click="requestClose"><AppIcon name="close" /></button>
         </div>
       </div>
 
@@ -36,16 +36,16 @@
 
         <!-- Title & description -->
         <div class="view-title-row">
-          <div class="view-title">{{ form.label || '(unnamed)' }}</div>
+          <div class="view-title">{{ form.label || t('marker.unnamed') }}</div>
           <div v-if="form.visited_at" class="visited-badge">
             <AppIcon name="check" />
-            Visited<template v-if="form.visited_at !== 'yes'"> · {{ form.visited_at }}</template>
+            {{ t('marker.visited') }}<template v-if="form.visited_at !== 'yes'"> · {{ form.visited_at }}</template>
           </div>
         </div>
         <div v-if="(styleStore.showRatings && (form.rating || (props.readOnly && form.is_favorite))) || (form.planned_at && !form.visited_at)" class="view-badges">
-          <span v-if="styleStore.showRatings && props.readOnly && form.is_favorite" class="fav-badge">♥ Favorite</span>
-          <span v-if="styleStore.showRatings && form.rating" class="rating-stars" :title="`Rated ${form.rating} of 5`" :aria-label="`Rated ${form.rating} of 5`">{{ '★'.repeat(form.rating) }}<span class="stars-off">{{ '★'.repeat(5 - form.rating) }}</span></span>
-          <span v-if="form.planned_at && !form.visited_at" class="planned-badge">Planned · {{ form.planned_at }}</span>
+          <span v-if="styleStore.showRatings && props.readOnly && form.is_favorite" class="fav-badge">{{ t('marker.favorite') }}</span>
+          <span v-if="styleStore.showRatings && form.rating" class="rating-stars" :title="t('rating.value', { n: form.rating })" :aria-label="t('rating.value', { n: form.rating })">{{ '★'.repeat(form.rating) }}<span class="stars-off">{{ '★'.repeat(5 - form.rating) }}</span></span>
+          <span v-if="form.planned_at && !form.visited_at" class="planned-badge">{{ t('marker.planned', { date: form.planned_at }) }}</span>
         </div>
         <p v-if="form.description" class="view-desc">{{ form.description }}</p>
         <p v-if="viewing && error" class="error view-error">{{ error }}</p>
@@ -53,7 +53,7 @@
         <!-- Tag chips -->
         <div v-if="selectedCollections.length || selectedCategories.length || selectedPersons.length" class="view-tags">
           <div v-if="selectedCollections.length" class="tag-group">
-            <span class="tag-group-label">Collections</span>
+            <span class="tag-group-label">{{ t('marker.collections') }}</span>
             <div class="tag-chips">
               <button
                 v-for="col in selectedCollections"
@@ -70,7 +70,7 @@
             </div>
           </div>
           <div v-if="selectedCategories.length" class="tag-group">
-            <span class="tag-group-label">Categories</span>
+            <span class="tag-group-label">{{ t('marker.categories') }}</span>
             <div class="tag-chips">
               <button
                 v-for="cat in selectedCategories"
@@ -86,7 +86,7 @@
             </div>
           </div>
           <div v-if="selectedPersons.length" class="tag-group">
-            <span class="tag-group-label">With</span>
+            <span class="tag-group-label">{{ t('marker.with') }}</span>
             <div class="tag-chips">
               <button
                 v-for="person in selectedPersons"
@@ -106,9 +106,9 @@
         <!-- Meta: address, coords -->
         <div class="view-meta">
           <template v-if="form.address || addressLoading || addressLine">
-            <span class="meta-label">Address</span>
+            <span class="meta-label">{{ t('marker.address') }}</span>
             <div v-if="form.address" class="meta-row address-row">{{ form.address }}</div>
-            <div v-else-if="addressLoading" class="meta-row">Fetching address…</div>
+            <div v-else-if="addressLoading" class="meta-row">{{ t('marker.fetchingAddress') }}</div>
             <div v-else-if="addressLine" class="meta-row address-row">{{ addressLine }}</div>
           </template>
           <div class="meta-row coords-text">{{ latStr }}, {{ lngStr }}</div>
@@ -121,10 +121,10 @@
               target="_blank"
               rel="noopener noreferrer"
               class="open-maps-link"
-            >Open in Maps <AppIcon name="externalLink" /></a>
+            >{{ t('marker.openInMaps') }} <AppIcon name="externalLink" /></a>
           </div>
           <div v-for="b in stammtischLinks" :key="b.url" class="meta-row">
-            <a :href="b.url" target="_blank" rel="noopener" class="open-maps-link">{{ stammtischLinks.length > 1 ? `${b.name} in Stammtisch` : 'Open in Stammtisch' }} <AppIcon name="externalLink" /></a>
+            <a :href="b.url" target="_blank" rel="noopener" class="open-maps-link">{{ stammtischLinks.length > 1 ? t('marker.inStammtisch', { name: b.name }) : t('marker.openInStammtisch') }} <AppIcon name="externalLink" /></a>
           </div>
         </div>
 
@@ -132,68 +132,68 @@
 
       <div v-if="viewing" class="modal-actions">
         <div class="spacer" />
-        <button type="button" class="btn-secondary" @click="requestClose">Close</button>
-        <button v-if="!props.readOnly" type="button" class="btn-primary" @click="startEdit">Edit</button>
+        <button type="button" class="btn-secondary" @click="requestClose">{{ t('close') }}</button>
+        <button v-if="!props.readOnly" type="button" class="btn-primary" @click="startEdit">{{ t('marker.editButton') }}</button>
       </div>
 
       <!-- Edit / create form -->
       <form v-else @submit.prevent="save">
         <div class="edit-body">
         <div class="field">
-          <label for="marker-label">Label</label>
-          <input id="marker-label" v-model="form.label" type="text" placeholder="e.g. Eiffel Tower" />
+          <label for="marker-label">{{ t('marker.label') }}</label>
+          <input id="marker-label" v-model="form.label" type="text" :placeholder="t('marker.labelPlaceholder')" />
         </div>
 
         <div class="field">
-          <label for="marker-description">Description</label>
-          <textarea id="marker-description" v-model="form.description" rows="3" placeholder="Notes about this place…" />
+          <label for="marker-description">{{ t('marker.description') }}</label>
+          <textarea id="marker-description" v-model="form.description" rows="3" :placeholder="t('marker.descriptionPlaceholder')" />
         </div>
 
         <div class="field">
-          <label for="marker-visited">Visited</label>
+          <label for="marker-visited">{{ t('marker.visited') }}</label>
           <div class="visited-row">
             <label class="checkbox-item" style="margin:0">
               <input id="marker-visited" type="checkbox" v-model="visitedChecked" style="width:auto" />
-              Yes
+              {{ t('marker.yes') }}
             </label>
-            <input v-model="visitedDate" :type="textDates.visited ? 'text' : 'date'" :placeholder="textDates.visited ? 'e.g. 2024 or 2024-06' : undefined" class="visited-date" aria-label="Visited on" :style="{ visibility: visitedChecked ? 'visible' : 'hidden' }" />
+            <input v-model="visitedDate" :type="textDates.visited ? 'text' : 'date'" :placeholder="textDates.visited ? t('marker.datePlaceholder') : undefined" class="visited-date" :aria-label="t('marker.visitedOn')" :style="{ visibility: visitedChecked ? 'visible' : 'hidden' }" />
           </div>
         </div>
 
         <div v-if="!visitedChecked" class="field">
-          <label for="marker-planned">Planned for <span class="optional">(wishlist)</span></label>
-          <input id="marker-planned" v-model="form.planned_at" :type="textDates.planned ? 'text' : 'date'" :placeholder="textDates.planned ? 'e.g. 2024 or 2024-06' : undefined" />
+          <label for="marker-planned">{{ t('marker.plannedFor') }} <span class="optional">{{ t('marker.wishlist') }}</span></label>
+          <input id="marker-planned" v-model="form.planned_at" :type="textDates.planned ? 'text' : 'date'" :placeholder="textDates.planned ? t('marker.datePlaceholder') : undefined" />
         </div>
 
         <div v-if="styleStore.showRatings" class="field rating-fav-row">
           <div>
-            <span class="field-label">Rating</span>
-            <div class="rating-input" role="group" aria-label="Rating">
+            <span class="field-label">{{ t('rating.label') }}</span>
+            <div class="rating-input" role="group" :aria-label="t('rating.label')">
               <button
                 v-for="n in 5"
                 :key="n"
                 type="button"
                 :class="{ on: (form.rating || 0) >= n }"
-                :aria-label="`${n} of 5`"
+                :aria-label="t('rating.value', { n })"
                 :aria-pressed="form.rating === n"
-                :title="form.rating === n ? 'Click again to clear' : `${n} of 5`"
+                :title="form.rating === n ? t('marker.ratingClear') : t('rating.value', { n })"
                 @click="form.rating = form.rating === n ? null : n"
               >★</button>
             </div>
           </div>
           <label class="checkbox-item fav-check">
             <input type="checkbox" v-model="form.is_favorite" style="width:auto" />
-            ♥ Favorite
+            {{ t('marker.favorite') }}
           </label>
         </div>
 
         <div class="field">
-          <span class="field-label">Image</span>
+          <span class="field-label">{{ t('marker.image') }}</span>
           <div v-if="form.image_url && !imageChangeMode" class="img-current">
             <img :src="form.image_url" class="img-current-thumb" @error="$event.target.style.display='none'" />
             <div class="img-current-actions">
-              <button type="button" class="btn-ghost btn-sm" @click="imageChangeMode = true">Change</button>
-              <button type="button" class="btn-ghost btn-sm" @click="form.image_url = ''">Remove</button>
+              <button type="button" class="btn-ghost btn-sm" @click="imageChangeMode = true">{{ t('marker.change') }}</button>
+              <button type="button" class="btn-ghost btn-sm" @click="form.image_url = ''">{{ t('marker.remove') }}</button>
             </div>
           </div>
           <template v-if="!form.image_url || imageChangeMode">
@@ -202,8 +202,8 @@
                 v-model="imageSearchQuery"
                 type="text"
                 class="img-search-input"
-                aria-label="Image search"
-                placeholder="Search name…"
+                :aria-label="t('marker.imageSearch')"
+                :placeholder="t('marker.imageSearchPlaceholder')"
                 @keydown.enter.prevent="searchWiki"
               />
               <button type="button" class="btn-ghost btn-sm" :class="{ 'btn-source-active': imageResultsSource === 'wiki' }" :disabled="imageSearchLoading !== false" @click="searchWiki">
@@ -214,7 +214,7 @@
               </button>
             </div>
             <div v-if="imageResults !== null" class="img-results">
-              <div v-if="imageResults.length === 0" class="img-no-result">No images found</div>
+              <div v-if="imageResults.length === 0" class="img-no-result">{{ t('marker.noImages') }}</div>
               <div v-else class="img-results-grid">
                 <button
                   v-for="r in imageResults"
@@ -229,7 +229,7 @@
               </div>
             </div>
             <div class="img-url-row">
-              <input v-model="form.image_url" type="text" inputmode="url" aria-label="Image URL" placeholder="Paste image URL…" class="img-url-input" />
+              <input v-model="form.image_url" type="text" inputmode="url" :aria-label="t('marker.imageUrl')" :placeholder="t('marker.imageUrlPlaceholder')" class="img-url-input" />
               <a
                 :href="`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(imageSearchQuery.trim() || form.label || '')}`"
                 target="_blank"
@@ -241,7 +241,7 @@
         </div>
 
         <div class="field">
-          <span id="marker-collections-label" class="field-label">Collections</span>
+          <span id="marker-collections-label" class="field-label">{{ t('marker.collections') }}</span>
           <div class="checkbox-list" role="group" aria-labelledby="marker-collections-label">
             <template v-for="(col, i) in collectionChoices.items" :key="col.id">
             <hr v-if="i > 0 && i === collectionChoices.recentCount" class="recent-divider" />
@@ -258,26 +258,26 @@
                 {{ col.name }}
               </label>
               <div v-if="col.is_trip && form.collection_ids.includes(col.id)" class="stop-field">
-                <span class="stop-label">Stop #</span>
+                <span class="stop-label">{{ t('marker.stop') }}</span>
                 <input
                   type="number"
                   min="1"
                   class="stop-input"
-                  :aria-label="`Stop number in ${col.name}`"
+                  :aria-label="t('marker.stopNumber', { name: col.name })"
                   :value="form.collection_positions[col.id] ?? ''"
                   @input="setPosition(col.id, $event.target.value)"
                   placeholder="–"
                 />
-                <span v-if="hasDuplicate(col.id)" class="stop-warning" title="This stop number is already used in this trip">⚠</span>
+                <span v-if="hasDuplicate(col.id)" class="stop-warning" :title="t('marker.stopTakenHint')">⚠</span>
               </div>
             </div>
             </template>
-            <span v-if="collectionsStore.items.length === 0" class="empty-hint">No collections yet</span>
+            <span v-if="collectionsStore.items.length === 0" class="empty-hint">{{ t('marker.noCollections') }}</span>
           </div>
         </div>
 
         <div class="field">
-          <span id="marker-categories-label" class="field-label">Categories</span>
+          <span id="marker-categories-label" class="field-label">{{ t('marker.categories') }}</span>
           <div class="checkbox-list" role="group" aria-labelledby="marker-categories-label">
             <template v-for="(cat, i) in categoryChoices.items" :key="cat.id">
               <hr v-if="i > 0 && i === categoryChoices.recentCount" class="recent-divider" />
@@ -287,12 +287,12 @@
                 {{ cat.name }}
               </label>
             </template>
-            <span v-if="categoriesStore.items.length === 0" class="empty-hint">No categories yet</span>
+            <span v-if="categoriesStore.items.length === 0" class="empty-hint">{{ t('marker.noCategories') }}</span>
           </div>
         </div>
 
         <div class="field">
-          <span id="marker-persons-label" class="field-label">With</span>
+          <span id="marker-persons-label" class="field-label">{{ t('marker.with') }}</span>
           <div class="checkbox-list" role="group" aria-labelledby="marker-persons-label">
             <template v-for="(person, i) in personChoices.items" :key="person.id">
               <hr v-if="i > 0 && i === personChoices.recentCount" class="recent-divider" />
@@ -302,20 +302,20 @@
                 {{ person.name }}
               </label>
             </template>
-            <span v-if="personsStore.items.length === 0" class="empty-hint">No persons yet</span>
+            <span v-if="personsStore.items.length === 0" class="empty-hint">{{ t('marker.noPersons') }}</span>
           </div>
         </div>
 
         <div class="field">
-          <span id="marker-color-label" class="field-label">Color</span>
+          <span id="marker-color-label" class="field-label">{{ t('marker.color') }}</span>
           <div class="color-row" role="group" aria-labelledby="marker-color-label">
             <button
               type="button"
               class="color-swatch inherit"
               :class="{ selected: !form.color }"
               @click="form.color = ''"
-              title="Inherit from category"
-              aria-label="Inherit from category"
+              :title="t('marker.colorInherit')"
+              :aria-label="t('marker.colorInherit')"
             >
               <AppIcon name="colorInherit" />
             </button>
@@ -326,7 +326,7 @@
               class="color-swatch"
               :class="{ selected: form.color === c }"
               :style="{ background: c }"
-              :aria-label="`Color ${c}`"
+              :aria-label="t('marker.colorValue', { color: c })"
               @click="form.color = c"
             />
             <span class="effective-color">
@@ -336,21 +336,21 @@
         </div>
 
         <div class="field">
-          <label for="marker-address">Address <span v-if="useCoordLink" class="optional">(not saved while "use coords" is on)</span></label>
-          <input id="marker-address" v-model="form.address" type="text" :disabled="useCoordLink" :placeholder="addressLoading ? 'Fetching address…' : 'e.g. 123 Main St, City'" />
+          <label for="marker-address">{{ t('marker.address') }} <span v-if="useCoordLink" class="optional">{{ t('marker.addressNotSaved') }}</span></label>
+          <input id="marker-address" v-model="form.address" type="text" :disabled="useCoordLink" :placeholder="addressLoading ? t('marker.fetchingAddress') : t('marker.addressPlaceholder')" />
         </div>
 
         <div class="field">
-          <label for="marker-website">Website</label>
+          <label for="marker-website">{{ t('marker.website') }}</label>
           <input id="marker-website" v-model="form.external_url" type="text" inputmode="url" placeholder="https://…" />
         </div>
 
         <div class="field coords">
           <span class="coords-mono">{{ latStr }}, {{ lngStr }}</span>
-          <button v-if="isEdit && !props.readOnly" type="button" class="btn-ghost btn-sm move-btn" title="Move this marker on the map" @click="startMove">Move…</button>
+          <button v-if="isEdit && !props.readOnly" type="button" class="btn-ghost btn-sm move-btn" :title="t('marker.moveHint')" @click="startMove">{{ t('marker.move') }}</button>
           <label class="checkbox-item coords-toggle" style="margin:0">
             <input type="checkbox" v-model="useCoordLink" style="width:auto" />
-            use coords
+            {{ t('marker.useCoords') }}
           </label>
         </div>
         </div><!-- end .edit-body -->
@@ -359,18 +359,18 @@
 
         <div class="modal-actions">
           <template v-if="isEdit">
-            <button v-if="!confirmDelete" type="button" class="btn-danger" @click="confirmDelete = true" :disabled="saving">Delete</button>
+            <button v-if="!confirmDelete" type="button" class="btn-danger" @click="confirmDelete = true" :disabled="saving">{{ t('delete') }}</button>
             <template v-else>
-              <button type="button" class="btn-danger" @click="del" :disabled="saving">Yes, delete</button>
-              <button type="button" class="btn-ghost" aria-label="Keep marker" title="Keep marker" @click="confirmDelete = false"><AppIcon name="close" /></button>
+              <button type="button" class="btn-danger" @click="del" :disabled="saving">{{ t('marker.deleteConfirm') }}</button>
+              <button type="button" class="btn-ghost" :aria-label="t('marker.keep')" :title="t('marker.keep')" @click="confirmDelete = false"><AppIcon name="close" /></button>
             </template>
           </template>
           <div class="spacer" />
           <button type="button" class="btn-secondary" @click="isEdit ? backToView() : requestClose()">
-            {{ isEdit ? '← Back' : 'Cancel' }}
+            {{ isEdit ? '← ' + t('back') : t('cancel') }}
           </button>
           <button type="submit" class="btn-primary" :disabled="saving">
-            {{ saving ? '...' : 'Save' }}
+            {{ saving ? '...' : t('save') }}
           </button>
         </div>
       </form>
@@ -392,6 +392,7 @@ import { reverseGeocode, formatAddress, countryName } from '../utils/nominatim.j
 import { rememberPicks, recentPicks, recentFirst } from '../utils/recentPicks.js'
 import { normalizeUrl, parseWikipediaTag } from '../utils/url.js'
 import { useDialog } from '../composables/useDialog.js'
+import { t } from '../i18n.js'
 
 const COLOR_PRESETS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
 
@@ -550,7 +551,7 @@ function backToView() {
 
 // MapView closes this form to show the move pin, which would drop unsaved edits.
 function startMove() {
-  if (confirmLeave('Moving the marker discards your unsaved changes. Continue?')) emit('move', props.marker)
+  if (confirmLeave(t('marker.moveDiscard'))) emit('move', props.marker)
 }
 
 // Groups preselected from the active filter were not picked by the user.
@@ -686,7 +687,7 @@ let shareCopiedTimer = null
 onUnmounted(() => clearTimeout(shareCopiedTimer))
 async function sharePlace() {
   error.value = null
-  const title = form.value.label?.trim() || 'Place'
+  const title = form.value.label?.trim() || t('marker.place')
   const address = form.value.address || addressLine.value || ''
   const url = googleMapsHref.value
   if (navigator.share) {
@@ -699,7 +700,7 @@ async function sharePlace() {
     clearTimeout(shareCopiedTimer)
     shareCopiedTimer = setTimeout(() => { shareCopied.value = false }, 2000)
   } catch {
-    error.value = `Could not copy automatically. Map link: ${url}`
+    error.value = t('marker.copyFailed', { url })
   }
 }
 
@@ -820,7 +821,7 @@ async function save() {
   for (const col of tripCollections) {
     if (hasDuplicate(col.id)) {
       const pos = form.value.collection_positions[col.id]
-      error.value = `Stop #${pos} is already used in "${col.name}"`
+      error.value = t('marker.stopTaken', { n: pos, name: col.name })
       return
     }
   }

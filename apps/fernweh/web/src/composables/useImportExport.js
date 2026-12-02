@@ -1,5 +1,6 @@
 import { ref, getCurrentScope, onScopeDispose } from 'vue'
-import { apiFetch } from '../api.js'
+import { apiFetch, serverMessage } from '../api.js'
+import { t } from '../i18n.js'
 import { nominatim, countryName } from '../utils/nominatim.js'
 import { markerFields, validLatLng } from '../../../shared/markers.js'
 import { useShareLinksStore } from '../stores/shareLinks.js'
@@ -52,7 +53,7 @@ function isCoordTitle(title) {
 function parseGoogleCsv(text) {
   const records = parseCsvRecords(text)
   const headerIdx = records.findIndex(r => r[0]?.trim() === 'Title')
-  if (headerIdx === -1) throw new Error('Could not find header row (expected Title,Note,URL,…)')
+  if (headerIdx === -1) throw new Error(t('import.noCsvHeader'))
 
   const rows = []
   for (let i = headerIdx + 1; i < records.length; i++) {
@@ -111,7 +112,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
   }
   if (getCurrentScope()) onScopeDispose(() => { controller.abort(); geocodeRun?.abort() })
   const requestOptions = { signal: controller.signal, retryRateLimit: true, onRetry: seconds => {
-    const message = 'Write limit reached. Continuing in ' + seconds + ' seconds…'
+    const message = t('import.writeLimit', { n: seconds })
     if (importing.value) importStatus.value = message
     if (csvImporting.value) csvStatus.value = message
   } }
@@ -131,7 +132,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
     backupError.value = null
     try {
       const res = await apiFetch('/api/backup')
-      if (!res.ok) throw new Error(`Backup failed (${res.status})`)
+      if (!res.ok) throw new Error(t('import.backupFailed', { status: res.status }))
       const data = await res.json()
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
@@ -168,13 +169,13 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       try {
         const data = JSON.parse(ev.target.result)
         if (data?.type !== 'backup' || !Array.isArray(data.markers)) {
-          throw new Error('Not a valid backup file')
+          throw new Error(t('import.notBackup'))
         }
         // Older backups may lack some lists; the server restores a missing list as empty.
         for (const key of ['categories', 'collections', 'persons']) if (!Array.isArray(data[key])) data[key] = []
         restoreData.value = data
       } catch (err) {
-        restoreError.value = 'Invalid file: ' + err.message
+        restoreError.value = t('import.invalidFile', { error: err.message })
         restoreFile.value = null
       }
     }
@@ -200,9 +201,9 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
         body: JSON.stringify(restoreData.value),
       })
       const result = await res.json()
-      if (!res.ok) throw new Error(result.error)
+      if (!res.ok) throw new Error(serverMessage(result.error))
       const c = result.counts
-      restoreStatus.value = `Restored — ${c.markers} markers, ${c.categories} categories, ${c.collections} collections, ${c.persons} persons.`
+      restoreStatus.value = t('import.restored', { markers: c.markers, categories: c.categories, collections: c.collections, persons: c.persons })
       restoreData.value = null
       restoreFile.value = null
       if (restoreInput.value) restoreInput.value.value = ''
@@ -226,7 +227,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
     exporting.value = true
     try {
       const res = await apiFetch('/api/markers')
-      if (!res.ok) throw new Error(`Export failed (${res.status})`)
+      if (!res.ok) throw new Error(t('import.exportFailed', { status: res.status }))
       const markers = await res.json()
       // Collections carry settings (trip, dates, colors, route display) that marker entries name only.
       const used = new Set(markers.flatMap(m => m.collections?.map(c => c.id) ?? []))
@@ -280,17 +281,17 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
     reader.onload = (ev) => {
       try {
         const data = JSON.parse(ev.target.result)
-        if (data?.type === 'backup') throw new Error('Use Restore for backup files')
-        if (isGeoJson(data)) throw new Error('this is GeoJSON; import it under "Places from other apps"')
-        if (data?.version != null && ![1,2,3,4,5].includes(data.version)) throw new Error('Unsupported export version')
+        if (data?.type === 'backup') throw new Error(t('import.useRestore'))
+        if (isGeoJson(data)) throw new Error(t('import.isGeoJson'))
+        if (data?.version != null && ![1,2,3,4,5].includes(data.version)) throw new Error(t('import.badVersion'))
         const list = Array.isArray(data) ? data : data.markers
-        if (!Array.isArray(list)) throw new Error('Expected an array of markers')
+        if (!Array.isArray(list)) throw new Error(t('import.expectedList'))
         if (Array.isArray(data.collections)) {
           importCollections = new Map(data.collections.filter(c => typeof c?.name === 'string').map(c => [c.name, collectionMeta(c)]))
         }
         importMarkers.value = list
       } catch (err) {
-        importError.value = 'Invalid file: ' + err.message
+        importError.value = t('import.invalidFile', { error: err.message })
       }
     }
     reader.readAsText(file)
@@ -307,12 +308,12 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       const maps = [categoriesStore, collectionsStore, personsStore].map(store => new Map((store?.items ?? []).map(item => [item.name, item.id])))
       const failedNames = new Map()
       async function resolve(items, index) {
-        if (!Array.isArray(items)) throw new Error('Invalid marker relationships')
+        if (!Array.isArray(items)) throw new Error(t('import.badRelations'))
         const store = [categoriesStore, collectionsStore, personsStore][index]
         const ids = []
         for (const item of items) {
           const name = typeof item === 'string' ? item : item?.name
-          if (typeof name !== 'string' || !name.trim()) throw new Error('A relationship has no name')
+          if (typeof name !== 'string' || !name.trim()) throw new Error(t('import.relationNoName'))
           const key = index + ':' + name
           if (failedNames.has(key)) throw new Error(failedNames.get(key))
           if (!maps[index].has(name)) {
@@ -329,7 +330,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
               maps[index].set(name, created.id)
             } catch (err) {
               if (err.name === 'AbortError') throw err
-              const message = 'Could not create "' + name + '": ' + err.message
+              const message = t('import.couldNotCreate', { name, error: err.message })
               failedNames.set(key, message)
               throw new Error(message, { cause: err })
             }
@@ -344,7 +345,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       const seen = new Set(markersStore.items.map(duplicateKey))
       for (const [index, m] of importMarkers.value.entries()) {
         try {
-          if (!m || !validLatLng(m.lat, m.lng)) throw new Error('Invalid coordinates')
+          if (!m || !validLatLng(m.lat, m.lng)) throw new Error(t('import.badCoords'))
           const key = duplicateKey(m)
           if (seen.has(key)) { skipped++; importProgress.value++; continue }
           seen.add(key)
@@ -352,15 +353,15 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
           const collection_ids = await resolve(m.collections ?? [], 1)
           const person_ids = await resolve(m.persons ?? [], 2)
           const collection_positions = Object.fromEntries((m.collections ?? []).map((c, i) => [collection_ids[i], typeof c === 'string' ? null : c.position ?? null]))
-          rows.push({ label: m.label || 'Line ' + (index + 1), payload: { ...markerFields(m), source: m.source || 'json', category_ids, collection_ids, collection_positions, person_ids } })
+          rows.push({ label: m.label || t('import.line', { n: index + 1 }), payload: { ...markerFields(m), source: m.source || 'json', category_ids, collection_ids, collection_positions, person_ids } })
         } catch (err) {
           if (err.name === 'AbortError') throw err
-          importFailed.value.push({ label: (m?.label || 'Line ' + (index + 1)) + ': ' + err.message })
+          importFailed.value.push({ label: (m?.label || t('import.line', { n: index + 1 })) + ': ' + err.message })
           importProgress.value++
         }
       }
       await importBatches(rows, (row, result) => {
-        if (result.error) importFailed.value.push({ label: row.label + ': ' + result.error })
+        if (result.error) importFailed.value.push({ label: row.label + ': ' + serverMessage(result.error) })
         else ok++
         importProgress.value++
       })
@@ -369,10 +370,10 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       if (fileInput.value) fileInput.value.value = ''
     } catch (err) {
       stopped = true
-      importError.value = err.name === 'AbortError' ? 'Import cancelled' : err.message + '. Completed batches remain saved; importing again skips them as duplicates.'
+      importError.value = err.name === 'AbortError' ? t('import.cancelled') : t('import.stoppedBatches', { error: err.message })
     } finally {
       importing.value = false
-      importStatus.value = (stopped ? 'Stopped — ' : 'Done — ') + ok + ' imported, ' + skipped + ' duplicates skipped, ' + importFailed.value.length + ' failed.'
+      importStatus.value = t(stopped ? 'import.stopped' : 'import.done', { ok, skipped, failed: importFailed.value.length })
     }
   }
 
@@ -425,7 +426,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
       const r = new FileReader()
       const kmz = /\.kmz$/i.test(f.name)
       r.onload = (ev) => resolve(kmz ? readKmz(ev.target.result).then(text => ({ name: f.name, text })).catch(err => ({ name: f.name, error: err })) : { name: f.name, text: ev.target.result })
-      r.onerror = () => reject(new Error(`Could not read ${f.name}`))
+      r.onerror = () => reject(new Error(t('import.couldNotRead', { name: f.name })))
       if (kmz) r.readAsArrayBuffer(f)
       else r.readAsText(f, 'UTF-8')
     })
@@ -449,8 +450,8 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
         } catch (err) { errors.push(`${name}: ${err.message}`) }
       }
       if (errors.length) csvError.value = errors.join(' | ')
-      if (skipped) csvNotice.value = `${skipped} skipped: lines, areas, tracks, routes or entries without a valid position (only places are imported).`
-      if (!allRows.length) throw new Error('No valid rows found in any file')
+      if (skipped) csvNotice.value = t('import.skippedShapes', { n: skipped })
+      if (!allRows.length) throw new Error(t('import.noRows'))
       csvRows.value = allRows
     } catch (err) {
       if (selection === csvSelection) csvError.value = err.message
@@ -501,10 +502,10 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
     const pinned  = rows.filter(r => r.coords).length
     const geocoded = results.length - pinned
     const parts = []
-    if (pinned)   parts.push(`${pinned} pinned`)
-    if (geocoded) parts.push(`${geocoded} geocoded`)
-    const summary = `${results.length} markers ready (${parts.join(', ')}).`
-    csvStatus.value = notFound.length ? `${summary} ${notFound.length} not found — skipped.` : summary
+    if (pinned)   parts.push(t('import.pinned', { n: pinned }))
+    if (geocoded) parts.push(t('import.geocoded', { n: geocoded }))
+    const summary = t(results.length === 1 ? 'import.readyOne' : 'import.readyMany', { n: results.length, parts: parts.join(', ') })
+    csvStatus.value = notFound.length ? summary + ' ' + t('import.notFoundSkipped', { n: notFound.length }) : summary
   }
 
   async function doCsvImport(list = null) {
@@ -526,7 +527,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
           try { groupIds.set(name, (await groupStore.create({ name }, requestOptions)).id) }
           catch (err) {
             if (err.name === 'AbortError') throw err
-            groupErrors.set(name, 'Could not create "' + name + '": ' + err.message)
+            groupErrors.set(name, t('import.couldNotCreate', { name, error: err.message }))
           }
         }
         if (groupErrors.has(name)) throw new Error(groupErrors.get(name))
@@ -539,7 +540,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
           csvImportProgress.value++
           continue
         }
-        const label = m.label || 'Line ' + (i + 1)
+        const label = m.label || t('import.line', { n: i + 1 })
         let ids = []
         try { if (groupStore && m.group) ids = await groupId(m.group) }
         catch (err) {
@@ -553,7 +554,7 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
         rows.push({ label, payload: { ...markerFields(m), source: m.source || 'google_maps_csv', visited_at: null, category_ids: grouped('category'), collection_ids: grouped('collection') } })
       }
       await importBatches(rows, (row, result) => {
-        if (result.error) csvFailed.value.push({ label: row.label + ': ' + result.error })
+        if (result.error) csvFailed.value.push({ label: row.label + ': ' + serverMessage(result.error) })
         else ok++
         csvImportProgress.value++
       })
@@ -565,10 +566,10 @@ export function useImportExport(markersStore, categoriesStore, collectionsStore,
     } catch (err) {
       stopped = true
       // The preview stays open: importing again skips what was already saved as duplicates.
-      csvError.value = err.name === 'AbortError' ? 'Import cancelled.' : err.message + '. Importing again skips the markers already saved.'
+      csvError.value = err.name === 'AbortError' ? t('import.cancelled') : t('import.stoppedCsv', { error: err.message })
     } finally {
       csvImporting.value = false
-      csvStatus.value = (stopped ? 'Stopped — ' : 'Done — ') + ok + ' imported, ' + skipped + ' duplicates skipped, ' + csvFailed.value.length + ' failed.'
+      csvStatus.value = t(stopped ? 'import.stopped' : 'import.done', { ok, skipped, failed: csvFailed.value.length })
     }
   }
 

@@ -5,7 +5,8 @@ import { useStammtisch } from '../../composables/useStammtisch.js'
 import TopBar from '../../kit/components/TopBar.vue'
 import Icon from '../../kit/components/Icon.vue'
 
-// Friends from Stammtisch: how the last run went, and a run now
+// Friends from Stammtisch: how the last run went, and a run now; without the link to Stammtisch
+// (two lines in the server's .env), how to set it up
 const stammtisch = useStammtisch()
 onMounted(stammtisch.load)
 
@@ -25,7 +26,10 @@ const counts = computed(() => {
 <template>
   <TopBar title="Stammtisch" back="/settings" />
   <main>
-    <section class="card form">
+    <section v-if="stammtisch.status.value && !stammtisch.enabled.value" class="card form">
+      <p class="muted small">{{ t('settings.stammtischSetup') }}</p>
+    </section>
+    <section v-else-if="stammtisch.enabled.value" class="card form">
       <p class="muted small">{{ t('settings.stammtischHint', { n: stammtisch.status.value?.every_hours ?? '?' }) }}</p>
       <div class="row-buttons">
         <button class="btn small" :disabled="stammtisch.syncing.value" @click="stammtisch.syncNow()"><Icon name="sync" />{{ stammtisch.syncing.value ? t('settings.syncing') : t('settings.syncNow') }}</button>

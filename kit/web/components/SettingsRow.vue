@@ -1,12 +1,12 @@
 <script setup>
 import { computed } from 'vue';
-import { RouterLink } from 'vue-router';
 import Icon from './Icon.vue';
 
 // One line of the settings: an icon, the label (a short hint under it), and at the right end
 // - with `to`: the current value and an arrow; the page opens beside the list on a computer
 //   (a child route of the settings, see SplitView), in its place on the phone;
-// - with `href`: a link, or a file with `download`;
+// - with `href`: a link (another site, in a new tab), a page of the app's own (`#/…`, for apps
+//   without the router: Stammbaum), or a file with `download`;
 // - with `action`: a button (listen with @click), for something done at once (import, search);
 // - otherwise the control in the slot, which applies at once. `stack` puts it under the label on
 //   the phone, for segmented buttons that don't fit beside it.
@@ -24,10 +24,13 @@ const props = defineProps({
   action: Boolean,
 });
 
-const tag = computed(() => (props.to ? RouterLink : props.href ? 'a' : props.action ? 'button' : 'div'));
+const inApp = computed(() => props.href?.startsWith('#'));
+// RouterLink by its name (registered by the router), so apps without the router can use the rest
+const tag = computed(() => (props.to ? 'RouterLink' : props.href ? 'a' : props.action ? 'button' : 'div'));
 const attrs = computed(() => {
   if (props.to) return { to: props.to };
-  if (props.href) return props.download ? { href: props.href, download: '' } : { href: props.href, target: '_blank', rel: 'noopener' };
+  if (props.href && props.download) return { href: props.href, download: '' };
+  if (props.href) return inApp.value ? { href: props.href } : { href: props.href, target: '_blank', rel: 'noopener' };
   return props.action ? { type: 'button' } : {};
 });
 </script>
@@ -43,7 +46,7 @@ const attrs = computed(() => {
       <i v-if="state" class="set-dot" :class="state" aria-hidden="true"></i>{{ value }}
     </span>
     <span v-if="$slots.default" class="set-control"><slot /></span>
-    <Icon v-if="to" name="forward" class="set-arrow" />
+    <Icon v-if="to || inApp" name="forward" class="set-arrow" />
     <Icon v-else-if="href" :name="download ? 'download' : 'external'" class="set-arrow" />
   </component>
 </template>

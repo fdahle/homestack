@@ -6,7 +6,7 @@ import { loadSettings, saveSettings } from './utils/settings.js'
 import router from './router/index.js'
 import App from './App.vue'
 import { applyTheme } from './kit/theme.js'
-import { lang } from './kit/i18n.js'
+import { browserLang, lang } from './i18n.js'
 import { session } from './kit/api.js'
 import './kit/tokens.css'
 import './theme.css'
@@ -21,8 +21,11 @@ try {
   }
 } catch {}
 
-// Fernweh speaks English: the kit's components too (the app switcher)
-lang.value = 'en'
+// German or English: the account's language once signed in, the browser's before (and on a shared map)
+watch(() => session.user?.lang, (value) => {
+  lang.value = value || browserLang()
+  document.documentElement.lang = lang.value
+}, { immediate: true })
 
 const app = createApp(App)
 app.use(createPinia())

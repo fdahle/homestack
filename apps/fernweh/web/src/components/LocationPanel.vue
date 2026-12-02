@@ -3,12 +3,12 @@
     <div v-if="open" class="location-panel" :class="{ 'is-poi': isPoi }">
       <div class="panel-header">
         <div class="header-main">
-          <h2>{{ loading ? 'Looking up…' : (displayTitle || 'Location') }}</h2>
+          <h2>{{ loading ? t('place.lookingUp') : (displayTitle || t('place.location')) }}</h2>
           <div v-if="!loading && categoryLabel" class="category-badge">
             <span>{{ categoryIcon }}</span>
             {{ categoryLabel }}
           </div>
-          <div v-else-if="!loading && hint" class="category-badge">From Google Maps</div>
+          <div v-else-if="!loading && hint" class="category-badge">{{ t('place.fromGoogle') }}</div>
         </div>
         <button class="close-btn" @click="$emit('close')">✕</button>
       </div>
@@ -16,13 +16,13 @@
       <div class="panel-body">
         <div v-if="loading" class="loading">
           <span class="spinner" />
-          Fetching location info…
+          {{ t('place.fetching') }}
         </div>
 
         <div v-else class="info-rows">
           <div v-if="hint?.approximate" class="panel-warning">
             <span class="panel-warning-icon">⚠</span>
-            <span>Google’s link had no coordinates, so this spot was found from the address. Check it before saving.</span>
+            <span>{{ t('place.approximate') }}</span>
           </div>
 
           <!-- Address lookup failed (Nominatim unreachable) -->
@@ -34,42 +34,42 @@
           <!-- POI-specific rich fields -->
           <template v-if="isPoi">
             <div v-if="cuisine" class="info-row">
-              <span class="info-label">Cuisine</span>
+              <span class="info-label">{{ t('place.cuisine') }}</span>
               <span class="info-value">{{ cuisine }}</span>
             </div>
             <div v-if="openingHours" class="info-row">
-              <span class="info-label">Hours</span>
+              <span class="info-label">{{ t('place.hours') }}</span>
               <span class="info-value">{{ openingHours }}</span>
             </div>
             <div v-if="safePhone" class="info-row">
-              <span class="info-label">Phone</span>
+              <span class="info-label">{{ t('place.phone') }}</span>
               <a class="info-value info-link" :href="`tel:${safePhone}`">{{ safePhone }}</a>
             </div>
             <div v-if="safeWebsite" class="info-row">
-              <span class="info-label">Website</span>
+              <span class="info-label">{{ t('place.website') }}</span>
               <a class="info-value info-link" :href="safeWebsite" target="_blank" rel="noopener noreferrer">{{ websiteDisplay }}</a>
             </div>
           </template>
 
           <!-- Address fields (always shown) -->
           <div v-if="streetLine" class="info-row">
-            <span class="info-label">Street</span>
+            <span class="info-label">{{ t('place.street') }}</span>
             <span class="info-value">{{ streetLine }}</span>
           </div>
           <div v-if="cityLine" class="info-row">
-            <span class="info-label">City</span>
+            <span class="info-label">{{ t('place.city') }}</span>
             <span class="info-value">{{ cityLine }}</span>
           </div>
           <div v-if="countryLine" class="info-row">
-            <span class="info-label">Country</span>
+            <span class="info-label">{{ t('place.country') }}</span>
             <span class="info-value">{{ countryLine }}</span>
           </div>
           <div v-if="!streetLine && !cityLine && info?.display_name && !isPoi" class="info-row">
-            <span class="info-label">Location</span>
+            <span class="info-label">{{ t('place.area') }}</span>
             <span class="info-value">{{ info.display_name }}</span>
           </div>
           <div class="info-row">
-            <span class="info-label">Coords</span>
+            <span class="info-label">{{ t('place.coords') }}</span>
             <span class="info-value mono">{{ latStr }}, {{ lngStr }}</span>
           </div>
 
@@ -82,7 +82,7 @@
           <!-- Inline hint while Overpass is still resolving -->
           <div v-if="(poiLoading || progressVisible) && !isPoi && !poiError" class="poi-checking">
             <span>
-              Checking for nearby places…
+              {{ t('place.checking') }}
               <span v-if="poiElapsed >= 5" class="poi-elapsed">{{ poiElapsed }}s</span>
             </span>
             <span v-if="poiStatus" class="poi-status">{{ poiStatus }}</span>
@@ -98,7 +98,7 @@
           <!-- Alternative POI picker -->
           <div v-if="poiAlternatives.length > (isPoi ? 1 : 0)" class="alt-section">
             <button class="wrong-place-btn" type="button" @click="showAlternatives = !showAlternatives">
-              {{ isPoi ? 'Got the wrong place?' : 'Is it one of the places here?' }}
+              {{ isPoi ? t('place.wrongPlace') : t('place.oneOfThese') }}
             </button>
             <div v-if="showAlternatives" class="alt-list">
               <button
@@ -118,8 +118,8 @@
                 class="alt-item"
                 @click="emit('select-poi', null); showAlternatives = false"
               >
-                <span class="alt-name">None of these</span>
-                <span class="alt-sub">Save as “{{ hint.name }}”</span>
+                <span class="alt-name">{{ t('place.noneOfThese') }}</span>
+                <span class="alt-sub">{{ t('place.saveAs', { name: hint.name }) }}</span>
               </button>
             </div>
           </div>
@@ -132,7 +132,7 @@
           :disabled="loading || saving"
           @click="saveAsMarker"
         >
-          {{ saving ? 'Loading details…' : '+ Save as Marker' }}
+          {{ saving ? t('place.loadingDetails') : t('place.saveAsMarker') }}
         </button>
         <div class="footer-links">
           <a
@@ -156,7 +156,8 @@
 
 <script setup>
 import { computed, ref, watch, onUnmounted } from 'vue'
-import { formatAddress, countryName } from '../utils/nominatim.js'
+import { formatAddress, countryName, localCountryName } from '../utils/nominatim.js'
+import { t } from '../i18n.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -227,7 +228,7 @@ onUnmounted(() => {
 })
 
 function poiLabel(alt) {
-  return alt.name || alt.categoryValue?.replace(/_/g, ' ') || alt.categoryKey || 'Unknown place'
+  return alt.name || alt.categoryValue?.replace(/_/g, ' ') || alt.categoryKey || t('place.unknown')
 }
 
 function poiSubLabel(alt) {
@@ -300,8 +301,8 @@ const cuisine = computed(() => {
 const openingHours = computed(() => props.poiData?.tags?.opening_hours || null)
 
 const phone = computed(() => {
-  const t = props.poiData?.tags
-  return t?.phone || t?.['contact:phone'] || null
+  const tags = props.poiData?.tags
+  return tags?.phone || tags?.['contact:phone'] || null
 })
 
 const safePhone = computed(() => {
@@ -352,7 +353,7 @@ const cityLine = computed(() => {
   return parts.length ? parts.join(' ') : null
 })
 
-const countryLine = computed(() => props.info?.address?.country || null)
+const countryLine = computed(() => localCountryName(props.info?.address))
 
 const latStr = computed(() => props.latlng?.lat.toFixed(5) ?? '')
 const lngStr = computed(() => props.latlng?.lng.toFixed(5) ?? '')
@@ -361,8 +362,8 @@ const lngStr = computed(() => props.latlng?.lng.toFixed(5) ?? '')
 const osmLink = computed(() => {
   if (props.poiData) {
     const typeMap = { node: 'node', way: 'way', relation: 'relation' }
-    const t = typeMap[props.poiData.osmType]
-    if (t) return `https://www.openstreetmap.org/${t}/${props.poiData.id}`
+    const type = typeMap[props.poiData.osmType]
+    if (type) return `https://www.openstreetmap.org/${type}/${props.poiData.id}`
   }
   return null
 })
@@ -634,7 +635,8 @@ h2 {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  width: 56px;
+  /* Room for the longest label, German „Koordinaten“ */
+  width: 92px;
   flex-shrink: 0;
   padding-top: 1px;
 }

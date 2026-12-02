@@ -7,7 +7,7 @@ import TopBar from '../../kit/components/TopBar.vue'
 
 // The map's look: one of the tile layers, each shown by a piece of it. Changes the map at once.
 const map = inject('fernwehMap')
-const OPTIONS = Object.entries(TILES).map(([key, tile]) => ({ key, ...tile }))
+const KEYS = Object.keys(TILES)
 const current = computed(() => validTileKey(currentSettings.value.tile))
 
 function choose(key) {
@@ -20,9 +20,9 @@ function choose(key) {
   <TopBar :title="t('settings.style')" back="/settings" />
   <main>
     <div class="tiles" role="radiogroup" :aria-label="t('settings.style')">
-      <button v-for="tile in OPTIONS" :key="tile.key" type="button" role="radio" class="tile-option" :class="{ active: current === tile.key }" :aria-checked="current === tile.key" @click="choose(tile.key)">
-        <img :src="tile.thumb" alt="" loading="lazy" @error="(e) => (e.target.style.visibility = 'hidden')" />
-        <span>{{ tile.label }}</span>
+      <button v-for="key in KEYS" :key="key" type="button" role="radio" class="tile-option" :class="{ active: current === key }" :aria-checked="current === key" @click="choose(key)">
+        <img :src="TILES[key].thumb" alt="" loading="lazy" @error="(e) => (e.target.style.visibility = 'hidden')" />
+        <span>{{ TILES[key].label }}</span>
       </button>
     </div>
   </main>

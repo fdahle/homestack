@@ -3,6 +3,7 @@ import { DEFAULT_EXCLUDED, DEFAULT_RADIUS, loadSettings } from '../utils/setting
 import { nominatim, reverseGeocode } from '../utils/nominatim.js'
 import { fetchJson } from '../utils/fetchJson.js'
 import L from 'leaflet'
+import { t } from '../i18n.js'
 
 const PIN_ICON = L.divIcon({
   className: '',
@@ -292,7 +293,7 @@ async function runOverpassQuery(query, signal, onStatus) {
     } catch (err) {
       // A stalled connection is not worth another minute; a quick "busy" answer often succeeds on retry.
       if (err.name === 'TimeoutError' || attempt >= OVERPASS_RETRY_DELAYS_MS.length) throw err
-      onStatus?.('Map data server is busy — retrying…')
+      onStatus?.(t('place.busyRetrying'))
       await sleep(OVERPASS_RETRY_DELAYS_MS[attempt], signal)
     }
   }
@@ -365,7 +366,7 @@ async function loadOverpassElements(lat, lon, r, signal, onStatus) {
       try { return await running.promise }
       catch (err) { if (err.name !== 'AbortError') throw err } // its retry was cancelled: send our own
     } else {
-      onStatus?.('Waiting for the previous lookup to finish…')
+      onStatus?.(t('place.waiting'))
       await running.promise.catch(() => {})
       onStatus?.(null)
     }
@@ -527,7 +528,7 @@ export function useLocationPanel(getMap) {
       .catch(err => {
         if (err.name === 'AbortError') return
         locationInfo.value = null
-        locationError.value = 'Address lookup failed — the geocoding service is unreachable. Check your connection and try again.'
+        locationError.value = t('place.addressFailed')
       })
       .finally(() => { if (!signal.aborted) locationLoading.value = false })
 
@@ -536,7 +537,7 @@ export function useLocationPanel(getMap) {
       if (signal.aborted || --pending) return
       poiLoading.value = false
       if (overpassFailed && !poiData.value) {
-        poiError.value = 'Couldn’t load nearby places — the map data service is busy or unreachable. Try again shortly.'
+        poiError.value = t('place.nearbyFailed')
       }
     }
 

@@ -1,4 +1,5 @@
 // Pure helpers for trip summaries and GPX export.
+import { lang, t } from '../i18n.js'
 
 export function haversineMeters(a, b) {
   const R = 6371000
@@ -13,7 +14,8 @@ export function formatDistance(meters) {
   if (meters == null) return ''
   if (meters < 1000) return `${Math.round(meters)} m`
   const km = meters / 1000
-  return `${km < 100 ? km.toFixed(1) : Math.round(km)} km`
+  const digits = km < 100 ? 1 : 0
+  return `${km.toLocaleString(lang.value, { minimumFractionDigits: digits, maximumFractionDigits: digits })} km`
 }
 
 export function formatDuration(seconds) {
@@ -88,5 +90,6 @@ export function buildGpx(name, stops, legs) {
 }
 
 export function gpxFilename(name) {
-  return `${(name || 'trip').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'trip'}.gpx`
+  const fallback = t('trip.file')
+  return `${(name || fallback).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || fallback}.gpx`
 }

@@ -2,37 +2,37 @@
   <div class="overlay" @mousedown="onOverlayMousedown" @click="onOverlayClick">
     <div ref="dialogEl" class="modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" tabindex="-1">
       <div class="modal-header">
-        <h2 id="share-modal-title">Share Links</h2>
-        <button class="close-btn" aria-label="Close" @click="requestClose"><AppIcon name="close" /></button>
+        <h2 id="share-modal-title">{{ t('share.title') }}</h2>
+        <button class="close-btn" :aria-label="t('close')" @click="requestClose"><AppIcon name="close" /></button>
       </div>
 
       <div class="modal-body">
         <!-- Link list -->
         <div v-if="!showForm">
           <div v-if="store.items.length === 0" class="empty-state">
-            No share links yet. Create one to let others view your markers.
+            {{ t('share.empty') }}
           </div>
 
           <div v-for="link in store.items" :key="link.token" class="link-row" :class="{ expired: isExpired(link) }">
             <div class="link-info">
               <div class="link-name">
-                {{ link.name || 'Untitled link' }}
-                <AppIcon v-if="link.hasPassword" name="lock" class="lock-icon" title="Password protected" />
-                <span v-if="isExpired(link)" class="expired-badge">Expired</span>
+                {{ link.name || t('share.untitled') }}
+                <AppIcon v-if="link.hasPassword" name="lock" class="lock-icon" :title="t('share.passwordProtected')" />
+                <span v-if="isExpired(link)" class="expired-badge">{{ t('share.expiredBadge') }}</span>
               </div>
               <div class="link-meta">
-                <template v-if="link.markerCount != null">{{ link.markerCount }} marker{{ link.markerCount === 1 ? '' : 's' }}</template><template v-else>Marker count unavailable</template>
-                <template v-if="link.expiresAt"> · {{ isExpired(link) ? 'Expired' : 'Expires' }} {{ formatDate(link.expiresAt) }}</template>
+                <template v-if="link.markerCount != null">{{ t(link.markerCount === 1 ? 'share.markersOne' : 'share.markersMany', { n: link.markerCount }) }}</template><template v-else>{{ t('share.countUnavailable') }}</template>
+                <template v-if="link.expiresAt"> · {{ t(isExpired(link) ? 'share.expiredOn' : 'share.expiresOn', { date: formatDate(link.expiresAt) }) }}</template>
               </div>
             </div>
             <div class="link-actions">
-              <button class="icon-btn" :title="copied === link.token ? 'Copied!' : 'Copy link'" :aria-label="`Copy link ${link.name || ''}`" @click="copyLink(link.token)">
+              <button class="icon-btn" :title="copied === link.token ? t('share.copied') : t('share.copyLink')" :aria-label="link.name ? t('share.copyLinkNamed', { name: link.name }) : t('share.copyLink')" @click="copyLink(link.token)">
                 <AppIcon :name="copied === link.token ? 'check' : 'copy'" />
               </button>
-              <button class="icon-btn edit-btn" title="Edit" :aria-label="`Edit ${link.name || 'link'}`" @click="editLink(link)">
+              <button class="icon-btn edit-btn" :title="t('share.edit')" :aria-label="t('share.editNamed', { name: link.name || t('share.link') })" @click="editLink(link)">
                 <AppIcon name="edit" />
               </button>
-              <button class="icon-btn danger-btn" title="Delete" :aria-label="`Delete ${link.name || 'link'}`" @click="deleteLink(link.token)" :disabled="deleting === link.token">
+              <button class="icon-btn danger-btn" :title="t('delete')" :aria-label="t('share.deleteNamed', { name: link.name || t('share.link') })" @click="deleteLink(link.token)" :disabled="deleting === link.token">
                 <AppIcon name="trash" />
               </button>
             </div>
@@ -42,7 +42,7 @@
 
           <div class="create-btn-row">
             <button class="btn-primary" @click="openCreateForm">
-              <AppIcon name="plus" /> New share link
+              <AppIcon name="plus" /> {{ t('share.newLink') }}
             </button>
           </div>
         </div>
@@ -50,21 +50,21 @@
         <!-- Create / Edit form -->
         <form v-else @submit.prevent="save">
           <div class="field">
-            <label for="share-name">Name <span class="optional">(optional)</span></label>
-            <input id="share-name" v-model="form.name" type="text" placeholder="e.g. Europe trip 2024" />
+            <label for="share-name">{{ t('share.name') }} <span class="optional">{{ t('share.optional') }}</span></label>
+            <input id="share-name" v-model="form.name" type="text" :placeholder="t('share.namePlaceholder')" />
           </div>
 
           <div class="field" role="group" aria-labelledby="share-what-label">
-            <label id="share-what-label">What to share</label><p class="hint-text">Matching markers are shared with their descriptions and images. Viewers only see the categories, collections and persons selected here ("All markers" shows categories and collections, but no persons). A person's home address is only shared when that person is selected. Ratings, favorites and planned dates are never shared.</p>
+            <label id="share-what-label">{{ t('share.what') }}</label><p class="hint-text">{{ t('share.whatHint') }}</p>
             <label class="checkbox-label bold-label">
               <input type="checkbox" v-model="form.filter.all" />
-              All markers
+              {{ t('share.allMarkers') }}
             </label>
           </div>
 
           <template v-if="!form.filter.all">
             <div v-if="categoriesStore.items.length" class="filter-section" role="group" aria-labelledby="share-categories-label">
-              <div id="share-categories-label" class="filter-section-title">Categories</div>
+              <div id="share-categories-label" class="filter-section-title">{{ t('share.categories') }}</div>
               <label v-for="cat in categoriesStore.items" :key="cat.id" class="checkbox-label">
                 <input type="checkbox" :value="cat.id" v-model="form.filter.categories" />
                 <span class="color-dot" :style="{ background: cat.color }" />
@@ -73,7 +73,7 @@
             </div>
 
             <div v-if="collectionsStore.items.length" class="filter-section" role="group" aria-labelledby="share-collections-label">
-              <div id="share-collections-label" class="filter-section-title">Collections</div>
+              <div id="share-collections-label" class="filter-section-title">{{ t('share.collections') }}</div>
               <label v-for="col in collectionsStore.items" :key="col.id" class="checkbox-label">
                 <input type="checkbox" :value="col.id" v-model="form.filter.collections" />
                 <span class="color-dot" :style="{ background: col.color }" />
@@ -82,7 +82,7 @@
             </div>
 
             <div v-if="personsStore.items.length" class="filter-section" role="group" aria-labelledby="share-persons-label">
-              <div id="share-persons-label" class="filter-section-title">Persons</div>
+              <div id="share-persons-label" class="filter-section-title">{{ t('share.persons') }}</div>
               <label v-for="person in personsStore.items" :key="person.id" class="checkbox-label">
                 <input type="checkbox" :value="person.id" v-model="form.filter.persons" />
                 <span class="color-dot" :style="{ background: person.color }" />
@@ -91,52 +91,52 @@
             </div>
 
             <p v-if="!form.filter.all && !hasAnyFilter" class="hint-text warning-text">
-              Select at least one category, collection, or person — or enable "All markers".
+              {{ t('share.selectOne') }}
             </p>
           </template>
 
           <div class="field">
             <label class="checkbox-label">
               <input type="checkbox" v-model="usePassword" />
-              Password protect
+              {{ t('share.usePassword') }}
             </label>
             <div v-if="usePassword" class="password-input-row">
               <input
                 v-model="form.password"
                 :type="showPw ? 'text' : 'password'"
-                :placeholder="`At least ${PASSWORD_MIN} characters`"
+                :placeholder="t('share.passwordMin', { n: PASSWORD_MIN })"
                 autocomplete="new-password"
-                aria-label="Password"
+                :aria-label="t('login.password')"
                 class="pw-input"
               />
-              <button type="button" class="icon-btn" :aria-label="showPw ? 'Hide password' : 'Show password'" @click="showPw = !showPw">
+              <button type="button" class="icon-btn" :aria-label="showPw ? t('login.hidePassword') : t('login.showPassword')" @click="showPw = !showPw">
                 <AppIcon :name="showPw ? 'eyeOff' : 'eye'" />
               </button>
             </div>
             <p v-if="editingLink && editingLink.hasPassword && !usePassword" class="hint-text">
-              Password will be removed on save.
+              {{ t('share.passwordRemoved') }}
             </p>
           </div>
 
           <div class="field">
-            <label for="share-expires">Expiry date <span class="optional">(optional)</span></label>
+            <label for="share-expires">{{ t('share.expiry') }} <span class="optional">{{ t('share.optional') }}</span></label>
             <input id="share-expires" v-model="form.expiresAt" type="date" :min="form.expiresAt && form.expiresAt < todayStr ? undefined : todayStr" />
           </div>
 
           <p v-if="error" class="error">{{ error }}</p>
 
           <div class="modal-actions">
-            <button type="button" class="btn-secondary" @click="cancelForm">{{ createdToken ? 'Done' : 'Cancel' }}</button>
+            <button type="button" class="btn-secondary" @click="cancelForm">{{ createdToken ? t('share.done') : t('cancel') }}</button>
             <button type="submit" class="btn-primary" :disabled="saving || (!form.filter.all && !hasAnyFilter)">
-              {{ saving ? '…' : editingLink ? 'Save changes' : 'Create link' }}
+              {{ saving ? '…' : editingLink ? t('share.saveChanges') : t('share.create') }}
             </button>
           </div>
 
           <div v-if="createdToken" class="created-link-box">
-            <p id="share-created-label" class="created-label">Share this link:</p>
+            <p id="share-created-label" class="created-label">{{ t('share.createdLabel') }}</p>
             <div class="created-url-row">
               <input readonly :value="shareUrl(createdToken)" class="url-input" aria-labelledby="share-created-label" />
-              <button type="button" class="icon-btn" :title="copied === createdToken ? 'Copied!' : 'Copy'" aria-label="Copy link" @click="copyLink(createdToken)">
+              <button type="button" class="icon-btn" :title="copied === createdToken ? t('share.copied') : t('share.copy')" :aria-label="t('share.copyLink')" @click="copyLink(createdToken)">
                 <AppIcon :name="copied === createdToken ? 'check' : 'copy'" />
               </button>
             </div>
@@ -156,6 +156,7 @@ import { useCollectionsStore } from '../stores/collections.js'
 import { usePersonsStore } from '../stores/persons.js'
 import { useDialog } from '../composables/useDialog.js'
 import { copyText } from '../utils/clipboard.js'
+import { t, lang } from '../i18n.js'
 
 const emit = defineEmits(['close'])
 
@@ -217,7 +218,7 @@ function shareUrl(token) {
 }
 
 function formatDate(value) {
-  return (isDateOnly(value) ? parseLocalDay(value) : new Date(value)).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  return (isDateOnly(value) ? parseLocalDay(value) : new Date(value)).toLocaleDateString(lang.value, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 function isExpired(link) {
@@ -231,7 +232,7 @@ async function copyLink(token) {
   try {
     await copyText(shareUrl(token))
   } catch {
-    const message = 'Could not copy automatically. Copy this link manually: ' + shareUrl(token)
+    const message = t('share.copyManually', { url: shareUrl(token) })
     if (showForm.value) error.value = message
     else listError.value = message
     return
@@ -283,15 +284,15 @@ function cancelForm() {
 async function save() {
   error.value = null
   if (!form.value.filter.all && !hasAnyFilter.value) {
-    error.value = 'Select at least one filter or enable "All markers".'
+    error.value = t('share.needFilter')
     return
   }
   if (usePassword.value && !editingLink.value && !form.value.password) {
-    error.value = 'Enter a password or disable password protection.'
+    error.value = t('share.needPassword')
     return
   }
   if (usePassword.value && form.value.password && [...form.value.password].length < PASSWORD_MIN) {
-    error.value = `Use a password with at least ${PASSWORD_MIN} characters.`
+    error.value = t('share.passwordShort', { n: PASSWORD_MIN })
     return
   }
 
@@ -329,7 +330,7 @@ async function save() {
 }
 
 async function deleteLink(token) {
-  if (!confirm('Delete this share link? Anyone with the link will lose access.')) return
+  if (!confirm(t('share.deleteConfirm'))) return
   deleting.value = token
   listError.value = null
   try {

@@ -2,10 +2,10 @@
   <div class="overlay" @mousedown="onOverlayMousedown" @click="onOverlayClick">
     <div ref="dialogEl" class="modal" role="dialog" aria-modal="true" aria-labelledby="marker-table-title" tabindex="-1">
       <div class="modal-header">
-        <h2 id="marker-table-title">Markers <span class="count">{{ filteredMarkers.length }}</span></h2>
+        <h2 id="marker-table-title">{{ t('table.title') }} <span class="count">{{ filteredMarkers.length }}</span></h2>
         <div class="header-right">
-          <input v-model="search" class="search-input" aria-label="Filter markers" placeholder="Filter by label…" autocomplete="off" />
-          <button class="close-btn" aria-label="Close" @click="requestClose"><AppIcon name="close" /></button>
+          <input v-model="search" class="search-input" :aria-label="t('table.filter')" :placeholder="t('table.filterPlaceholder')" autocomplete="off" />
+          <button class="close-btn" :aria-label="t('close')" @click="requestClose"><AppIcon name="close" /></button>
         </div>
       </div>
 
@@ -15,15 +15,15 @@
           <thead>
             <tr>
               <th class="th-num">#</th>
-              <th class="th-label">Label</th>
-              <th class="th-image">Image</th>
-              <th class="th-desc">Description</th>
-              <th class="th-addr">Address</th>
-              <th class="th-url">External URL</th>
-              <th class="th-tags">Collections</th>
-              <th class="th-tags">Persons</th>
-              <th class="th-tags">Categories</th>
-              <th class="th-vis">Visited</th>
+              <th class="th-label">{{ t('table.label') }}</th>
+              <th class="th-image">{{ t('table.image') }}</th>
+              <th class="th-desc">{{ t('table.description') }}</th>
+              <th class="th-addr">{{ t('table.address') }}</th>
+              <th class="th-url">{{ t('table.url') }}</th>
+              <th class="th-tags">{{ t('table.collections') }}</th>
+              <th class="th-tags">{{ t('table.persons') }}</th>
+              <th class="th-tags">{{ t('table.categories') }}</th>
+              <th class="th-vis">{{ t('table.visited') }}</th>
               <th class="th-act"></th>
             </tr>
           </thead>
@@ -38,7 +38,7 @@
                   @keydown.enter="commit" @keydown.esc.stop="cancelEdit" @blur="commit"
                   v-focus />
                 <span v-else class="cell-text" :class="{ 'cell-muted': !m.label }" @click="startEdit(m.id, 'label', m.label)">
-                  {{ m.label || 'Unnamed' }}
+                  {{ m.label || t('table.unnamed') }}
                 </span>
               </td>
 
@@ -133,15 +133,15 @@
 
               <!-- Actions -->
               <td class="td-act">
-                <button class="btn-open" :aria-label="`Open ${m.label || 'marker'} in the full editor`" @click="$emit('open-marker', m)" title="Open full editor">
+                <button class="btn-open" :aria-label="t('table.open', { name: m.label || t('table.marker') })" @click="$emit('open-marker', m)" :title="t('table.openHint')">
                   <AppIcon name="edit" />
                 </button>
               </td>
             </tr>
           </tbody>
         </table>
-        <div v-if="pageCount > 1" class="pagination"><button :disabled="page === 1" @click="page--">Previous</button> {{ page }} / {{ pageCount }} <button :disabled="page === pageCount" @click="page++">Next</button></div>
-        <p v-if="!filteredMarkers.length" class="empty">No markers found.</p>
+        <div v-if="pageCount > 1" class="pagination"><button :disabled="page === 1" @click="page--">{{ t('table.previous') }}</button> {{ page }} / {{ pageCount }} <button :disabled="page === pageCount" @click="page++">{{ t('table.next') }}</button></div>
+        <p v-if="!filteredMarkers.length" class="empty">{{ t('table.empty') }}</p>
       </div>
     </div>
 
@@ -157,7 +157,7 @@
           <span class="tag-popup-name">{{ item.name }}</span>
           <AppIcon v-if="isTagSelected(item.id)" name="check" class="tag-check" />
         </button>
-        <div v-if="!tagPopupItems.length" class="tag-popup-empty">Nothing created yet</div>
+        <div v-if="!tagPopupItems.length" class="tag-popup-empty">{{ t('table.nothingYet') }}</div>
       </div>
     </div>
   </Teleport>
@@ -174,6 +174,7 @@ import { useCategoriesStore } from '../stores/categories.js'
 import { searchTerms, matchesTerms } from '../utils/markerSearch.js'
 import { normalizeUrl } from '../utils/url.js'
 import { useDialog } from '../composables/useDialog.js'
+import { t } from '../i18n.js'
 
 const emit = defineEmits(['close', 'open-marker'])
 const markersStore     = useMarkersStore()
@@ -236,16 +237,14 @@ async function commit() {
 const tagPopup   = ref(null)  // { markerId, type, x, yBelow, yAbove }
 const tagPopupEl = ref(null)
 
-const TAG_LABELS = { collections: 'Collections', persons: 'Persons', categories: 'Categories' }
-
-const tagPopupLabel = computed(() => tagPopup.value ? TAG_LABELS[tagPopup.value.type] : '')
+const tagPopupLabel = computed(() => tagPopup.value ? t(`table.${tagPopup.value.type}`) : '')
 
 const tagPopupItems = computed(() => {
   if (!tagPopup.value) return []
-  const t = tagPopup.value.type
-  if (t === 'collections') return collectionsStore.items
-  if (t === 'persons')     return personsStore.items
-  if (t === 'categories')  return categoriesStore.items
+  const type = tagPopup.value.type
+  if (type === 'collections') return collectionsStore.items
+  if (type === 'persons')     return personsStore.items
+  if (type === 'categories')  return categoriesStore.items
   return []
 })
 
@@ -264,10 +263,10 @@ function isTagSelected(itemId) {
   if (!tagPopup.value) return false
   const m = markersStore.items.find(m => m.id === tagPopup.value.markerId)
   if (!m) return false
-  const t = tagPopup.value.type
-  if (t === 'collections') return m.collections?.some(c => c.id === itemId) ?? false
-  if (t === 'persons')     return m.persons?.some(p => p.id === itemId) ?? false
-  if (t === 'categories')  return m.categories?.some(c => c.id === itemId) ?? false
+  const type = tagPopup.value.type
+  if (type === 'collections') return m.collections?.some(c => c.id === itemId) ?? false
+  if (type === 'persons')     return m.persons?.some(p => p.id === itemId) ?? false
+  if (type === 'categories')  return m.categories?.some(c => c.id === itemId) ?? false
   return false
 }
 

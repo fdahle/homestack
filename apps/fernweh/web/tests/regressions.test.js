@@ -14,6 +14,10 @@ import { useSearch } from '../src/composables/useSearch.js'
 import { apiJson, apiFetch, setUnauthorizedHandler } from '../src/api.js'
 import { tooltipText } from '../src/utils/mapStyle.js'
 import { parseDate, normDate } from '../../shared/dates.js'
+import { lang } from '../src/kit/i18n.js'
+
+// The assertions compare English texts
+lang.value = 'en'
 
 const nativeFetch = globalThis.fetch
 const response = (data, status = 200, headers) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } })

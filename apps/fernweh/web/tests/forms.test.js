@@ -12,6 +12,10 @@ import { useImportExport } from '../src/composables/useImportExport.js'
 import { useDialog } from '../src/composables/useDialog.js'
 import { normalizeUrl, parseWikipediaTag } from '../src/utils/url.js'
 import { recentPicks } from '../src/utils/recentPicks.js'
+import { lang } from '../src/kit/i18n.js'
+
+// The assertions compare English texts
+lang.value = 'en'
 
 const nativeFetch = globalThis.fetch
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })

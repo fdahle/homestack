@@ -1,65 +1,63 @@
 <script setup lang="ts">
-// What the old menu held, as a page like the other apps' settings: who is looking, where else
-// to go, share links for the family (for whoever may edit), language, light or dark, causes of
-// death, and saving the tree as a picture.
+// The settings as in every homestack app: a list in groups (the kit's SettingsGroup and
+// SettingsRow, in the kit's look: virtual:kit-page.css). Stammbaum's own first (who is looking,
+// causes of death), the links for the family (for whoever may edit), what the old menu held,
+// then light or dark, the language and saving the tree as a picture. No account: the server's
+// login decides who gets in.
 import { computed, ref, watch } from 'vue';
+import 'virtual:kit-page.css';
 import { createShare, deleteShare, listShares, shareUrl } from '@source';
 import type { ShareInfo } from '../../server/api';
 import { openNewPerson } from '../edit/editor';
 import { LANGS, lang, t } from '../i18n';
-import { theme, applyTheme } from '../kit/theme.js';
+import { addIcons } from '../kit/icons.js';
 import { navigate } from '../ui/back';
 import { displayName } from '../ui/format';
-import type { IconName } from '../ui/icons';
+import { PATHS } from '../ui/icons';
 import { showsCauses } from '../ui/prefs';
 import { canShare, openShare } from '../ui/share';
-import { bubble } from '../ui/tile';
-import SIcon from './SIcon.vue';
+import Icon from '../kit/components/Icon.vue';
+import SettingsGroup from '../kit/components/SettingsGroup.vue';
+import SettingsRow from '../kit/components/SettingsRow.vue';
+import GeneralSettings from '../kit/components/GeneralSettings.vue';
 import { changeLanguage, chooseViewer, editable, editorContext, findRelation, getFamily, saveTree, showCauses, state, toast, viewer } from './store';
+
+// Stammbaum's own glyphs (ui/icons.ts) for the rows, beside the kit's
+const glyph = (name: keyof typeof PATHS) => PATHS[name].map((d) => `<path d="${d}"/>`).join('');
+addIcons({
+  person: glyph('person'),
+  link: glyph('link'),
+  checklist: glyph('checklist'),
+  file: glyph('file'),
+  qr: glyph('qr'),
+  'add-person': glyph('plus'),
+  language: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.5 5.5 3.5 8.5s-1.1 5.9-3.5 8.5c-2.4-2.6-3.5-5.5-3.5-8.5s1.1-5.9 3.5-8.5z"/>',
+});
 
 const words = computed(() => (state.version, t()));
 
-const viewerPerson = computed(() => {
+const viewerName = computed(() => {
   void state.version;
   const me = viewer();
-  return me ? getFamily().person(me) : undefined;
+  const person = me ? getFamily().person(me) : undefined;
+  return person ? displayName(person) : words.value.nobody;
 });
-const viewerSlot = ref<HTMLElement>();
-watch(
-  [viewerPerson, viewerSlot],
-  ([person, slot]) => {
-    if (slot && person) slot.replaceChildren(bubble(person));
-    else slot?.replaceChildren();
-  },
-  { flush: 'post' },
-);
 
-type Entry = { icon: IconName; label: string; href?: string; run?: () => void };
-const links = computed<Entry[]>(() => {
-  const w = words.value;
-  const list: Entry[] = [
-    { icon: 'link', label: w.findRelation, run: () => void findRelation() },
-    { icon: 'checklist', label: w.missing, href: '#/missing' },
-    { icon: 'file', label: w.viewFile, href: '#/file' },
-  ];
-  if (editable()) {
-    list.push({
-      icon: 'plus',
-      label: w.addPerson,
-      run: () => openNewPerson(editorContext(), (id) => navigate(`#/p/${encodeURIComponent(id)}`)),
-    });
-  }
-  if (canShare()) list.push({ icon: 'qr', label: w.share, run: () => openShare(location.href) });
-  return list;
-});
+// Only once the family has any to hide.
+const hasCauses = computed(() => (state.version, getFamily().people().some((person) => person.deathcause)));
+const causes = computed(() => (state.version, showsCauses()));
+const language = computed(() => (state.version, lang()));
+const canEdit = computed(() => (state.version, editable()));
+
+const shareHere = () => openShare(location.href);
+const addPerson = () => openNewPerson(editorContext(), (id) => navigate(`#/p/${encodeURIComponent(id)}`));
 
 // Share links: the family read-only, without a login — for whoever may edit, on the hosted app.
-const canLink = computed(() => (state.version, editable()));
 const shares = ref<ShareInfo[] | null>(null);
 const newLabel = ref('');
 const linking = ref(false);
 watch(
-  canLink,
+  canEdit,
   (on) => {
     if (on && shares.value === null) listShares().then((list) => (shares.value = list), () => (shares.value = []));
   },
@@ -89,132 +87,61 @@ async function removeLink(share: ShareInfo) {
     toast(words.value.linkFailed);
   }
 }
-
-const MODES = [
-  { id: 'auto', mode: 'system', icon: 'auto' },
-  { id: 'light', mode: 'light', icon: 'sun' },
-  { id: 'dark', mode: 'dark', icon: 'moon' },
-] as const;
-
-// Only once the family has any to hide.
-const hasCauses = computed(() => (state.version, getFamily().people().some((person) => person.deathcause)));
-const causes = computed(() => (state.version, showsCauses()));
-const language = computed(() => (state.version, lang()));
 </script>
 
 <template>
-  <div class="settings-page">
-    <h1 class="page-title">{{ words.menu }}</h1>
+  <div class="kit-page settings-list">
+    <SettingsGroup title="Stammbaum">
+      <SettingsRow icon="person" :label="words.whoIsLooking" :hint="words.changeViewer" :value="viewerName" action @click="chooseViewer" />
+      <SettingsRow v-if="hasCauses" icon="eye" :label="words.causes" :hint="words.causesHint">
+        <input type="checkbox" :checked="causes" :aria-label="words.causes" @change="showCauses(($event.target as HTMLInputElement).checked)" />
+      </SettingsRow>
+    </SettingsGroup>
 
-    <section class="settings-group">
-      <h2 class="settings-label">{{ words.whoIsLooking }}</h2>
-      <button type="button" class="settings-viewer" @click="chooseViewer">
-        <span v-show="viewerPerson" ref="viewerSlot" class="viewer-bubble"></span>
-        <SIcon v-if="!viewerPerson" name="person" />
-        <span class="flex-1">{{ viewerPerson ? `${words.iAm} ${displayName(viewerPerson)}` : words.nobody }}</span>
-        <small class="settings-hint">{{ words.changeViewer }}</small>
-      </button>
-    </section>
-
-    <section class="settings-group">
-      <h2 class="settings-label">{{ words.more }}</h2>
-      <div class="settings-links">
-        <template v-for="entry in links" :key="entry.label">
-          <a v-if="entry.href" :href="entry.href" class="btn btn-ghost btn-sm w-full justify-start">
-            <SIcon :name="entry.icon" />{{ entry.label }}
-          </a>
-          <button v-else type="button" class="btn btn-ghost btn-sm w-full justify-start" @click="entry.run?.()">
-            <SIcon :name="entry.icon" />{{ entry.label }}
-          </button>
-        </template>
-      </div>
-    </section>
-
-    <section v-if="canLink" class="settings-group">
-      <h2 class="settings-label">{{ words.links }}</h2>
-      <ul v-if="shares?.length" class="share-links">
-        <li v-for="share in shares" :key="share.id">
-          <button type="button" class="share-link-open" :title="words.linkShow" @click="showLink(share)">
-            <SIcon name="qr" />
-            <span class="flex-1">{{ share.label || words.linkNoName }}</span>
-            <small class="settings-hint">{{ created(share) }}</small>
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm btn-square" :aria-label="words.linkDelete" :title="words.linkDelete" @click="removeLink(share)">
-            <SIcon name="trash" />
-          </button>
-        </li>
-      </ul>
-      <p v-else-if="shares" class="settings-hint">{{ words.linkNone }}</p>
-      <form class="share-new" @submit.prevent="addLink">
-        <input v-model="newLabel" class="input flex-1" maxlength="80" :placeholder="words.linkFor" :aria-label="words.linkFor" />
-        <button class="btn btn-sm btn-primary" :disabled="linking"><SIcon name="link" />{{ words.linkCreate }}</button>
+    <SettingsGroup v-if="canEdit" :title="words.links" :note="words.linksHint">
+      <SettingsRow v-for="share in shares ?? []" :key="share.id" icon="link" :label="share.label || words.linkNoName" :hint="created(share)">
+        <button type="button" class="icon-btn" :aria-label="words.linkShow" :title="words.linkShow" @click="showLink(share)"><Icon name="qr" /></button>
+        <button type="button" class="icon-btn danger" :aria-label="words.linkDelete" :title="words.linkDelete" @click="removeLink(share)"><Icon name="trash" /></button>
+      </SettingsRow>
+      <p v-if="shares && !shares.length" class="set-row muted">{{ words.linkNone }}</p>
+      <form class="set-row new-link" @submit.prevent="addLink">
+        <Icon name="link" class="set-icon" />
+        <input v-model="newLabel" maxlength="80" :placeholder="words.linkFor" :aria-label="words.linkFor" />
+        <button class="btn small primary" :disabled="linking">{{ words.linkCreate }}</button>
       </form>
-      <p class="settings-hint">{{ words.linksHint }}</p>
-    </section>
+    </SettingsGroup>
 
-    <section class="settings-group">
-      <h2 class="settings-label">{{ words.language }}</h2>
-      <div class="join w-full">
-        <button
-          v-for="option in LANGS"
-          :key="option.id"
-          type="button"
-          class="btn btn-sm join-item flex-1"
-          :class="option.id === language ? 'btn-primary' : 'btn-ghost bg-base-200'"
-          :aria-pressed="option.id === language"
-          @click="changeLanguage(option.id)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
-    </section>
+    <SettingsGroup :title="words.more">
+      <SettingsRow icon="link" :label="words.findRelation" action @click="findRelation()" />
+      <SettingsRow icon="checklist" :label="words.missing" href="#/missing" />
+      <SettingsRow icon="file" :label="words.viewFile" href="#/file" />
+      <SettingsRow v-if="canEdit" icon="add-person" :label="words.addPerson" action @click="addPerson" />
+      <SettingsRow v-if="canShare()" icon="qr" :label="words.share" action @click="shareHere" />
+    </SettingsGroup>
 
-    <section class="settings-group">
-      <h2 class="settings-label">{{ words.appearance }}</h2>
-      <div class="join w-full">
-        <button
-          v-for="option in MODES"
-          :key="option.id"
-          type="button"
-          class="btn btn-sm join-item flex-1"
-          :class="option.id === theme ? 'btn-primary' : 'btn-ghost bg-base-200'"
-          :aria-pressed="option.id === theme"
-          @click="applyTheme(option.id)"
-        >
-          <SIcon :name="option.icon" />{{ words.modes[option.mode] }}
-        </button>
-      </div>
-    </section>
-
-    <section v-if="hasCauses" class="settings-group">
-      <h2 class="settings-label">{{ words.causes }}</h2>
-      <div class="join w-full">
-        <button
-          v-for="option in (['show', 'hide'] as const)"
-          :key="option"
-          type="button"
-          class="btn btn-sm join-item flex-1"
-          :class="(option === 'show') === causes ? 'btn-primary' : 'btn-ghost bg-base-200'"
-          :aria-pressed="(option === 'show') === causes"
-          @click="showCauses(option === 'show')"
-        >
-          {{ words.causesModes[option] }}
-        </button>
-      </div>
-      <p class="settings-hint">{{ words.causesHint }}</p>
-    </section>
-
-    <section class="settings-group">
-      <h2 class="settings-label">{{ words.saveTree }}</h2>
-      <div class="join w-full">
-        <button type="button" class="btn btn-sm join-item flex-1 btn-ghost bg-base-200" @click="saveTree('png')">
-          <SIcon name="download" />{{ words.savePng }}
-        </button>
-        <button type="button" class="btn btn-sm join-item flex-1 btn-ghost bg-base-200" @click="saveTree('svg')">
-          <SIcon name="download" />{{ words.saveSvg }}
-        </button>
-      </div>
-      <p class="settings-hint">{{ words.saveHint }}</p>
-    </section>
+    <GeneralSettings :account="false">
+      <SettingsRow icon="language" :label="words.language" stack>
+        <div class="segmented" role="radiogroup" :aria-label="words.language">
+          <button v-for="option in LANGS" :key="option.id" type="button" role="radio" :class="{ active: option.id === language }" :aria-checked="option.id === language" @click="changeLanguage(option.id)">
+            {{ option.label }}
+          </button>
+        </div>
+      </SettingsRow>
+      <SettingsRow icon="download" :label="words.saveTree" :hint="words.saveHint" stack>
+        <button type="button" class="btn small" @click="saveTree('png')">{{ words.savePng }}</button>
+        <button type="button" class="btn small" @click="saveTree('svg')">{{ words.saveSvg }}</button>
+      </SettingsRow>
+    </GeneralSettings>
   </div>
 </template>
+
+<style>
+.settings-list {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left));
+}
+/* Stammbaum's .link underlines; the kit's rows use the class for "can be clicked" */
+.settings-list .set-row.link { text-decoration: none; }
+.settings-list .new-link input { flex: 1; min-width: 0; min-height: 38px; padding: 6px 10px; }
+</style>
