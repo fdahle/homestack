@@ -257,14 +257,34 @@ h2.section .count { margin-left: 6px; font-size: 0.85rem; font-weight: 600; colo
 .sport-list .small-btn { margin: 0; }
 .sport-list .small-btn:disabled { opacity: 0.3; cursor: default; }
 
-/* Your foods: name, kcal, protein, a button; the same columns for the new one, the head and the list */
-.food-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+/* Your foods: the quick line (name, kcal, protein, a button), then the list, each opening its page */
 .food-row, .form > form.food-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 72px 36px; align-items: center; gap: 8px; }
 .food-row input { min-width: 0; font-variant-numeric: tabular-nums; }
 .food-row .small-btn { margin: 0; }
 .food-row .small-btn:disabled { opacity: 0.3; cursor: default; }
-.food-head { margin: 2px 0 -2px; font-size: 0.78rem; font-weight: 550; }
-.food-search { width: 100%; }
+.food-tools { display: flex; gap: 8px; }
+.food-search { flex: 1 1 0; width: auto; min-width: 0; }
+.food-sort { flex: 0 1 auto; width: auto; max-width: 60%; margin-left: auto; }
+.food-list { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; }
+.food-link { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 8px; border-radius: 10px; color: var(--text); text-decoration: none; }
+.food-link:hover, .food-link.selected { background: var(--accent-soft); }
+.food-name { min-width: 0; overflow-wrap: anywhere; }
+.food-numbers { display: flex; flex-direction: column; align-items: flex-end; flex: none; font-variant-numeric: tabular-nums; }
+.food-arrow { width: 16px; height: 16px; flex: none; color: var(--muted); }
+
+/* One food, and the label's numbers (also on a meal) */
+.food-page .field { display: flex; flex-direction: column; gap: 6px; }
+.food-page .field > span, .nutrient-fields label span { font-size: 0.82rem; color: var(--muted); font-weight: 550; }
+.portion-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 72px; gap: 8px; align-items: center; }
+.portion-row input { min-width: 0; }
+.portion-unit { padding-left: 4px; }
+.food-line { margin: 0; }
+.nutrient-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.nutrient-fields label { display: flex; flex-direction: column; gap: 4px; }
+.nutrient-fields label.sub span { padding-left: 10px; }
+.nutrient-fields input { font-variant-numeric: tabular-nums; }
+.more-nutrients summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; font-weight: 550; padding: 4px 0; }
+.more-nutrients[open] summary { margin-bottom: 8px; }
 .meal-suggest .food-plus { width: 15px; height: 15px; color: var(--muted); flex: none; }
 .meal-preview { margin: 0 0 8px; }
 .foods-link { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 18px auto 0; text-decoration: none; }

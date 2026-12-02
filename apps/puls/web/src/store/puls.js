@@ -11,7 +11,7 @@ import { api, ApiError, errorText, showToast } from '../api.js';
 import { t } from '../i18n.js';
 import { createOffline } from '../kit/offline.js';
 import { isoDate } from '../kit/util.js';
-import { dayTarget, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, slotFor } from '../lib/food.js';
+import { dayTarget, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, NUTRIENTS, onePart, slotFor } from '../lib/food.js';
 import { bySessionTime, sessionDefaults, sportOrder } from '../lib/training.js';
 import { doneDates, lastWeighIn, streak } from '../lib/habits.js';
 
@@ -120,20 +120,21 @@ export function correctMeal(id, changes) {
 
 export const liveFoods = computed(() => [...store.foods.values()].filter((f) => !f.deleted_at && f.name)
   .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })));
-const foodByKey = (name) => [...store.foods.values()].find((f) => f.name && foodKey(f.name) === foodKey(name));
+// A food of yours by name (and brand, when given), deleted ones too
+const sameFood = (name, brand) => [...store.foods.values()].find((f) => f.name && foodKey(f.name) === foodKey(name) && (brand === undefined || (f.brand || '') === brand));
 
 export const updateFood = (id, changes) => update('food', store.foods, id, changes);
 
-// A food by hand; the same name again changes that one (or brings a deleted one back)
+// A food by hand (one without a brand); the same name again changes that one (or brings a deleted one back)
 export function addFood(name, kcal = null, protein = null) {
   const clean = String(name).trim().slice(0, 120);
   if (!clean) return null;
-  const same = foodByKey(clean);
+  const same = sameFood(clean, '');
   if (same) {
     updateFood(same.id, { kcal, protein, deleted_at: null });
     return same;
   }
-  return add('food', store.foods, { name: clean, kcal, protein });
+  return add('food', store.foods, { name: clean, brand: '', basis: 'portion', unit: 'g', kcal, protein });
 }
 
 export function deleteFood(id) {
@@ -143,17 +144,20 @@ export function deleteFood(id) {
 
 // Claude's parts you don't have as foods yet (one you deleted stays deleted)
 function learnFoods(items) {
-  for (const f of foodsFromItems(items)) if (!foodByKey(f.name)) add('food', store.foods, f);
+  for (const f of foodsFromItems(items)) if (!sameFood(f.name)) add('food', store.foods, { brand: '', ...f });
 }
 
-// A meal of one part with your own numbers: that food, with them ("2 Brötchen", 300 kcal: a Brötchen is 150)
+// A meal of one part with your own numbers: that food, with them ("2 Brötchen", 300 kcal: a
+// Brötchen is 150). A food you gave a label (per 100) or a portion size stays as you made it.
 function rememberFood(meal) {
-  if (!meal || meal.deleted_at || meal.kcal == null || /[,;+\n]/.test(meal.text)) return;
-  const [f] = foodsFromItems([{ name: meal.text, kcal: meal.kcal, protein: meal.protein }]);
+  if (!meal || meal.deleted_at || meal.kcal == null || !onePart(meal.text)) return;
+  const [f] = foodsFromItems([{ ...Object.fromEntries(NUTRIENTS.map((k) => [k, meal[k] ?? null])), name: meal.text, quality: meal.quality }]);
   if (!f) return;
-  const same = foodByKey(f.name);
-  if (!same) add('food', store.foods, f);
-  else if (!same.deleted_at && (same.kcal !== f.kcal || same.protein !== f.protein)) updateFood(same.id, { kcal: f.kcal, protein: f.protein });
+  const same = sameFood(f.name);
+  if (!same) return add('food', store.foods, { brand: '', ...f });
+  if (same.deleted_at || same.basis === '100' || same.portion_amount > 0 || f.basis !== 'portion') return;
+  const changes = Object.fromEntries(NUTRIENTS.filter((k) => f[k] != null && f[k] !== (same[k] ?? null)).map((k) => [k, f[k]]));
+  if (Object.keys(changes).length) updateFood(same.id, changes);
 }
 
 // --- training ---

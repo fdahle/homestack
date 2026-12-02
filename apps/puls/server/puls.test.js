@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { openDatabase } from './db.js';
 import { estimateMeal, EstimateError, toPatch } from './estimate.js';
-import { cleanMealPatch, cleanSessionPatch, isRealDate } from './puls.js';
+import { cleanMealPatch, cleanSessionPatch, createPulsStore, isRealDate } from './puls.js';
 
 function setup() {
   const store = openDatabase(':memory:');
@@ -110,9 +110,15 @@ const fakeClient = (response) => ({ beta: { messages: { parse: async (params) =>
 
 test('an estimate becomes a meal patch: rounded and in range', async () => {
   const patch = await estimateMeal({ text: '2 Brötchen mit Käse', slot: 'breakfast' }, {
-    client: fakeClient({ stop_reason: 'end_turn', parsed_output: { kcal: 523.4, protein: 21.6, quality: 'ok', quality_note: ' viel Weißmehl ', items: [{ name: 'Brötchen', kcal: 300.4, protein: 9.6 }] } }),
+    client: fakeClient({ stop_reason: 'end_turn', parsed_output: {
+      kcal: 523.4, protein: 21.6, fat: 18.04, sat_fat: 9.96, carbs: 61.26, sugar: 4, fiber: 3.3, salt: 2.05, quality: 'ok', quality_note: ' viel Weißmehl ',
+      items: [{ name: '2 Brötchen', kcal: 300.4, protein: 9.6, fat: 2, sat_fat: 0.4, carbs: 58.2, sugar: 2, fiber: 3, salt: 1.2, quality: 'ok' }],
+    } }),
   });
-  assert.deepEqual(patch, { kcal: 520, protein: 22, quality: 'ok', quality_note: 'viel Weißmehl', items: [{ name: 'Brötchen', kcal: 300, protein: 10 }] });
+  assert.deepEqual(patch, {
+    kcal: 520, protein: 22, fat: 18, sat_fat: 10, carbs: 61.3, sugar: 4, fiber: 3.3, salt: 2.1, quality: 'ok', quality_note: 'viel Weißmehl',
+    items: [{ name: '2 Brötchen', kcal: 300, protein: 10, fat: 2, sat_fat: 0.4, carbs: 58.2, sugar: 2, fiber: 3, salt: 1.2, quality: 'ok' }],
+  });
   assert.deepEqual(toPatch({ kcal: -40, protein: 1e9, quality: 'good', quality_note: '', items: [] }).kcal, 0);
 });
 
@@ -126,7 +132,37 @@ test('your own values for parts of the meal go to Claude with it', async () => {
   let sent = null;
   const client = { beta: { messages: { parse: async (req) => { sent = req; return { stop_reason: 'end_turn', parsed_output: { kcal: 300, protein: 12, quality: 'ok', quality_note: '', items: [] } }; } } } };
   await estimateMeal({ text: '2 Brötchen mit Nutella', slot: 'breakfast', foods: [{ name: 'Brötchen', kcal: 140, protein: 5 }, { name: 'Tee', kcal: 0, protein: null }] }, { client });
-  assert.equal(sent.messages[0].content, 'Frühstück: 2 Brötchen mit Nutella\n\nMeine Werte pro Portion: Brötchen 140 kcal, 5 g Protein; Tee 0 kcal');
+  assert.equal(sent.messages[0].content, 'Frühstück: 2 Brötchen mit Nutella\n\nMeine Werte: Brötchen: 140 kcal, 5 g Protein; Tee: 0 kcal');
   await estimateMeal({ text: 'Pho', slot: 'lunch' }, { client });
   assert.equal(sent.messages[0].content, 'Mittagessen: Pho');
+});
+
+test('a database from before brands and labels gets the new columns, its foods and meals stay', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const stamps = 'created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, purged INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL';
+  db.exec(`CREATE TABLE foods (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', kcal INTEGER, protein INTEGER, ${stamps})`);
+  db.exec(`CREATE TABLE meals (id TEXT PRIMARY KEY, date TEXT NOT NULL DEFAULT '', time TEXT, slot TEXT NOT NULL DEFAULT 'snack', text TEXT NOT NULL DEFAULT '', kcal INTEGER, protein INTEGER, quality TEXT, quality_note TEXT NOT NULL DEFAULT '', items TEXT NOT NULL DEFAULT '[]', estimate TEXT NOT NULL DEFAULT 'pending', ${stamps})`);
+  const id = randomUUID();
+  db.prepare('INSERT INTO foods (id, name, kcal, protein, created_at, updated_at, seq) VALUES (?, ?, ?, ?, ?, ?, 1)').run(id, 'Brötchen', 140, 5, at, at);
+  const puls = createPulsStore(db);
+  const [food] = puls.live('food');
+  assert.deepEqual([food.name, food.kcal, food.brand, food.basis, food.unit, food.portion_amount, food.fat], ['Brötchen', 140, '', 'portion', 'g', null, null]);
+  const r = puls.sync({ since: 0, changes: [{ kind: 'food', id, base_seq: 0, patch: { brand: 'AH to go', basis: '100', unit: 'ml', portion_name: 'Flasche', portion_amount: 500, protein: 3.4, salt: 0.1, quality: 'good', updated_at: at } }] });
+  assert.deepEqual(r.rejected, []);
+  // Running it again changes nothing
+  createPulsStore(db);
+  assert.equal(puls.live('food')[0].portion_amount, 500);
+});
+
+test('food checks: basis, unit, a portion size above 0, grams to one decimal', () => {
+  const { store } = setup();
+  const bad = (fields) => store.puls.sync({ since: 0, changes: [change('food', randomUUID(), { name: 'X', ...fields })] }).rejected.map((x) => x.error);
+  assert.deepEqual(bad({ basis: 'kg' }), ['bad_basis']);
+  assert.deepEqual(bad({ unit: 'oz' }), ['bad_unit']);
+  assert.deepEqual(bad({ portion_amount: 0 }), ['bad_portion_amount']);
+  assert.deepEqual(bad({ fat: -1 }), ['bad_fat']);
+  assert.deepEqual(bad({ quality: 'great' }), ['bad_quality']);
+  const r = store.puls.sync({ since: 0, changes: [change('food', randomUUID(), { name: 'Quark', basis: '100', protein: 11.27, sugar: 4.04 })] });
+  assert.deepEqual([r.items.food[0].protein, r.items.food[0].sugar], [11.3, 4]);
 });

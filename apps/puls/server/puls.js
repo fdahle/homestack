@@ -28,8 +28,9 @@ const STAMPS = `
 const SCHEMA = `
   -- A meal: what you wrote ("2 Brötchen mit Käse, Kaffee"), when, and the estimate.
   -- date 'YYYY-MM-DD', time 'HH:MM' (local). slot: breakfast | lunch | dinner | snack.
-  -- kcal and protein (grams) are rough on purpose. quality: good | ok | poor, quality_note one
-  -- short reason. items: JSON [{ name, kcal, protein }], the parts Claude saw.
+  -- kcal and protein (grams) are rough on purpose, and so is the rest of a label (grams, NUTRIENTS:
+  -- fat, sat_fat, carbs, sugar, fiber, salt; added by addColumns). quality: good | ok | poor,
+  -- quality_note one short reason. items: JSON [{ name, kcal, protein, …NUTRIENTS, quality }], its parts.
   -- estimate: pending (not yet asked) | done (Claude) | failed | manual (typed in or corrected)
   -- | foods (added up from your foods, below).
   CREATE TABLE IF NOT EXISTS meals (
@@ -46,9 +47,11 @@ const SCHEMA = `
     estimate TEXT NOT NULL DEFAULT 'pending',${STAMPS}
   );
 
-  -- Your foods: one portion of something you eat ("Brötchen", "Gouda", "Kaffee mit Milch") with its
-  -- kcal and protein. Learned from Claude's parts and your own numbers, or added by hand; a meal
-  -- made only of foods you have gets its numbers from them (estimate 'foods').
+  -- Your foods ("Brötchen", "Gouda", "Club Sandwich" from "AH to go"): kcal, protein and the rest
+  -- of the label, for one portion (basis 'portion') or for 100 g / 100 ml (basis '100', unit g | ml).
+  -- A portion may have a name and a size (portion_name 'Stück', portion_amount 180, in the unit).
+  -- Learned from Claude's parts and your own numbers, or added by hand; a meal made only of foods
+  -- you have gets its numbers from them (estimate 'foods'). The newer columns: addColumns.
   CREATE TABLE IF NOT EXISTS foods (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL DEFAULT '',
@@ -143,7 +146,7 @@ const SCHEMA = `
 // What a row loses when it's deleted for good (the rest are numbers and dates)
 const PURGE = {
   meals: "text = '', quality_note = '', items = '[]'",
-  foods: "name = ''",
+  foods: "name = '', brand = '', portion_name = ''",
   sports: "name = ''",
   sessions: "note = '', sets = '[]'",
   measurements: 'value = NULL',
@@ -151,8 +154,35 @@ const PURGE = {
   ticks: "habit_id = ''",
 };
 
+// The rest of a food label, in grams (kcal and protein have their own columns from the start)
+export const NUTRIENTS = ['fat', 'sat_fat', 'carbs', 'sugar', 'fiber', 'salt'];
+export const BASES = ['portion', '100'];
+export const UNITS = ['g', 'ml'];
+
+// Columns that came later: added to a database made before them, with their default
+const LATER = {
+  meals: NUTRIENTS.map((n) => `${n} REAL`),
+  foods: [
+    "brand TEXT NOT NULL DEFAULT ''",
+    'quality TEXT',
+    "basis TEXT NOT NULL DEFAULT 'portion'",
+    "unit TEXT NOT NULL DEFAULT 'g'",
+    "portion_name TEXT NOT NULL DEFAULT ''",
+    'portion_amount REAL',
+    ...NUTRIENTS.map((n) => `${n} REAL`),
+  ],
+};
+
+function addColumns(db) {
+  for (const [table, columns] of Object.entries(LATER)) {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    for (const column of columns) if (!have.has(column.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+  }
+}
+
 export function createPulsStore(db) {
   db.exec(SCHEMA);
+  addColumns(db);
 
   const kinds = {
     meal: { table: 'meals', clean: cleanMealPatch, json: ['items'], out: outOf(['items']) },
@@ -308,12 +338,22 @@ export function cleanItems(items) {
   if (!Array.isArray(items) || items.length > 40) throw new BadRequest('bad_items');
   return items.map((it) => {
     if (!it || typeof it !== 'object') throw new BadRequest('bad_items');
-    return {
+    const out = {
       name: text(it.name ?? '', 'items', 120),
       kcal: int(Number.isFinite(it.kcal) ? Math.round(it.kcal) : null, 'items', 0, 20_000),
       protein: int(Number.isFinite(it.protein) ? Math.round(it.protein) : null, 'items', 0, 2000),
     };
+    // The rest of the label and the part's quality only when known (older items have neither)
+    for (const n of NUTRIENTS) if (it[n] != null) out[n] = num(Number.isFinite(it[n]) ? it[n] : NaN, 'items', 0, 2000);
+    if (it.quality != null) out.quality = oneOf(QUALITIES, it.quality, 'items');
+    return out;
   });
+}
+
+// The rest of the label in a patch: grams, one decimal, or null for unknown
+function nutrients(patch, out) {
+  for (const n of NUTRIENTS) if (n in patch) out[n] = num(patch[n], n, 0, 2000);
+  return out;
 }
 
 export function cleanMealPatch(patch) {
@@ -328,14 +368,26 @@ export function cleanMealPatch(patch) {
   if ('quality_note' in patch) out.quality_note = text(patch.quality_note, 'quality_note', 300);
   if ('items' in patch) out.items = cleanItems(patch.items);
   if ('estimate' in patch) out.estimate = oneOf(ESTIMATES, patch.estimate, 'estimate');
+  nutrients(patch, out);
   return cleanStamps(patch, out);
 }
 
 export function cleanFoodPatch(patch) {
   const out = startPatch(patch);
   if ('name' in patch) out.name = name(patch.name, 120);
+  if ('brand' in patch) out.brand = text(patch.brand, 'brand', 80).trim();
+  if ('quality' in patch) out.quality = oneOf(QUALITIES, patch.quality, 'quality', true);
+  if ('basis' in patch) out.basis = oneOf(BASES, patch.basis, 'basis');
+  if ('unit' in patch) out.unit = oneOf(UNITS, patch.unit, 'unit');
+  if ('portion_name' in patch) out.portion_name = text(patch.portion_name, 'portion_name', 40).trim();
+  if ('portion_amount' in patch) {
+    out.portion_amount = num(patch.portion_amount, 'portion_amount', 0, 5000);
+    if (out.portion_amount === 0) throw new BadRequest('bad_portion_amount');
+  }
   if ('kcal' in patch) out.kcal = int(patch.kcal, 'kcal', 0, 20_000);
-  if ('protein' in patch) out.protein = int(patch.protein, 'protein', 0, 2000);
+  // Per 100 g a label says 11,3 g: one decimal here (a meal's protein stays whole)
+  if ('protein' in patch) out.protein = num(patch.protein, 'protein', 0, 2000);
+  nutrients(patch, out);
   return cleanStamps(patch, out);
 }
 

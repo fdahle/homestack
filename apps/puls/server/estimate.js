@@ -24,11 +24,22 @@ export class EstimateError extends Error {
   }
 }
 
-const Estimate = z.object({
-  items: z.array(z.object({ name: z.string(), kcal: z.number(), protein: z.number() })),
+const Quality = z.enum(['good', 'ok', 'poor']);
+// kcal, protein and the rest of a food label (grams), for a part and for the whole meal
+const Values = {
   kcal: z.number(),
   protein: z.number(),
-  quality: z.enum(['good', 'ok', 'poor']),
+  fat: z.number(),
+  sat_fat: z.number(),
+  carbs: z.number(),
+  sugar: z.number(),
+  fiber: z.number(),
+  salt: z.number(),
+};
+const Estimate = z.object({
+  items: z.array(z.object({ name: z.string(), ...Values, quality: Quality })),
+  ...Values,
+  quality: Quality,
   quality_note: z.string(),
 });
 
@@ -36,49 +47,60 @@ const SYSTEM = `You estimate meals for a personal food log. The person writes in
 usually in German, sometimes in English or Dutch. They want it rough and quick, never exact: \
 the trend over weeks matters to them, not single grams.
 
-- Split the meal into its parts (items) and estimate kcal and protein (grams) for each, then the totals.
+- Split the meal into its parts (items) and estimate for each: kcal, and in grams protein, fat, of which \
+saturated fat (sat_fat), carbohydrates (carbs), of which sugar, fibre (fiber) and salt; then the totals.
 - Where no amount is given, assume a typical adult portion as eaten in Germany or the Netherlands. \
 "Kaffee" is black coffee unless milk or sugar is mentioned.
-- Round kcal to the nearest 10 and protein to whole grams. Never ask back; always give your best guess.
+- Round kcal to the nearest 10, protein to whole grams, the other grams to one decimal. Never ask back; \
+always give your best guess.
 - quality: how good the meal is for a healthy, active adult who runs and trains regularly.
   good = mostly whole foods, vegetables or fruit, a fair amount of protein;
   ok = an ordinary meal: some processed food, white flour, or little vegetables;
   poor = mostly sugar, sweets, fried food, alcohol, or a very large amount.
   Judge the meal as a whole and for what it is: a black coffee or water on its own is good; one piece of \
-fruit as a snack is good.
+fruit as a snack is good. Give each item a quality the same way, judged on its own.
 - quality_note: one short phrase (at most 60 characters) with the main reason, in the language the \
 person wrote in. No full sentence, no advice.
-- Item names in the person's language, short, with how many when it is more than one of it \
-("2 Brötchen", "Gouda", "Kaffee mit Milch"). An item's kcal and protein are for all of it.
-- The person may give their own values for some foods, per portion: use exactly those for these \
-parts (times how many), and estimate only the rest.`;
+- Item names in the person's language, short, with how many or how much when it is more than one \
+ordinary portion ("2 Brötchen", "150 g Quark", "Gouda", "Kaffee mit Milch"). An item's values are for all of it.
+- The person may give their own values for some foods, for one portion or for 100 g / 100 ml as noted: \
+use exactly those for these parts (times how many or how much), and estimate only the rest.`;
 
 const SLOT_NAMES = { breakfast: 'Frühstück', lunch: 'Mittagessen', dinner: 'Abendessen', snack: 'Snack' };
+const LABEL = ['fat', 'sat_fat', 'carbs', 'sugar', 'fiber', 'salt'];
+const LABEL_NAMES = { fat: 'Fett', sat_fat: 'davon gesättigt', carbs: 'Kohlenhydrate', sugar: 'davon Zucker', fiber: 'Ballaststoffe', salt: 'Salz' };
 
 const round = (v, step = 1) => Math.round(v / step) * step;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const tenth = (v) => clamp(Math.round(v * 10) / 10, 0, 2000);
+const label = (values) => Object.fromEntries(LABEL.map((n) => [n, Number.isFinite(values[n]) ? tenth(values[n]) : null]));
 
-// Claude's answer as a meal patch: whole numbers in range, a short note
+// Claude's answer as a meal patch: whole kcal and protein in range, the label to one decimal, a short note
 export function toPatch(answer) {
   return {
     kcal: clamp(round(answer.kcal, 10), 0, 20_000),
     protein: clamp(round(answer.protein), 0, 2000),
+    ...label(answer),
     quality: answer.quality,
     quality_note: String(answer.quality_note || '').trim().slice(0, 120),
     items: cleanItems((answer.items || []).slice(0, 40).map((it) => ({
       name: it.name,
       kcal: clamp(round(it.kcal), 0, 20_000),
       protein: clamp(round(it.protein), 0, 2000),
+      ...label(it),
+      quality: ['good', 'ok', 'poor'].includes(it.quality) ? it.quality : null,
     }))),
   };
 }
 
-// "Meine Werte pro Portion: Brötchen 140 kcal, 5 g Protein; …" (empty without)
+// "Meine Werte: Brötchen (1 Stück, 60 g): 140 kcal, 5 g Protein, 2 g Fett; …" (empty without).
+// The names say what the values are for (lib/food.js foodsIn).
 function ownValues(foods) {
   const known = (foods || []).filter((f) => f?.name && f.kcal != null).slice(0, 20);
   if (!known.length) return '';
-  const one = (f) => `${f.name} ${f.kcal} kcal${f.protein != null ? `, ${f.protein} g Protein` : ''}`;
-  return `\n\nMeine Werte pro Portion: ${known.map(one).join('; ')}`;
+  const grams = (f) => [['Protein', f.protein], ...LABEL.map((n) => [LABEL_NAMES[n], f[n]])].filter(([, v]) => v != null).map(([k, v]) => `${v} g ${k}`);
+  const one = (f) => `${f.name}: ${[`${f.kcal} kcal`, ...grams(f)].join(', ')}`;
+  return `\n\nMeine Werte: ${known.map(one).join('; ')}`;
 }
 
 let defaultClient = null;

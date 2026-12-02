@@ -2,10 +2,11 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
-import { QUALITY, SLOTS } from '../lib/food.js';
+import { NUTRIENTS, QUALITY, readNumber, SLOTS } from '../lib/food.js';
 import { correctMeal, deleteMeal, estimate, isEstimating, store, updateMeal } from '../store/puls.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
+import NutrientFields from '../components/NutrientFields.vue';
 
 // One meal: what you wrote, Claude's estimate and its parts, and everything to correct by
 // hand. Numbers you type win (estimate: manual). Changing the text asks Claude again,
@@ -35,6 +36,13 @@ function setNumber(key, value) {
   if (Number.isNaN(n) || n === meal.value[key]) return;
   correctMeal(props.id, { [key]: n });
 }
+
+// The rest of the label: grams with one decimal, empty is unknown
+function setNutrient(key, text) {
+  const n = readNumber(text);
+  if (n !== undefined && n !== (meal.value[key] ?? null)) correctMeal(props.id, { [key]: n });
+}
+const MORE = NUTRIENTS.slice(2);
 
 const setQuality = (q) => correctMeal(props.id, { quality: meal.value.quality === q ? null : q });
 
@@ -83,6 +91,10 @@ const source = computed(() => {
         ><span class="q-dot" :class="`q-${q}`"></span>{{ t(`quality.${q}`) }}</button>
       </div>
       <p v-if="meal.quality_note" class="quality-note">{{ meal.quality_note }}</p>
+      <details class="more-nutrients">
+        <summary>{{ t('meal.more') }}</summary>
+        <NutrientFields :values="meal" :keys="MORE" @set="setNutrient" />
+      </details>
       <ul v-if="meal.items.length" class="meal-items">
         <li v-for="(it, i) in meal.items" :key="i">
           <span class="grow">{{ it.name }}</span>

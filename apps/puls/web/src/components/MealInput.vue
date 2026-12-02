@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { t } from '../i18n.js';
-import { fromFoods, SLOTS, slotFor, suggest, suggestFoods, usual, withFood } from '../lib/food.js';
+import { foodLabel, fromFoods, portionValues, SLOTS, slotFor, suggest, suggestFoods, usual, withFood } from '../lib/food.js';
 import { addMeal, library, liveFoods, nowTime, store, today } from '../store/puls.js';
 import Icon from '../kit/components/Icon.vue';
 
@@ -83,8 +83,8 @@ function key(event) {
           </template>
           <template v-else>
             <Icon name="plus" class="food-plus" />
-            <span class="grow">{{ o.food.name }}</span>
-            <small class="muted">{{ t('meal.kcal', { n: o.food.kcal }) }}</small>
+            <span class="grow">{{ foodLabel(o.food) }}</span>
+            <small class="muted">{{ portionValues(o.food)?.kcal != null ? t('meal.kcal', { n: portionValues(o.food).kcal }) : `${t('meal.kcal', { n: o.food.kcal })} / 100 ${o.food.unit || 'g'}` }}</small>
           </template>
         </button>
       </li>

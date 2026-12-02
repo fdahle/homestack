@@ -161,13 +161,19 @@ meal(0, 'lunch', MENU.lunch[0]);
   }, stamp(date, '22:00'));
 }
 
-// --- your foods: what Claude's parts and your own numbers taught Puls, one portion each ---
+// --- your foods: what Claude's parts and your own numbers taught Puls (one portion each), and a
+// few from a package's label (per 100 g / ml, some with a portion size and a brand) ---
 
-for (const [name, kcal, protein] of [
-  ['Brötchen', 140, 5], ['Vollkornbrot', 110, 4], ['Gouda', 110, 7], ['Butter', 70, 0], ['Ei', 80, 7],
-  ['Haferflocken', 190, 7], ['Banane', 100, 1], ['Joghurt', 90, 5], ['Kaffee mit Milch', 30, 2],
-  ['Apfel', 80, 0], ['Cappuccino', 110, 6], ['Proteinriegel', 200, 20], ['Ein Bier', 210, 2],
-]) put('food', { name, kcal, protein });
+for (const [name, kcal, protein, quality] of [
+  ['Vollkornbrot', 110, 4, 'good'], ['Gouda', 110, 7, 'ok'], ['Butter', 70, 0, 'ok'], ['Ei', 80, 7, 'good'],
+  ['Haferflocken', 190, 7, 'good'], ['Banane', 100, 1, 'good'], ['Joghurt', 90, 5, 'good'], ['Kaffee mit Milch', 30, 2, 'good'],
+  ['Apfel', 80, 0, 'good'], ['Cappuccino', 110, 6, 'ok'], ['Proteinriegel', 200, 20, 'ok'], ['Ein Bier', 210, 2, 'poor'],
+]) put('food', { name, kcal, protein, quality });
+const label = (kcal, protein, fat, sat_fat, carbs, sugar, fiber, salt) => ({ kcal, protein, fat, sat_fat, carbs, sugar, fiber, salt });
+put('food', { name: 'Brötchen', basis: '100', unit: 'g', portion_name: 'Stück', portion_amount: 60, quality: 'ok', ...label(250, 8.5, 1.5, 0.3, 50, 2.5, 2.5, 1.2) });
+put('food', { name: 'Magerquark', basis: '100', unit: 'g', quality: 'good', ...label(67, 12, 0.2, 0.1, 4, 4, 0, 0.1) });
+put('food', { name: 'Milch', basis: '100', unit: 'ml', portion_name: 'Glas', portion_amount: 250, quality: 'good', ...label(64, 3.4, 3.5, 2.3, 4.8, 4.8, 0, 0.1) });
+put('food', { name: 'Club Sandwich', brand: 'AH to go', basis: '100', unit: 'g', portion_name: 'Stück', portion_amount: 180, quality: 'ok', ...label(240, 11, 11, 3, 23, 3, 2, 1.3) });
 
 // --- weight: every few days, slowly down, with the usual ups and downs ---
 

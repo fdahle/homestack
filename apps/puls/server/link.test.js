@@ -115,7 +115,7 @@ test('Claude gets your values for the parts you have, and its new parts become y
   add(store, 'food', { name: 'Brötchen', kcal: 140, protein: 5 });
   add(store, 'food', { name: 'Nutella', kcal: 100, protein: 1, deleted_at: at });
   await link.logMeal({ text: '2 Brötchen mit Nutella, 2 Kakao' });
-  assert.deepEqual(asked[0].foods, [{ name: 'Brötchen', kcal: 140, protein: 5 }]);
+  assert.deepEqual(asked[0].foods.map((f) => [f.name, f.kcal, f.protein]), [['Brötchen (1 Portion)', 140, 5]]);
   // Brötchen was there, Nutella you deleted stays deleted, Kakao is new (one cup)
   assert.deepEqual(store.puls.live('food').map((f) => [f.name, f.kcal, f.protein]).sort(), [['Brötchen', 140, 5], ['Kakao', 180, 8]]);
 });
