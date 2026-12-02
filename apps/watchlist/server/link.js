@@ -14,5 +14,5 @@ import { linkTokens, mountLink } from './kit/links.js';
 
 // episodes: () => the list for today. token: one or more, separated by spaces.
 export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', episodes }) {
-  mountLink(app, '/api/link/today', () => ({ episodes: episodes() }), { tokens: linkTokens(token) });
+  mountLink(app, '/api/link/today', () => ({ episodes: episodes() }), { tokens: linkTokens(token, { id: 'watchlist' }) });
 }

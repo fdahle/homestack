@@ -12,7 +12,9 @@ import { cleanItems } from './puls.js';
 
 const AI_MODEL = process.env.AI_MODEL || 'claude-opus-5-5';
 
-export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
+// The app's own key, else the one in homestack.env for all apps
+const aiKey = () => process.env.ANTHROPIC_API_KEY || process.env.HOMESTACK_ANTHROPIC_API_KEY || '';
+export const aiEnabled = () => Boolean(aiKey());
 
 // Why an estimate didn't work, as the frontend's error codes
 export class EstimateError extends Error {
@@ -76,7 +78,7 @@ export async function estimateMeal({ text, slot }, { client } = {}) {
   if (!client && !aiEnabled()) throw new EstimateError('ai_off');
   const meal = String(text || '').trim().slice(0, 1000);
   if (!meal) throw new EstimateError('bad_text');
-  client ??= defaultClient ??= new Anthropic({ timeout: 60_000, maxRetries: 1 });
+  client ??= defaultClient ??= new Anthropic({ apiKey: aiKey(), timeout: 60_000, maxRetries: 1 });
 
   let response;
   try {

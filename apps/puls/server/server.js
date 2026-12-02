@@ -19,13 +19,15 @@ const app = createApp({ bigBodies: ['/api/sync'] });
 const auth = createAuth({ users: store.users, cookie: 'puls_session' });
 const garmin = createGarmin({ users: store.users, puls: store.puls });
 
-// Start's card: the day and quick logging, server to server with LINK_TOKEN (link.js). Before the
-// login: the token is the key (without LINK_TOKEN these routes answer 404).
+// Start's card: the day and quick logging, server to server with LINK_TOKEN or the one from
+// HOMESTACK_LINK_SECRET (link.js, kit/links.js). Before the login: the token is the key
+// (without either, these routes answer 404).
 const link = createLink({ puls: store.puls, target: store.target, estimate: (meal) => estimateMeal(meal), aiOn: aiEnabled });
-mountLink(app, '/api/link/today', () => link.card());
-mountLinkAction(app, '/api/link/meal', (req) => link.logMeal(req.body));
-mountLinkAction(app, '/api/link/habit', (req) => link.tickHabit(req.body));
-mountLinkAction(app, '/api/link/weight', (req) => link.logWeight(req.body));
+const linkAs = { id: 'puls' };
+mountLink(app, '/api/link/today', () => link.card(), linkAs);
+mountLinkAction(app, '/api/link/meal', (req) => link.logMeal(req.body), linkAs);
+mountLinkAction(app, '/api/link/habit', (req) => link.tickHabit(req.body), linkAs);
+mountLinkAction(app, '/api/link/weight', (req) => link.logWeight(req.body), linkAs);
 
 // Login, logout, /api/me; everything under /api after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api'] });
@@ -100,7 +102,7 @@ app.use(errorHandler((err, req, res) => {
 
 await auth.ensureAdmin();
 garmin.start();
-app.listen(PORT, () => console.log(`Puls listening on :${PORT} (data in ${DATA_DIR})${aiEnabled() ? '' : ', meal estimates off (no ANTHROPIC_API_KEY)'}`));
+app.listen(PORT, () => console.log(`Puls listening on :${PORT} (data in ${DATA_DIR})${aiEnabled() ? '' : ', meal estimates off (no ANTHROPIC_API_KEY or HOMESTACK_ANTHROPIC_API_KEY)'}`));
 
 const emptyTrash = () => {
   try {

@@ -19,7 +19,9 @@ const MAX_POSTS_PER_WEEK = 14;
 const LANGUAGES = (process.env.READ_LANGUAGES || 'en,de').split(',').map((l) => l.trim().toLowerCase());
 const AI_MODEL = process.env.AI_MODEL || 'claude-opus-5-5';
 
-export const aiEnabled = Boolean(process.env.ANTHROPIC_API_KEY);
+// The app's own key, else the one in homestack.env for all apps
+const AI_KEY = process.env.ANTHROPIC_API_KEY || process.env.HOMESTACK_ANTHROPIC_API_KEY || '';
+export const aiEnabled = Boolean(AI_KEY);
 
 // --- which linked sites can be blogs at all ---
 
@@ -143,7 +145,7 @@ async function askClaude(wish) {
     '\nSuggest 12 blogs.',
   ].join('\n');
 
-  const client = new Anthropic();
+  const client = new Anthropic({ apiKey: AI_KEY });
   const response = await client.beta.messages.parse({
     model: AI_MODEL,
     max_tokens: 16000,

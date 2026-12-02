@@ -24,7 +24,7 @@ export { sameSecret };
 // people: () => the list (store.linkPeople). today: () => the overview (store.linkToday).
 // token: one or more, separated by spaces.
 export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', people, today }) {
-  const tokens = linkTokens(token);
+  const tokens = linkTokens(token, { id: 'stammtisch' });
   mountLink(app, '/api/link/people', () => ({ people: people() }), { tokens });
   mountLink(app, '/api/link/today', () => today(), { tokens });
 }

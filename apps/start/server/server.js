@@ -35,6 +35,6 @@ app.use(errorHandler((err, req, res) => {
 }));
 
 await auth.ensureAdmin();
-if (!targets.length) console.warn('No app set up for "Heute" (TODO_LINK_TOKEN, STAMMTISCH_LINK_TOKEN, …): Start shows the apps only.');
+if (!targets.length) console.warn('No app set up for "Heute" (HOMESTACK_LINK_SECRET, or TODO_LINK_TOKEN, STAMMTISCH_LINK_TOKEN, …): Start shows the apps only.');
 else console.log(`Heute from: ${targets.map((t) => t.name).join(', ')}`);
 app.listen(PORT, () => console.log(`Start listening on :${PORT}`));

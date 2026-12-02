@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 // The other homestack apps this server knows of, so its pages can link to them: the app
 // switcher in the settings, "Als Aufgabe" in Notizbuch, "Als Notiz" in To-do. None of it
@@ -52,14 +52,34 @@ export const homestackApps = () => (cached ??= parseApps(process.env.HOMESTACK_A
 //   the app asked:   LINK_TOKEN="<one token per app that may ask, separated by spaces>"
 //   the app asking:  <APP>_URL=http://<container>:3000   <APP>_LINK_TOKEN=<its token>
 //
-// Without LINK_TOKEN the link routes aren't there (404); a missing or wrong token gets a 401.
+// Without a token the link routes aren't there (404); a missing or wrong token gets a 401.
 // They come before the login, so the token is the only key: make it long (openssl rand -hex 32).
+//
+// On a server that runs several apps, one secret in homestack.env does instead, for all of them:
+//
+//   HOMESTACK_LINK_SECRET=<openssl rand -hex 32>
+//
+// Each app's token is derived from it (linkToken: the same secret and app name give the same
+// token on both sides), and an app listed in HOMESTACK_APPS is asked at its container,
+// http://<app>:3000. So a new app needs no token of its own. An app's own LINK_TOKEN,
+// <APP>_LINK_TOKEN and <APP>_URL still win, e.g. for an app that runs on its own.
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
 // Same length either way, so the comparison takes the same time whatever was sent
 export const sameSecret = (a, b) => timingSafeEqual(digest(a), digest(b));
 
-export const linkTokens = (value = process.env.LINK_TOKEN) => String(value || '').split(/[\s,]+/).filter(Boolean);
+// The token an app is asked with, derived from HOMESTACK_LINK_SECRET
+export const linkToken = (secret, id) => createHmac('sha256', String(secret)).update(`homestack-link:${id}`).digest('hex');
+const linkSecret = (env) => String(env.HOMESTACK_LINK_SECRET || '').trim();
+
+// The tokens this app (`id`) is asked with: its own LINK_TOKEN (one or more, separated by
+// spaces), else the one derived from HOMESTACK_LINK_SECRET, else none (the routes are off)
+export function linkTokens(value = process.env.LINK_TOKEN, { id, env = process.env } = {}) {
+  const own = String(value || '').split(/[\s,]+/).filter(Boolean);
+  if (own.length || !id) return own;
+  const secret = linkSecret(env);
+  return secret ? [linkToken(secret, id)] : [];
+}
 
 // The token check and the answer, for GET and POST alike
 function linkRoute(tokens, handler) {
@@ -77,25 +97,31 @@ function linkRoute(tokens, handler) {
   };
 }
 
-// GET `path` for other apps: handler(req) → the JSON answer (may be async; throw for a 4xx/5xx)
-export function mountLink(app, path, handler, { tokens = linkTokens() } = {}) {
+// GET `path` for other apps: handler(req) → the JSON answer (may be async; throw for a 4xx/5xx).
+// `id` is this app's name (APP_IDS), for the token from HOMESTACK_LINK_SECRET.
+export function mountLink(app, path, handler, { id, tokens = linkTokens(undefined, { id }) } = {}) {
   app.get(path, linkRoute(tokens, handler));
 }
 
 // POST `path` for other apps that write here (Start logging a meal in Puls): the same token,
 // a small JSON body (req.body, {} without one). handler(req) → the JSON answer, as for GET.
 // The app's own checks apply: throw a BadRequest for what it can't take.
-export function mountLinkAction(app, path, handler, { tokens = linkTokens() } = {}) {
+export function mountLinkAction(app, path, handler, { id, tokens = linkTokens(undefined, { id }) } = {}) {
   app.post(path, linkRoute(tokens, (req) => {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) req.body = {};
     return handler(req);
   }));
 }
 
-// Another app to ask: { enabled, name, url, token } from <PREFIX>_URL and <PREFIX>_LINK_TOKEN
+// Another app to ask: { enabled, name, url, token } from <PREFIX>_URL and <PREFIX>_LINK_TOKEN;
+// with HOMESTACK_LINK_SECRET, an app listed in HOMESTACK_APPS (the prefix is its name in capitals)
+// is asked at its container with the derived token, unless those two say otherwise
 export function linkTarget(prefix, name, env = process.env) {
-  const url = String(env[`${prefix}_URL`] || '').trim().replace(/\/+$/, '');
-  const token = String(env[`${prefix}_LINK_TOKEN`] || '').trim();
+  const id = prefix.toLowerCase();
+  const secret = linkSecret(env);
+  const listed = Boolean(secret) && parseApps(env.HOMESTACK_APPS, () => {}).some((a) => a.id === id);
+  const url = String(env[`${prefix}_URL`] || (listed ? `http://${id}:3000` : '')).trim().replace(/\/+$/, '');
+  const token = String(env[`${prefix}_LINK_TOKEN`] || (listed ? linkToken(secret, id) : '')).trim();
   return { enabled: Boolean(url && token), name, url, token };
 }
 
@@ -117,7 +143,7 @@ export async function askLink(target, path, { fetch = globalThis.fetch, timeoutM
   } catch (err) {
     throw new Error(`${target.name} can't be reached at ${target.url} (${err.cause?.code || err.name || err.message})`, { cause: err });
   }
-  if (res.status === 401) throw new Error(`${target.name} rejected the link token: it isn't in its LINK_TOKEN.`);
+  if (res.status === 401) throw new Error(`${target.name} rejected the link token: it isn't in its LINK_TOKEN (or the two apps have different HOMESTACK_LINK_SECRETs).`);
   if (res.status === 404 && !res.headers.get('content-type')?.includes('json')) throw new Error(`${target.name} answered 404: wrong address?`);
   let data = null;
   try {
@@ -125,7 +151,7 @@ export async function askLink(target, path, { fetch = globalThis.fetch, timeoutM
   } catch {
     // below
   }
-  if (res.status === 404 && data?.error === 'not_found') throw new Error(`${target.name} has no LINK_TOKEN set up (or is too old for this link).`);
+  if (res.status === 404 && data?.error === 'not_found') throw new Error(`${target.name} has no LINK_TOKEN (or HOMESTACK_LINK_SECRET) set up, or is too old for this link.`);
   if (!res.ok) {
     const code = typeof data?.error === 'string' ? data.error : null;
     throw Object.assign(new Error(`${target.name} answered with HTTP ${res.status}${code ? ` (${code})` : ''}.`), { status: res.status, code });

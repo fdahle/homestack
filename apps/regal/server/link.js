@@ -13,5 +13,5 @@ import { linkTokens, mountLink } from './kit/links.js';
 
 // books: () => the list (store.readingNow). token: one or more, separated by spaces.
 export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', books }) {
-  mountLink(app, '/api/link/today', () => ({ books: books() }), { tokens: linkTokens(token) });
+  mountLink(app, '/api/link/today', () => ({ books: books() }), { tokens: linkTokens(token, { id: 'regal' }) });
 }

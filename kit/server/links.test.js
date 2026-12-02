@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askLink, linkTarget, linkTokens, mountLink, mountLinkAction, parseApps } from './links.js';
+import { askLink, linkTarget, linkToken, linkTokens, mountLink, mountLinkAction, parseApps } from './links.js';
 import { createApp, errorHandler } from './http.js';
 import { BadRequest } from './errors.js';
 
@@ -81,6 +81,58 @@ test('askLink: the answer, or an error in plain words', async () => {
     await assert.rejects(askLink({ ...good, url: 'http://127.0.0.1:1' }, '/x'), /can't be reached/);
   } finally {
     s.close();
+  }
+});
+
+// --- one secret for all links ---
+
+const SECRET = 'test-secret-not-a-real-one';
+const APPS = 'puls=https://fitness.example.org todo=https://tasks.example.org';
+
+test('the shared secret gives each app a token of its own, the same on both sides', () => {
+  const env = { HOMESTACK_LINK_SECRET: SECRET, HOMESTACK_APPS: APPS };
+  const asked = linkTokens('', { id: 'puls', env });
+  const asking = linkTarget('PULS', 'Puls', env);
+  assert.deepEqual(asked, [asking.token]);
+  assert.equal(asking.url, 'http://puls:3000');
+  assert.equal(asking.enabled, true);
+  assert.equal(asking.token, linkToken(SECRET, 'puls'));
+  assert.notEqual(linkToken(SECRET, 'puls'), linkToken(SECRET, 'todo'));
+  assert.notEqual(linkToken(SECRET, 'puls'), linkToken('another-secret', 'puls'));
+  assert.match(asking.token, /^[0-9a-f]{64}$/);
+});
+
+test("the app's own tokens and address win over the shared secret", () => {
+  const env = { HOMESTACK_LINK_SECRET: SECRET, HOMESTACK_APPS: APPS, PULS_URL: 'http://elsewhere:4000/', PULS_LINK_TOKEN: 'own' };
+  assert.deepEqual(linkTarget('PULS', 'Puls', env), { enabled: true, name: 'Puls', url: 'http://elsewhere:4000', token: 'own' });
+  assert.deepEqual(linkTokens('own other', { id: 'puls', env }), ['own', 'other']);
+});
+
+test('the shared secret asks only apps listed in HOMESTACK_APPS, and needs to know who is asked', () => {
+  const env = { HOMESTACK_LINK_SECRET: SECRET, HOMESTACK_APPS: APPS };
+  assert.equal(linkTarget('STAMMTISCH', 'Stammtisch', env).enabled, false);
+  assert.equal(linkTarget('PULS', 'Puls', { HOMESTACK_APPS: APPS }).enabled, false);
+  assert.deepEqual(linkTokens('', { env }), []);
+  assert.deepEqual(linkTokens('', { id: 'puls', env: { HOMESTACK_APPS: APPS } }), []);
+});
+
+test('a link mounted with its id answers the token from the shared secret', async () => {
+  const before = process.env.HOMESTACK_LINK_SECRET;
+  process.env.HOMESTACK_LINK_SECRET = SECRET;
+  const app = createApp();
+  mountLink(app, '/api/link/hello', () => ({ hello: 'you' }), { id: 'puls' });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  try {
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const target = linkTarget('PULS', 'Puls', { HOMESTACK_LINK_SECRET: SECRET, HOMESTACK_APPS: APPS, PULS_URL: url });
+    assert.deepEqual(await askLink(target, '/api/link/hello'), { hello: 'you' });
+    await assert.rejects(askLink({ ...target, token: linkToken(SECRET, 'todo') }, '/api/link/hello'), /rejected the link token/);
+  } finally {
+    server.close();
+    if (before === undefined) delete process.env.HOMESTACK_LINK_SECRET;
+    else process.env.HOMESTACK_LINK_SECRET = before;
   }
 });
 

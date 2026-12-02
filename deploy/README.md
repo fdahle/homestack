@@ -145,11 +145,7 @@ Every app's `docker-compose.yml` reads it, if it's there. After changing it, `ho
 
 ## Apps that talk to each other
 
-Some apps fetch data from each other directly, container to container, never through nginx or Authelia. They meet on a shared Docker network, made once:
-
-```sh
-docker network create homestack
-```
+Some apps fetch data from each other directly, container to container, never through nginx or Authelia. They meet on a shared Docker network, `homestack`, which `homestack-deploy` creates when it's missing (by hand: `docker network create homestack`).
 
 Each app that takes part joins it in its `docker-compose.override.yml` (next to its `docker-compose.yml`, ignored by git):
 
@@ -162,9 +158,19 @@ networks:
     external: true
 ```
 
-The apps then reach each other by container name, e.g. `http://stammtisch:3000`. Each app that asks has its own token, which the asked app lists in its `LINK_TOKEN` (several separated by spaces), so one can be replaced without the others ([kit](../kit/README.md#the-other-apps)). `node try.mjs todo stammtisch` links them locally with fresh tokens.
+The override stays the app's own, so an app also runs on its own, without the network.
 
-| Link | Settings |
+The apps then reach each other by container name, e.g. `http://stammtisch:3000`, each with a secret token. **The simple way: one secret for all links**, in `homestack.env`:
+
+```sh
+HOMESTACK_LINK_SECRET=<openssl rand -hex 32>
+```
+
+Every app derives the token it is asked with from it, and an app listed in `HOMESTACK_APPS` is asked at `http://<app>:3000`. That's all: every link in the table below works, and a new app is linked once it's in `HOMESTACK_APPS` and on the network. An app's own settings from the table still win over the secret.
+
+**Or a token per link**, set by hand as in the table: each app that asks has its own token, which the asked app lists in its `LINK_TOKEN` (several separated by spaces), so one can be replaced without the others ([kit](../kit/README.md#the-other-apps)). Mix the two only per app: an app with its own `LINK_TOKEN` takes only those tokens, not the one from the secret. `node try.mjs todo stammtisch` links them locally with fresh tokens.
+
+| Link | Settings, without `HOMESTACK_LINK_SECRET` |
 |---|---|
 | To-do offers your friends from Stammtisch for `@Anna`; a friend's page in Stammtisch lists their tasks | To-do: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN=<A>`, `LINK_TOKEN=<B>`. Stammtisch: `LINK_TOKEN=<Fernweh's> <A>`, `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<B>` ([Stammtisch's README](../apps/stammtisch/README.md#to-do)) |
 | Start's *Heute* asks To-do, Stammtisch, Watchlist, Regal, Checkpoint and Puls what's due today; in Puls's card it also logs meals, habits and weight | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`TODO_`, `STAMMTISCH_`, `WATCHLIST_`, `REGAL_`, `CHECKPOINT_`, `PULS_`); the addresses default to `http://<app>:3000`. All seven join the network ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |

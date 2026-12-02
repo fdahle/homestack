@@ -14,5 +14,5 @@ import { linkTokens, mountLink } from './kit/links.js';
 
 // games: () => the list (store.playingNow). token: one or more, separated by spaces.
 export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', games }) {
-  mountLink(app, '/api/link/today', () => ({ games: games() }), { tokens: linkTokens(token) });
+  mountLink(app, '/api/link/today', () => ({ games: games() }), { tokens: linkTokens(token, { id: 'checkpoint' }) });
 }

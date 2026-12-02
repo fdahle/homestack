@@ -22,6 +22,8 @@ all=0
 exec 9>/run/lock/homestack-deploy.lock
 flock 9
 mkdir -p "$STATE_DIR"
+# The network the apps that talk to each other meet on (README.md#apps-that-talk-to-each-other)
+docker network inspect homestack >/dev/null 2>&1 || docker network create homestack >/dev/null
 
 owner=$(stat -c %U "$REPO")
 owner_home=$(getent passwd "$owner" | cut -d: -f6)

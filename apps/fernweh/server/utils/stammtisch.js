@@ -15,7 +15,7 @@
 import db from '../db.js'
 import { saveMarker } from './markers.js'
 import { transaction } from './transaction.js'
-import { homestackApps } from '../kit/links.js'
+import { homestackApps, linkTarget } from '../kit/links.js'
 
 export const FRIENDS_COLLECTION = 'Freunde'
 const FRIENDS_COLOR = '#b2482a' // Stammtisch's terracotta
@@ -24,8 +24,8 @@ const LAST_SYNC_KEY = 'stammtisch_last_sync'
 const COLLECTION_KEY = 'stammtisch_collection_id'
 
 export function stammtischConfig(env = process.env) {
-  const url = String(env.STAMMTISCH_URL || '').trim().replace(/\/+$/, '')
-  const token = String(env.STAMMTISCH_LINK_TOKEN || '').trim()
+  // STAMMTISCH_URL and STAMMTISCH_LINK_TOKEN, or HOMESTACK_LINK_SECRET with Stammtisch in HOMESTACK_APPS
+  const { url, token } = linkTarget('STAMMTISCH', 'Stammtisch', env)
   // Stammtisch in the browser: STAMMTISCH_PUBLIC_URL, else its address in HOMESTACK_APPS
   const listed = env === process.env ? homestackApps().find((a) => a.id === 'stammtisch')?.url : null
   const publicUrl = String(env.STAMMTISCH_PUBLIC_URL || '').trim().replace(/\/+$/, '') || listed || null
@@ -57,7 +57,7 @@ export async function fetchStammtischPeople({ url, token }, { fetch = globalThis
   } catch (err) {
     throw new Error(`Stammtisch can’t be reached at ${url} (${err.cause?.code || err.cause?.errors?.[0]?.code || err.message})`, { cause: err })
   }
-  if (res.status === 401) throw new Error('Stammtisch rejected the link token: STAMMTISCH_LINK_TOKEN differs from Stammtisch’s.')
+  if (res.status === 401) throw new Error('Stammtisch rejected the link token: STAMMTISCH_LINK_TOKEN differs from Stammtisch’s LINK_TOKEN (or the two have different HOMESTACK_LINK_SECRETs).')
   if (res.status === 404) throw new Error('Stammtisch has no link token set up (or STAMMTISCH_URL points elsewhere).')
   if (!res.ok) throw new Error(`Stammtisch answered with HTTP ${res.status}.`)
   let data

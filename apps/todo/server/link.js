@@ -17,7 +17,7 @@ import { localDate } from './db.js';
 
 // store: from openDatabase(). token: one or more, separated by spaces.
 export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '', today = localDate }) {
-  const tokens = linkTokens(token);
+  const tokens = linkTokens(token, { id: 'todo' });
 
   mountLink(app, '/api/link/tasks', (req) => {
     const person = Number(req.query.person);
