@@ -31,7 +31,7 @@ access_control:
         - comics.fdahle.de
         - read.fdahle.de
         - backlog.fdahle.de
-        - health.fdahle.de
+        - fitness.fdahle.de
       resources:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
       policy: bypass
@@ -61,7 +61,7 @@ access_control:
         - tasks.fdahle.de
         - notes.fdahle.de
         - places.fdahle.de
-        - health.fdahle.de
+        - fitness.fdahle.de
       subject: 'group:admin'
       policy: two_factor
 

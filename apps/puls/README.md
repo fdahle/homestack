@@ -79,7 +79,7 @@ npm run dev:web           # Vite on :5175 with hot reload
 npm test
 ```
 
-Or from the top of the repository: `node try.mjs puls`, or `node try.mjs puls --sample` with sample data (`scripts/sample.js`: eight weeks of training, two weeks of meals, weights and habits). Docker: `docker compose up -d --build` (port 3075 on 127.0.0.1, data in the volume `puls-data`). nginx: `deploy/health.fdahle.de.conf`. Behind Authelia it is in the two-factor group like To-do and Notizbuch (`deploy/authelia.yml`).
+Or from the top of the repository: `node try.mjs puls`, or `node try.mjs puls --sample` with sample data (`scripts/sample.js`: eight weeks of training, two weeks of meals, weights and habits). Docker: `docker compose up -d --build` (port 3075 on 127.0.0.1, data in the volume `puls-data`). nginx: `deploy/fitness.fdahle.de.conf`. Behind Authelia it is in the two-factor group like To-do and Notizbuch (`deploy/authelia.yml`).
 
 | Setting | |
 |---|---|
