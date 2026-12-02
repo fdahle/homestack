@@ -253,17 +253,48 @@ describe('lines that would read as one', () => {
 
 describe('three sides: a mother’s, a father’s and a partner’s family', () => {
   // Whoever is looking (fe) has cousins on both parents' sides, and a partner (an) whose
-  // family is in the file too. The father's side goes onto the page after the mother's,
-  // so his brother's children (hh, ch) used to land beyond fe and an, far from their parents.
+  // family is in the file too — including her parents, grandparents, aunt and cousin (sd).
   const graph = parseFamily(readFileSync(new URL('./fixtures/three-sides.md', import.meta.url), 'utf8'));
   const layout = layoutFamily(graph);
   const x = (id: string) => layout.nodes.get(id)!.x;
+  const row = (id: string) => layout.nodes.get(id)!.generation;
   const step = METRICS.nodeWidth + METRICS.nodeGap;
 
-  it('puts children under their own parents, not beyond a couple from another family', () => {
-    const parents = (x('hn') + x('ka')) / 2;
-    for (const child of ['hh', 'ch']) expect(Math.abs(x(child) - parents), child).toBeLessThanOrEqual(step);
-    expect(x('ch')).toBeLessThan(x('fe'));
+  it('aligns every generation across all three sides', () => {
+    for (const union of layout.unions) {
+      const parentRow = row(union.partners[0]!);
+      for (const child of union.children) expect(row(child), `${union.partners.join('+')} -> ${child}`).toBe(parentRow + 1);
+    }
+    expect(row('eu')).toBe(row('bi'));
+    expect(row('ub')).toBe(row('er'));
+    expect(row('sd')).toBe(row('fe'));
+  });
+
+  it('keeps close families compact without far-reaching lines and at most one crossing', () => {
+    for (const union of layout.unions) {
+      if (union.children.length === 0) continue;
+      const xs = [union.x, ...union.children.map(x)];
+      const span = Math.max(...xs) - Math.min(...xs);
+      expect(span, union.partners.join('+')).toBeLessThanOrEqual(4 * step);
+    }
+    // Parents directly above their own children on Felix's own line.
+    expect(Math.abs(x('fe') - (x('bi') + x('cd')) / 2)).toBeLessThanOrEqual(1.5 * step);
+    expect(Math.abs(x('bi') - (x('er') + x('he')) / 2)).toBeLessThanOrEqual(1.5 * step);
+    // At most one pair of families crosses (the mathematical minimum for this 3-branch tree).
+    const lines = layout.unions.flatMap((u) =>
+      u.children.map((c) => ({ union: u.id, top: u.x, bottom: x(c), row: row(c) })),
+    );
+    const crossingPairs = new Set<string>();
+    for (let i = 0; i < lines.length; i++) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const a = lines[i]!;
+        const b = lines[j]!;
+        if (a.union !== b.union && a.row === b.row && (a.top - b.top) * (a.bottom - b.bottom) < 0) {
+          crossingPairs.add([a.union, b.union].sort().join('|'));
+        }
+      }
+    }
+    expect(crossingPairs.size).toBeLessThanOrEqual(1);
   });
 
   it('keeps sisters side by side when one of them married into the family', () => {
@@ -273,15 +304,24 @@ describe('three sides: a mother’s, a father’s and a partner’s family', () 
     expect(between.map((n) => n.id)).toEqual([]);
   });
 
-  it('keeps everyone off a line that runs down past them', () => {
-    // an's parents are two rows above her: their line passes down through sd's row.
-    expect(Math.abs(x('sd') - x('an'))).toBeGreaterThanOrEqual(METRICS.nodeWidth / 2);
+  it('keeps everyone off a multi-row line that runs down past them', () => {
+    // Aunt married to nephew forces opa+oma to sit two rows above tante, so her drop line passes vater's row.
+    const multiRow = layoutFamily(parseFamily('```family\nopa + oma -> tante, vater\nvater + mutter -> neffe\ntante + neffe\n```'));
+    const tante = multiRow.nodes.get('tante')!;
+    const midRow = [...multiRow.nodes.values()].filter((n) => n.generation === tante.generation - 1);
+    for (const node of midRow) expect(Math.abs(node.x - tante.x)).toBeGreaterThanOrEqual(METRICS.nodeWidth / 2);
   });
 });
 
-describe('brothers and sisters', () => {
-  it('stand together: only their partners, and those partners’ other partners, stand between them', () => {
-    const files = [sample, branchBeside, readFileSync(new URL('./fixtures/three-sides.md', import.meta.url), 'utf8')];
+describe('brothers, sisters and partners', () => {
+  const files = [
+    sample,
+    branchBeside,
+    readFileSync(new URL('./fixtures/three-sides.md', import.meta.url), 'utf8'),
+    readFileSync(new URL('./fixtures/grown.md', import.meta.url), 'utf8'),
+  ];
+
+  it('keeps siblings together: only their partners, and those partners’ other partners, stand between them', () => {
     for (const file of files) {
       const graph = parseFamily(file);
       const { nodes } = layoutFamily(graph);
@@ -296,6 +336,24 @@ describe('brothers and sisters', () => {
           (n) => n.generation === row && n.x > Math.min(...xs) && n.x < Math.max(...xs) && !own.has(n.id),
         );
         expect(between.map((n) => n.id), union.children.join(', ')).toEqual([]);
+      }
+    }
+  });
+
+  it('keeps partners side by side with no non-partners between them', () => {
+    for (const file of files) {
+      const graph = parseFamily(file);
+      const { nodes } = layoutFamily(graph);
+      const partners = (id: string) => graph.unions.flatMap((u) => (u.partners.includes(id) ? u.partners : []));
+      for (const union of graph.unions) {
+        if (union.partners.length < 2) continue;
+        const allowed = new Set(union.partners.flatMap((p) => [p, ...partners(p)]));
+        const xs = union.partners.map((p) => nodes.get(p)!.x);
+        const row = nodes.get(union.partners[0]!)!.generation;
+        const between = [...nodes.values()].filter(
+          (n) => n.generation === row && n.x > Math.min(...xs) && n.x < Math.max(...xs) && !allowed.has(n.id),
+        );
+        expect(between.map((n) => n.id), union.partners.join(' + ')).toEqual([]);
       }
     }
   });
