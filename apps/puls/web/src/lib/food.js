@@ -16,7 +16,7 @@ export function slotFor(time) {
 // The same meal written twice is one entry in the library: "2 Brötchen mit Käse" = "2 brötchen mit käse."
 export const mealKey = (text) => String(text || '').toLowerCase().normalize('NFC').replace(/\s+/g, ' ').trim().replace(/[.,;!]+$/, '').trim();
 
-const estimated = (m) => !m.deleted_at && m.kcal != null && (m.estimate === 'done' || m.estimate === 'manual');
+const estimated = (m) => !m.deleted_at && m.kcal != null && ['done', 'manual', 'foods'].includes(m.estimate);
 
 // The meals you logged before, each once: the latest numbers, how often, last eaten, and in
 // which slot most often. → [{ key, text, kcal, protein, quality, quality_note, items, estimate, uses, last, slot }]
@@ -66,6 +66,139 @@ export function usual(library, slot, limit = 4) {
 export const fromLibrary = (e) => ({
   kcal: e.kcal, protein: e.protein, quality: e.quality, quality_note: e.quality_note || '', items: e.items || [], estimate: e.estimate,
 });
+
+// --- your foods: one portion each, to put meals together from ---
+//
+// A meal is parts separated by commas, "+" or new lines ("Brötchen, Gouda, Kaffee"); a part that
+// isn't a food of yours is split once more at "mit", "und", "&" ("Brötchen mit Gouda"). A part
+// may start with how many ("2 Brötchen", "2x Ei", "½ Avocado"), which multiplies the food. An
+// amount with a unit ("200 g Quark") is part of the name: that's a food of its own.
+
+export const foodKey = mealKey;
+
+const FRACTIONS = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+const AMOUNT = /^(\d+(?:[.,]\d+)?|\d+\/\d+|[½¼¾⅓⅔])\s*(?:x|×)?\s+(\S.*)$/i;
+const UNIT = /^(g|gr|gramm|kg|ml|cl|l|liter|el|tl|stk\.?|stück|scheiben?|gläser|glas|tassen?|schüsseln?|portionen?|becher|dosen?|handvoll|prisen?)\b/i;
+const PARTS = /[,;+\n]/;
+const JOINS = /\s+(?:und|mit|and|with|en|met|&)\s+/i;
+
+const number = (raw) => {
+  if (FRACTIONS[raw]) return FRACTIONS[raw];
+  if (raw.includes('/')) {
+    const [a, b] = raw.split('/').map(Number);
+    return b ? a / b : NaN;
+  }
+  return Number(raw.replace(',', '.'));
+};
+
+// "2 Brötchen" → { count: 2, name: 'Brötchen' }; without an amount (or with a unit) count is 1
+export function parseAmount(part) {
+  const text = String(part || '').trim();
+  const m = AMOUNT.exec(text);
+  if (!m || UNIT.test(m[2])) return { count: 1, name: text };
+  const count = number(m[1]);
+  if (!(count > 0 && count <= 20)) return { count: 1, name: text };
+  return { count, name: m[2].trim() };
+}
+
+const foodMap = (foods) => new Map(foods.filter((f) => !f.deleted_at && f.name && f.kcal != null).map((f) => [foodKey(f.name), f]));
+
+function matchPart(part, byKey) {
+  const scaled = (food, count) => ({
+    name: part,
+    kcal: Math.round(food.kcal * count),
+    protein: food.protein == null ? null : Math.round(food.protein * count),
+  });
+  const whole = byKey.get(foodKey(part));
+  if (whole) return scaled(whole, 1);
+  const { count, name } = parseAmount(part);
+  const food = count !== 1 ? byKey.get(foodKey(name)) : null;
+  return food ? scaled(food, count) : null;
+}
+
+// A meal from your foods when every part of it is one: → { kcal, protein, items } or null
+export function fromFoods(text, foods) {
+  const byKey = foodMap(foods);
+  if (!byKey.size) return null;
+  const items = [];
+  for (const piece of String(text || '').split(PARTS).map((p) => p.trim()).filter(Boolean)) {
+    const whole = matchPart(piece, byKey);
+    if (whole) {
+      items.push(whole);
+      continue;
+    }
+    const subs = piece.split(JOINS).map((p) => p.trim()).filter(Boolean);
+    if (subs.length < 2) return null;
+    for (const sub of subs) {
+      const found = matchPart(sub, byKey);
+      if (!found) return null;
+      items.push(found);
+    }
+  }
+  if (!items.length) return null;
+  const protein = items.some((it) => it.protein != null) ? items.reduce((s, it) => s + (it.protein || 0), 0) : null;
+  return { kcal: items.reduce((s, it) => s + it.kcal, 0), protein, items };
+}
+
+// The foods in a meal's parts (Claude's, or yours), one portion each: "2 Brötchen" with 280 kcal
+// is a Brötchen with 140. → [{ name, kcal, protein }], each name once
+export function foodsFromItems(items) {
+  const out = new Map();
+  for (const it of items || []) {
+    if (!it?.name || it.kcal == null) continue;
+    const { count, name } = parseAmount(it.name);
+    const key = foodKey(name);
+    if (!key || out.has(key)) continue;
+    out.set(key, {
+      name: name.replace(/[.,;!]+$/, '').trim(),
+      kcal: Math.round(it.kcal / count),
+      protein: it.protein == null ? null : Math.round(it.protein / count),
+    });
+  }
+  return [...out.values()];
+}
+
+// Your foods that are parts of a meal, for Claude to use your numbers for them → [{ name, kcal, protein }]
+export function foodsIn(text, foods, limit = 20) {
+  const byKey = foodMap(foods);
+  const found = new Map();
+  for (const piece of String(text || '').split(PARTS)) {
+    for (const part of [piece, ...piece.split(JOINS)]) {
+      for (const key of [foodKey(part), foodKey(parseAmount(part).name)]) {
+        const f = byKey.get(key);
+        if (f) found.set(key, { name: f.name, kcal: f.kcal, protein: f.protein ?? null });
+      }
+    }
+  }
+  return [...found.values()].slice(0, limit);
+}
+
+// The part being typed: "Brötchen, 2 Go" → { before: 'Brötchen, ', amount: '2 ', query: 'Go' }
+const LAST_PART = /^([\s\S]*(?:[,;+\n]|\s(?:und|mit|and|with|en|met|&)\s)\s*)?([\s\S]*)$/i;
+const LEADING_AMOUNT = /^((?:\d+(?:[.,]\d+)?|\d+\/\d+|[½¼¾⅓⅔])\s*(?:x|×)?\s+)?([\s\S]*)$/i;
+export function typingPart(text) {
+  const [, before = '', rest] = LAST_PART.exec(String(text || ''));
+  const [, amount = '', query] = LEADING_AMOUNT.exec(rest);
+  return { before, amount, query };
+}
+
+// Your foods for the part being typed: containing its words, those starting with them first
+export function suggestFoods(foods, text, limit = 5) {
+  const q = foodKey(typingPart(text).query);
+  if (q.length < 2) return [];
+  const words = q.split(' ');
+  return [...foodMap(foods).entries()]
+    .filter(([key]) => key !== q && words.every((w) => key.includes(w)))
+    .sort(([a], [b]) => (b.startsWith(q) - a.startsWith(q)) || a.length - b.length || a.localeCompare(b))
+    .slice(0, limit)
+    .map(([, f]) => f);
+}
+
+// The text with the part being typed replaced by the food, ready for the next part
+export function withFood(text, food) {
+  const { before, amount } = typingPart(text);
+  return `${before}${before && !/\s$/.test(before) ? ' ' : ''}${amount}${food.name}, `;
+}
 
 // --- a day ---
 

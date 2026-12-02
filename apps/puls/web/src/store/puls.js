@@ -2,27 +2,29 @@
 // device and in step with the server; this file is what Puls does with it.
 //
 // A meal is saved at once, even offline. Then: a meal you logged before gets its numbers from
-// your library (no need to ask), a new one is sent to Claude (POST /api/estimate) as soon as
-// there is a connection, and the answer is written into the meal like any other change.
+// your library (no need to ask), one made only of your foods gets them from those, a new one is
+// sent to Claude (POST /api/estimate) as soon as there is a connection, and the answer is
+// written into the meal like any other change. Claude's parts become your foods.
 
 import { computed, ref, watch } from 'vue';
 import { api, ApiError, errorText, showToast } from '../api.js';
 import { t } from '../i18n.js';
 import { createOffline } from '../kit/offline.js';
 import { isoDate } from '../kit/util.js';
-import { dayTarget, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, slotFor } from '../lib/food.js';
+import { dayTarget, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, slotFor } from '../lib/food.js';
 import { bySessionTime, sessionDefaults, sportOrder } from '../lib/training.js';
 import { doneDates, lastWeighIn, streak } from '../lib/habits.js';
 
 const off = createOffline({
   name: 'puls',
-  kinds: { meal: 'meals', sport: 'sports', session: 'sessions', measurement: 'measurements', habit: 'habits', tick: 'ticks', day: 'days' },
+  kinds: { meal: 'meals', food: 'foods', sport: 'sports', session: 'sessions', measurement: 'measurements', habit: 'habits', tick: 'ticks', day: 'days' },
 });
 
 // What the pages read (reactive through off.state)
 export const store = {
   get ready() { return off.state.ready; },
   get meals() { return off.state.items.meal; },
+  get foods() { return off.state.items.food; },
   get measurements() { return off.state.items.measurement; },
   get sports() { return off.state.items.sport; },
   get sessions() { return off.state.items.session; },
@@ -81,12 +83,13 @@ export function addMeal(text, { date = today.value, time = date === today.value 
   const clean = String(text).trim().slice(0, 1000);
   if (!clean) return null;
   const known = libraryByKey.value.get(mealKey(clean));
+  const mine = known ? null : fromFoods(clean, liveFoods.value);
   const meal = add('meal', store.meals, {
     date, time, slot: slot || slotFor(time || '12:00'), text: clean,
     kcal: null, protein: null, quality: null, quality_note: '', items: [], estimate: 'pending',
-    ...(known ? fromLibrary(known) : {}),
+    ...(known ? fromLibrary(known) : mine ? { ...mine, estimate: 'foods' } : {}),
   });
-  if (!known) estimate(meal.id);
+  if (!known && !mine) estimate(meal.id);
   return meal;
 }
 
@@ -107,8 +110,51 @@ export function deleteMeal(id) {
   showToast(t('meal.deleted'), { label: t('undo'), run: () => updateMeal(id, { deleted_at: null }) });
 }
 
-// Numbers typed in by hand win over Claude's
-export const correctMeal = (id, changes) => updateMeal(id, { ...changes, estimate: 'manual' });
+// Numbers typed in by hand win over Claude's, and a meal that is one food teaches it
+export function correctMeal(id, changes) {
+  updateMeal(id, { ...changes, estimate: 'manual' });
+  rememberFood(store.meals.get(id));
+}
+
+// --- your foods: one portion each (lib/food.js) ---
+
+export const liveFoods = computed(() => [...store.foods.values()].filter((f) => !f.deleted_at && f.name)
+  .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })));
+const foodByKey = (name) => [...store.foods.values()].find((f) => f.name && foodKey(f.name) === foodKey(name));
+
+export const updateFood = (id, changes) => update('food', store.foods, id, changes);
+
+// A food by hand; the same name again changes that one (or brings a deleted one back)
+export function addFood(name, kcal = null, protein = null) {
+  const clean = String(name).trim().slice(0, 120);
+  if (!clean) return null;
+  const same = foodByKey(clean);
+  if (same) {
+    updateFood(same.id, { kcal, protein, deleted_at: null });
+    return same;
+  }
+  return add('food', store.foods, { name: clean, kcal, protein });
+}
+
+export function deleteFood(id) {
+  updateFood(id, { deleted_at: now() });
+  showToast(t('food.deleted'), { label: t('undo'), run: () => updateFood(id, { deleted_at: null }) });
+}
+
+// Claude's parts you don't have as foods yet (one you deleted stays deleted)
+function learnFoods(items) {
+  for (const f of foodsFromItems(items)) if (!foodByKey(f.name)) add('food', store.foods, f);
+}
+
+// A meal of one part with your own numbers: that food, with them ("2 Brötchen", 300 kcal: a Brötchen is 150)
+function rememberFood(meal) {
+  if (!meal || meal.deleted_at || meal.kcal == null || /[,;+\n]/.test(meal.text)) return;
+  const [f] = foodsFromItems([{ name: meal.text, kcal: meal.kcal, protein: meal.protein }]);
+  if (!f) return;
+  const same = foodByKey(f.name);
+  if (!same) add('food', store.foods, f);
+  else if (!same.deleted_at && (same.kcal !== f.kcal || same.protein !== f.protein)) updateFood(same.id, { kcal: f.kcal, protein: f.protein });
+}
 
 // --- training ---
 
@@ -170,20 +216,26 @@ export function deleteSession(id) {
 const asking = ref(new Set());
 export const isEstimating = (id) => asking.value.has(id);
 
-// Asks Claude about a meal that has no numbers yet (or again: force). Offline it stays
-// pending and is asked about later; a refusal or a failure is marked so the page offers a retry.
+// Gives a meal that has no numbers yet its numbers: from your foods when it's made only of them,
+// else from Claude (or Claude again: force). Offline it stays pending and is asked about later;
+// a refusal or a failure is marked so the page offers a retry.
 export async function estimate(id, { force = false } = {}) {
   const meal = store.meals.get(id);
   if (!meal || meal.deleted_at || asking.value.has(id)) return;
   if (!force && meal.estimate !== 'pending') return;
+  const mine = force ? null : fromFoods(meal.text, liveFoods.value);
+  if (mine) return updateMeal(id, { ...mine, estimate: 'foods' });
   if (!store.settings.ai) return;
   const text = meal.text;
   asking.value = new Set(asking.value).add(id);
   try {
-    const patch = await api('/estimate', { method: 'POST', body: { text, slot: meal.slot } });
+    const patch = await api('/estimate', { method: 'POST', body: { text, slot: meal.slot, foods: foodsIn(text, liveFoods.value) } });
     const current = store.meals.get(id);
     // Changed meanwhile (typed over, corrected by hand): keep what you did
-    if (current && current.text === text && (force || current.estimate === 'pending')) updateMeal(id, { ...patch, estimate: 'done' });
+    if (current && current.text === text && (force || current.estimate === 'pending')) {
+      updateMeal(id, { ...patch, estimate: 'done' });
+      learnFoods(patch.items);
+    }
   } catch (err) {
     if (err instanceof ApiError && err.status !== 503) {
       updateMeal(id, { estimate: 'failed' });
@@ -197,11 +249,12 @@ export async function estimate(id, { force = false } = {}) {
   }
 }
 
-// Meals still waiting for an estimate, asked about when the app is ready and after each sync
+// Meals still waiting for an estimate, asked about when the app is ready, after each sync and
+// when your foods change (a food added later fills the meals waiting for it)
 function estimatePending() {
   for (const m of liveMeals.value) if (m.estimate === 'pending') estimate(m.id);
 }
-watch(() => [off.state.ready, off.state.lastSync, store.settings.ai], () => {
+watch(() => [off.state.ready, off.state.lastSync, store.settings.ai, liveFoods.value], () => {
   if (off.state.ready) estimatePending();
 });
 

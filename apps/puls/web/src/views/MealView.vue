@@ -47,7 +47,7 @@ function remove() {
 const source = computed(() => {
   const m = meal.value;
   if (busy.value) return t('meal.estimating');
-  return { done: t('meal.byClaude'), manual: t('meal.byYou'), failed: t('meal.notEstimated'), pending: store.settings.ai ? t('meal.waiting') : t('meal.noNumbers') }[m.estimate];
+  return { done: t('meal.byClaude'), manual: t('meal.byYou'), foods: t('meal.byFoods'), failed: t('meal.notEstimated'), pending: store.settings.ai ? t('meal.waiting') : t('meal.noNumbers') }[m.estimate];
 });
 </script>
 
@@ -61,7 +61,7 @@ const source = computed(() => {
 
     <section class="card meal-estimate">
       <div class="estimate-head">
-        <span class="muted small"><Icon :name="meal.estimate === 'manual' ? 'edit' : 'sparkle'" />{{ source }}</span>
+        <span class="muted small"><Icon :name="{ manual: 'edit', foods: 'plate' }[meal.estimate] || 'sparkle'" />{{ source }}</span>
         <button v-if="store.settings.ai && !busy" class="link-btn small" @click="estimate(meal.id, { force: true })">
           <Icon name="refresh" />{{ t('meal.reestimate') }}
         </button>

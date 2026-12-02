@@ -152,7 +152,8 @@ function connection({ secret = 'test-secret', api = fakeApi() } = {}) {
 
 test('tokens are kept sealed; another secret cannot read them', () => {
   const sealed = seal('one', TOKENS);
-  assert.ok(!sealed.includes('o1'));
+  // Base64 has no quotes, so the tokens' JSON ("o1") can't hide in it by chance, unlike two letters
+  assert.ok(!sealed.includes('"o1"') && !sealed.includes('oauth'));
   assert.deepEqual(unseal('one', sealed), TOKENS);
   assert.throws(() => unseal('two', sealed));
 });
@@ -172,7 +173,7 @@ test('login, with and without MFA; the consumer key is fetched once and kept', a
   assert.equal(status.mfaPending, false);
   // The password is nowhere; the tokens only sealed
   const settings = store.db.prepare("SELECT key, value FROM settings WHERE key LIKE 'garmin.%'").all();
-  assert.ok(settings.every((s) => !s.value.includes('pw') && !s.value.includes('o1')));
+  assert.ok(settings.every((s) => s.value !== 'pw' && !s.value.includes('"pw"') && !s.value.includes('"o1"') && !s.value.includes('oauth')));
   assert.equal(fetched.filter((u) => u === CONSUMER_URL).length, 1); // the second login used the copy
 
   await garmin.sync();

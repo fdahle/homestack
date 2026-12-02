@@ -2,7 +2,7 @@
 import { computed, onMounted } from 'vue';
 import { t } from '../i18n.js';
 import { online, relativeDay } from '../api.js';
-import { habits, loadSettings, sports, store, target } from '../store/puls.js';
+import { habits, liveFoods, loadSettings, sports, store, target } from '../store/puls.js';
 import TopBar from '../kit/components/TopBar.vue';
 import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
@@ -32,6 +32,7 @@ const ai = computed(() => (store.settings.ai ? { state: 'ok', value: t('settings
     <main>
       <SettingsGroup title="Puls">
         <SettingsRow icon="target" :label="t('settings.target')" :value="t('settings.targetShort', { low: target.low, high: target.high })" to="/settings/target" />
+        <SettingsRow icon="plate" :label="t('settings.foods')" :value="count(liveFoods.length)" to="/settings/foods" />
         <SettingsRow icon="dumbbell" :label="t('settings.sports')" :value="count(sports.length)" to="/settings/sports" />
         <SettingsRow icon="check" :label="t('settings.habits')" :value="count(habits.length)" to="/settings/habits" />
       </SettingsGroup>

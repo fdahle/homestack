@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
 import { UUID } from './kit/sync.js';
 import { localDate } from './db.js';
-import { dayTarget, dayTotals, fromLibrary, garminBurn, kcalState, mealKey, mealLibrary, slotFor, usual } from '../web/src/lib/food.js';
+import { dayTarget, dayTotals, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, kcalState, mealKey, mealLibrary, slotFor, usual } from '../web/src/lib/food.js';
 import { doneDates, lastWeighIn, streak } from '../web/src/lib/habits.js';
 import { addDays, weekStart } from '../web/src/lib/training.js';
 
@@ -75,8 +75,16 @@ export function createLink({ puls, target, estimate, aiOn, now = () => new Date(
     return { created_at: at, updated_at: at };
   };
 
-  // A meal from Start: a known one gets its numbers from the library, a new one is asked about.
-  // The answer waits a few seconds for Claude; if it takes longer, the meal is written when it comes.
+  // Claude's parts as your foods, those you don't have yet (lib/food.js foodsFromItems)
+  function learnFoods(items) {
+    const have = new Set(puls.foodNames().map(foodKey));
+    const fresh = foodsFromItems(items).filter((f) => !have.has(foodKey(f.name)));
+    if (fresh.length) puls.write(fresh.map((f) => ({ kind: 'food', id: randomUUID(), patch: { ...f, ...stamp() } })));
+  }
+
+  // A meal from Start: a known one gets its numbers from the library, one made of your foods
+  // from those, a new one is asked about (with your values for the parts you have). The answer
+  // waits a few seconds for Claude; if it takes longer, the meal is written when it comes.
   async function logMeal(body) {
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if (!text || text.length > 1000) throw new BadRequest('bad_text');
@@ -84,19 +92,22 @@ export function createLink({ puls, target, estimate, aiOn, now = () => new Date(
     const time = clock(now());
     const slot = slotFor(time);
     const known = library(date).find((e) => e.key === mealKey(text));
+    const foods = puls.live('food');
+    const mine = known ? null : fromFoods(text, foods);
     const id = randomUUID();
     puls.write([{
       kind: 'meal', id, patch: {
         date, time, slot, text, kcal: null, protein: null, quality: null, quality_note: '', items: [], estimate: 'pending',
-        ...(known ? fromLibrary(known) : {}), ...stamp(),
+        ...(known ? fromLibrary(known) : mine ? { ...mine, estimate: 'foods' } : {}), ...stamp(),
       },
     }]);
-    if (!known && aiOn()) {
-      const asked = estimate({ text, slot }).then((numbers) => {
+    if (!known && !mine && aiOn()) {
+      const asked = estimate({ text, slot, foods: foodsIn(text, foods) }).then((numbers) => {
         // Changed meanwhile on a device (corrected, deleted): leave it
         const [meal] = puls.live('meal', 'id = ?', id);
         if (meal?.estimate === 'pending' && meal.text === text) {
           puls.write([{ kind: 'meal', id, patch: { ...numbers, estimate: 'done', updated_at: now().toISOString() } }]);
+          learnFoods(numbers.items);
         }
       }).catch((err) => {
         // Stays "pending": Puls asks again when it's next opened

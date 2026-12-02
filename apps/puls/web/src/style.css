@@ -257,11 +257,25 @@ h2.section .count { margin-left: 6px; font-size: 0.85rem; font-weight: 600; colo
 .sport-list .small-btn { margin: 0; }
 .sport-list .small-btn:disabled { opacity: 0.3; cursor: default; }
 
+/* Your foods: name, kcal, protein, a button; the same columns for the new one, the head and the list */
+.food-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.food-row, .form > form.food-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 72px 36px; align-items: center; gap: 8px; }
+.food-row input { min-width: 0; font-variant-numeric: tabular-nums; }
+.food-row .small-btn { margin: 0; }
+.food-row .small-btn:disabled { opacity: 0.3; cursor: default; }
+.food-head { margin: 2px 0 -2px; font-size: 0.78rem; font-weight: 550; }
+.food-search { width: 100%; }
+.meal-suggest .food-plus { width: 15px; height: 15px; color: var(--muted); flex: none; }
+.meal-preview { margin: 0 0 8px; }
+.foods-link { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 18px auto 0; text-decoration: none; }
+.foods-link .icon { width: 16px; height: 16px; }
+
 @media (max-width: 420px) {
   .when-row { grid-template-columns: 1fr 1fr; }
   .when-row label:last-child { grid-column: 1 / -1; }
   .when-row.two label:last-child { grid-column: auto; }
   .sport-count { display: none; }
+  .food-row, .form > form.food-row { grid-template-columns: minmax(0, 1fr) 68px 56px 36px; gap: 6px; }
   .setting-grid { grid-template-columns: 1fr; }
 }
 

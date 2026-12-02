@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR, openDatabase } from './db.js';
 import { aiEnabled, estimateMeal, EstimateError } from './estimate.js';
-import { SLOTS } from './puls.js';
+import { cleanItems, SLOTS } from './puls.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
 import { mountLink, mountLinkAction } from './kit/links.js';
@@ -38,12 +38,13 @@ app.post('/api/sync', bigJson('5mb'), (req, res) => res.json(store.puls.sync(req
 
 // --- meal estimates (estimate.js) ---
 
-// { text, slot } → { kcal, protein, quality, quality_note, items }; the device writes them into the meal
+// { text, slot, foods? } → { kcal, protein, quality, quality_note, items }; the device writes them into
+// the meal. foods: your own values for parts of it ([{ name, kcal, protein }]), which Claude keeps.
 app.post('/api/estimate', route(async (req, res) => {
-  const { text, slot } = req.body;
+  const { text, slot, foods = [] } = req.body;
   if (typeof text !== 'string' || !text.trim() || text.length > 1000) throw new BadRequest('bad_text');
   if (slot !== undefined && !SLOTS.includes(slot)) throw new BadRequest('bad_slot');
-  res.json(await estimateMeal({ text, slot }));
+  res.json(await estimateMeal({ text, slot, foods: cleanItems(foods).slice(0, 20) }));
 }));
 
 // --- settings: the food target ---

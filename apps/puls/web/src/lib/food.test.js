@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayTarget, dayTotals, kcalState, latestWeight, mealKey, mealLibrary, slotFor, suggest, usual, garminBurn } from './food.js';
+import { dayTarget, dayTotals, foodsFromItems, foodsIn, fromFoods, kcalState, latestWeight, mealKey, mealLibrary, parseAmount, slotFor, suggest, suggestFoods, typingPart, usual, garminBurn, withFood } from './food.js';
 
 const meal = (text, fields = {}) => ({ text, date: '2026-11-30', time: '08:00', slot: 'breakfast', kcal: 400, protein: 20, quality: 'ok', quality_note: '', items: [], estimate: 'done', deleted_at: null, ...fields });
 
@@ -89,4 +89,83 @@ test('with Garmin the target follows what you burn: resting (median of the week 
   // Too few days before: the base from the settings
   assert.equal(garminBurn(days, '2026-11-26'), null);
   assert.equal(dayTarget({ baseKcal: 2500, offsetKcal: 0, proteinPerKg: 1.6 }, null, null).kcal, 2500);
+});
+
+// --- your foods ---
+
+const food = (name, kcal, protein, fields = {}) => ({ id: name, name, kcal, protein, deleted_at: null, ...fields });
+const FOODS = [food('Brötchen', 140, 5), food('Gouda', 110, 7), food('Kaffee mit Milch', 30, 2), food('Ei', 80, 7), food('200 g Quark', 140, 24)];
+
+test('parseAmount: how many, unless it has a unit', () => {
+  assert.deepEqual(parseAmount('2 Brötchen'), { count: 2, name: 'Brötchen' });
+  assert.deepEqual(parseAmount('2x Ei'), { count: 2, name: 'Ei' });
+  assert.deepEqual(parseAmount('½ Avocado'), { count: 0.5, name: 'Avocado' });
+  assert.deepEqual(parseAmount('1,5 Brötchen'), { count: 1.5, name: 'Brötchen' });
+  assert.deepEqual(parseAmount('1/2 Banane'), { count: 0.5, name: 'Banane' });
+  assert.deepEqual(parseAmount('200 g Quark'), { count: 1, name: '200 g Quark' });
+  assert.deepEqual(parseAmount('2 Scheiben Brot'), { count: 1, name: '2 Scheiben Brot' });
+  assert.deepEqual(parseAmount('Brötchen'), { count: 1, name: 'Brötchen' });
+  assert.deepEqual(parseAmount('500 Brötchen'), { count: 1, name: '500 Brötchen' });
+});
+
+test('fromFoods: a meal of known foods gets their numbers, amounts multiply', () => {
+  const m = fromFoods('2 Brötchen, Gouda, Kaffee mit Milch', FOODS);
+  assert.deepEqual(m, {
+    kcal: 280 + 110 + 30,
+    protein: 10 + 7 + 2,
+    items: [{ name: '2 Brötchen', kcal: 280, protein: 10 }, { name: 'Gouda', kcal: 110, protein: 7 }, { name: 'Kaffee mit Milch', kcal: 30, protein: 2 }],
+  });
+  // "mit" and "und" split a part that isn't a food itself; case and a full stop don't matter
+  assert.equal(fromFoods('brötchen mit gouda und 2x Ei.', FOODS).kcal, 140 + 110 + 160);
+  assert.equal(fromFoods('200 g Quark + Ei', FOODS).protein, 31);
+});
+
+test('fromFoods: one unknown part and Claude (or you) decide', () => {
+  assert.equal(fromFoods('Brötchen, Nutella', FOODS), null);
+  assert.equal(fromFoods('Brötchen mit Nutella', FOODS), null);
+  assert.equal(fromFoods('', FOODS), null);
+  assert.equal(fromFoods('Brötchen', []), null);
+  // Deleted foods and foods without numbers don't count
+  assert.equal(fromFoods('Gouda', [food('Gouda', 110, 7, { deleted_at: '2026-12-01T00:00:00Z' })]), null);
+  assert.equal(fromFoods('Gouda', [food('Gouda', null, null)]), null);
+  assert.equal(fromFoods('Gouda', [food('Gouda', 110, null)]).protein, null);
+});
+
+test('foodsFromItems: one portion each, each food once', () => {
+  assert.deepEqual(foodsFromItems([
+    { name: '2 Brötchen', kcal: 280, protein: 10 },
+    { name: 'Gouda', kcal: 110, protein: 7 },
+    { name: 'gouda', kcal: 120, protein: 8 },
+    { name: 'Butter', kcal: null, protein: null },
+    { name: '', kcal: 10, protein: 0 },
+  ]), [{ name: 'Brötchen', kcal: 140, protein: 5 }, { name: 'Gouda', kcal: 110, protein: 7 }]);
+});
+
+test('typingPart and withFood: the part being typed, and completing it', () => {
+  assert.deepEqual(typingPart('Brötchen, 2 Go'), { before: 'Brötchen, ', amount: '2 ', query: 'Go' });
+  assert.deepEqual(typingPart('Brötchen mit Gou'), { before: 'Brötchen mit ', amount: '', query: 'Gou' });
+  assert.deepEqual(typingPart('Brö'), { before: '', amount: '', query: 'Brö' });
+  assert.equal(withFood('Brötchen, 2 Go', food('Gouda', 110, 7)), 'Brötchen, 2 Gouda, ');
+  assert.equal(withFood('Brö', food('Brötchen', 140, 5)), 'Brötchen, ');
+  assert.equal(withFood('Brötchen,Gou', food('Gouda', 110, 7)), 'Brötchen, Gouda, ');
+});
+
+test('suggestFoods: your foods for the part being typed', () => {
+  assert.deepEqual(suggestFoods(FOODS, 'Brötchen, 2 kaf').map((f) => f.name), ['Kaffee mit Milch']);
+  assert.deepEqual(suggestFoods(FOODS, 'Brö').map((f) => f.name), ['Brötchen']);
+  assert.deepEqual(suggestFoods(FOODS, 'Brötchen, '), []);
+  assert.deepEqual(suggestFoods(FOODS, 'Gouda'), []);
+});
+
+test('mealLibrary: a meal put together from your foods is in it too', () => {
+  const lib = mealLibrary([meal('Brötchen, Gouda', { estimate: 'foods', kcal: 250 })]);
+  assert.equal(lib[0].kcal, 250);
+});
+
+test('foodsIn: your foods among the parts, for Claude', () => {
+  assert.deepEqual(foodsIn('2 Brötchen mit Nutella, Kaffee mit Milch', FOODS), [
+    { name: 'Brötchen', kcal: 140, protein: 5 },
+    { name: 'Kaffee mit Milch', kcal: 30, protein: 2 },
+  ]);
+  assert.deepEqual(foodsIn('Pho', FOODS), []);
 });

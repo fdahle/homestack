@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { lang, t } from '../i18n.js';
 import { dayTotals, SLOTS } from '../lib/food.js';
-import { mealsOn, repeatMeals, store, targetOn, today } from '../store/puls.js';
+import { liveFoods, mealsOn, repeatMeals, store, targetOn, today } from '../store/puls.js';
 import { isoDate, toDate } from '../kit/util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
@@ -88,6 +88,7 @@ const link = (meal) => ({ name: 'meal', params: { id: meal.id }, query: route.qu
           <img src="/icon.svg" alt="" width="56" height="56" />
           <p>{{ store.meals.size ? t('day.empty') : t('day.emptyFirst') }}</p>
         </div>
+        <RouterLink v-if="liveFoods.length" to="/settings/foods" class="link-btn small foods-link"><Icon name="plate" />{{ t('food.all', { n: liveFoods.length }) }}</RouterLink>
       </template>
     </main>
   </SplitView>

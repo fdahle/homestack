@@ -48,7 +48,10 @@ the trend over weeks matters to them, not single grams.
 fruit as a snack is good.
 - quality_note: one short phrase (at most 60 characters) with the main reason, in the language the \
 person wrote in. No full sentence, no advice.
-- Item names in the person's language, short ("Brötchen", "Gouda", "Kaffee mit Milch").`;
+- Item names in the person's language, short, with how many when it is more than one of it \
+("2 Brötchen", "Gouda", "Kaffee mit Milch"). An item's kcal and protein are for all of it.
+- The person may give their own values for some foods, per portion: use exactly those for these \
+parts (times how many), and estimate only the rest.`;
 
 const SLOT_NAMES = { breakfast: 'Frühstück', lunch: 'Mittagessen', dinner: 'Abendessen', snack: 'Snack' };
 
@@ -70,11 +73,20 @@ export function toPatch(answer) {
   };
 }
 
+// "Meine Werte pro Portion: Brötchen 140 kcal, 5 g Protein; …" (empty without)
+function ownValues(foods) {
+  const known = (foods || []).filter((f) => f?.name && f.kcal != null).slice(0, 20);
+  if (!known.length) return '';
+  const one = (f) => `${f.name} ${f.kcal} kcal${f.protein != null ? `, ${f.protein} g Protein` : ''}`;
+  return `\n\nMeine Werte pro Portion: ${known.map(one).join('; ')}`;
+}
+
 let defaultClient = null;
 
 // → { kcal, protein, quality, quality_note, items } (a meal patch). Throws EstimateError:
 // ai_off (no key), ai_declined (Claude wouldn't), ai_failed (anything else, worth trying again).
-export async function estimateMeal({ text, slot }, { client } = {}) {
+// foods: the person's own values for parts of the meal ([{ name, kcal, protein }], lib/food.js foodsIn)
+export async function estimateMeal({ text, slot, foods = [] }, { client } = {}) {
   if (!client && !aiEnabled()) throw new EstimateError('ai_off');
   const meal = String(text || '').trim().slice(0, 1000);
   if (!meal) throw new EstimateError('bad_text');
@@ -91,7 +103,7 @@ export async function estimateMeal({ text, slot }, { client } = {}) {
       // A quick everyday estimate: little thinking needed
       output_config: { effort: 'low', format: betaZodOutputFormat(Estimate) },
       system: SYSTEM,
-      messages: [{ role: 'user', content: `${SLOT_NAMES[slot] || 'Mahlzeit'}: ${meal}` }],
+      messages: [{ role: 'user', content: `${SLOT_NAMES[slot] || 'Mahlzeit'}: ${meal}${ownValues(foods)}` }],
     });
   } catch (err) {
     if (err instanceof Anthropic.APIError || err instanceof Anthropic.APIConnectionError) {

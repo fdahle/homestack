@@ -17,6 +17,7 @@ Small things you want to do every day (water, stretching, vitamin D …), set up
 - **One line per meal.** Type it, press Enter. It's saved at once, offline too. The meal of the day (breakfast, lunch, dinner, snack) follows the clock unless you pick one.
 - **Rough numbers.** Claude estimates kcal and protein (± 15 % is fine) and rates the meal good / okay / poor with a short reason. Correct any number with a tap; your numbers win (`estimate: manual`).
 - **Your meal library.** Every meal you logged is remembered. While you type, the ones you had before come up, and one tap copies their numbers without asking Claude again. With the field empty, your usual meals for that time of day show as chips. A slot you haven't filled yet offers **"Wie gestern"**.
+- **Your foods.** Single foods, one portion each with kcal and protein (Settings → Lebensmittel). Claude's parts of a meal become foods by themselves ("2 Brötchen" with 280 kcal: a Brötchen with 140), and so does a meal of one part whose numbers you entered; you can add and change them by hand too. While you type, your foods come up for the part you're on: one tap puts it in, then the next part ("2 Brötchen, Gouda, …"). A meal made only of your foods gets its numbers from them at once, without Claude and offline too (`estimate: foods`); amounts multiply ("2x Ei", "½ Avocado"; "200 g Quark" is a food of its own). For a meal with other parts too, Claude gets your values for the parts you have and keeps them.
 - **The day:** kcal against a **range** (base + the goal's offset, from 10 % below to 5 % above), never a countdown. Protein is measured against your weight × g/kg. Food quality is weighted by kcal, so a coffee doesn't count like a dinner.
 - **Export**: meals, sports and sessions, weight, habits, Garmin's days and the target (not the trash) as a JSON file, in the settings (`GET /api/export.json`).
 
@@ -59,7 +60,8 @@ Like To-do: the device keeps everything (IndexedDB) and syncs through the kit (`
 
 | Kind | What |
 |---|---|
-| `meal` | date, time, slot, text, kcal, protein, quality, quality_note, items (Claude's parts), estimate (`pending` / `done` / `failed` / `manual`) |
+| `meal` | date, time, slot, text, kcal, protein, quality, quality_note, items (its parts), estimate (`pending` / `done` / `failed` / `manual` / `foods`) |
+| `food` | your foods: name, kcal, protein (one portion) |
 | `sport` | your sports (name, emoji), made as you go |
 | `session` | a training session: sport, date, minutes, effort 1–5, note, gym sets, Garmin activity id |
 | `measurement` | weight (kg), waist, … one value per day and kind |

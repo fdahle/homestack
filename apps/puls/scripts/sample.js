@@ -161,6 +161,14 @@ meal(0, 'lunch', MENU.lunch[0]);
   }, stamp(date, '22:00'));
 }
 
+// --- your foods: what Claude's parts and your own numbers taught Puls, one portion each ---
+
+for (const [name, kcal, protein] of [
+  ['Brötchen', 140, 5], ['Vollkornbrot', 110, 4], ['Gouda', 110, 7], ['Butter', 70, 0], ['Ei', 80, 7],
+  ['Haferflocken', 190, 7], ['Banane', 100, 1], ['Joghurt', 90, 5], ['Kaffee mit Milch', 30, 2],
+  ['Apfel', 80, 0], ['Cappuccino', 110, 6], ['Proteinriegel', 200, 20], ['Ein Bier', 210, 2],
+]) put('food', { name, kcal, protein });
+
 // --- weight: every few days, slowly down, with the usual ups and downs ---
 
 for (let n = -55, kg = 76.6; n <= -1; n += between(2, 3)) {

@@ -32,6 +32,18 @@ test('a meal written offline arrives, and its estimate follows as a second chang
   assert.equal(store.puls.mealsOn('2026-11-30').length, 1);
 });
 
+test('foods sync; a name is needed, the numbers are whole; a meal can be made of them', () => {
+  const { store } = setup();
+  let r = store.puls.sync({ since: 0, changes: [change('food', randomUUID(), { name: 'Brötchen', kcal: 140, protein: 5 })] });
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual([r.items.food[0].name, r.items.food[0].kcal, r.items.food[0].protein], ['Brötchen', 140, 5]);
+  r = store.puls.sync({ since: r.seq, changes: [change('food', randomUUID(), { name: '  ' }), change('food', randomUUID(), { name: 'Ei', kcal: 1.5 })] });
+  assert.deepEqual(r.rejected.map((x) => x.error), ['bad_name', 'bad_kcal']);
+  assert.deepEqual(store.puls.foodNames(), ['Brötchen']);
+  r = store.puls.sync({ since: r.seq, changes: [change('meal', randomUUID(), { date: '2026-11-30', text: '2 Brötchen', kcal: 280, protein: 10, estimate: 'foods' })] });
+  assert.deepEqual(r.rejected, []);
+});
+
 test('what the server refuses comes back as rejected, with its own version', () => {
   const { store } = setup();
   const id = randomUUID();
@@ -108,4 +120,13 @@ test('an estimate that does not work says why', async () => {
   await assert.rejects(estimateMeal({ text: 'x' }, { client: fakeClient({ stop_reason: 'refusal', parsed_output: null }) }), (e) => e instanceof EstimateError && e.code === 'ai_declined');
   await assert.rejects(estimateMeal({ text: 'x' }, { client: fakeClient({ stop_reason: 'max_tokens', parsed_output: null }) }), (e) => e.code === 'ai_failed');
   await assert.rejects(estimateMeal({ text: '  ' }, { client: fakeClient({}) }), (e) => e.code === 'bad_text');
+});
+
+test('your own values for parts of the meal go to Claude with it', async () => {
+  let sent = null;
+  const client = { beta: { messages: { parse: async (req) => { sent = req; return { stop_reason: 'end_turn', parsed_output: { kcal: 300, protein: 12, quality: 'ok', quality_note: '', items: [] } }; } } } };
+  await estimateMeal({ text: '2 Brötchen mit Nutella', slot: 'breakfast', foods: [{ name: 'Brötchen', kcal: 140, protein: 5 }, { name: 'Tee', kcal: 0, protein: null }] }, { client });
+  assert.equal(sent.messages[0].content, 'Frühstück: 2 Brötchen mit Nutella\n\nMeine Werte pro Portion: Brötchen 140 kcal, 5 g Protein; Tee 0 kcal');
+  await estimateMeal({ text: 'Pho', slot: 'lunch' }, { client });
+  assert.equal(sent.messages[0].content, 'Mittagessen: Pho');
 });

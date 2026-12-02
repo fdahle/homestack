@@ -1,6 +1,6 @@
-// Everything Puls keeps: meals, sports and training sessions, body measurements, habits and
-// their ticks. Devices keep them all and sync through the kit (kit/sync.js): POST /api/sync
-// with changes of the kinds below; the latest change to a field wins.
+// Everything Puls keeps: meals and your foods, sports and training sessions, body measurements,
+// habits and their ticks. Devices keep them all and sync through the kit (kit/sync.js): POST
+// /api/sync with changes of the kinds below; the latest change to a field wins.
 //
 // Meals are estimated by Claude (estimate.js) when there's a connection: the device sends the
 // text to POST /api/estimate and writes the numbers into the meal itself, so an estimate is
@@ -13,7 +13,7 @@ import { cleanStamps, createSync, text, UUID } from './kit/sync.js';
 export { UUID };
 export const SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
 export const QUALITIES = ['good', 'ok', 'poor'];
-export const ESTIMATES = ['pending', 'done', 'failed', 'manual'];
+export const ESTIMATES = ['pending', 'done', 'failed', 'manual', 'foods'];
 export const SOURCES = ['manual', 'garmin'];
 
 // Every table: id from the device (UUID), the kit's seq, timestamps, trash (deleted_at), and
@@ -30,7 +30,8 @@ const SCHEMA = `
   -- date 'YYYY-MM-DD', time 'HH:MM' (local). slot: breakfast | lunch | dinner | snack.
   -- kcal and protein (grams) are rough on purpose. quality: good | ok | poor, quality_note one
   -- short reason. items: JSON [{ name, kcal, protein }], the parts Claude saw.
-  -- estimate: pending (not yet asked) | done (Claude) | failed | manual (typed in or corrected).
+  -- estimate: pending (not yet asked) | done (Claude) | failed | manual (typed in or corrected)
+  -- | foods (added up from your foods, below).
   CREATE TABLE IF NOT EXISTS meals (
     id TEXT PRIMARY KEY,
     date TEXT NOT NULL DEFAULT '',
@@ -43,6 +44,16 @@ const SCHEMA = `
     quality_note TEXT NOT NULL DEFAULT '',
     items TEXT NOT NULL DEFAULT '[]',
     estimate TEXT NOT NULL DEFAULT 'pending',${STAMPS}
+  );
+
+  -- Your foods: one portion of something you eat ("Brötchen", "Gouda", "Kaffee mit Milch") with its
+  -- kcal and protein. Learned from Claude's parts and your own numbers, or added by hand; a meal
+  -- made only of foods you have gets its numbers from them (estimate 'foods').
+  CREATE TABLE IF NOT EXISTS foods (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    kcal INTEGER,
+    protein INTEGER,${STAMPS}
   );
 
   -- Your own sports ("Laufen", "Bouldern", "Gym"), made as you go. icon: an emoji.
@@ -120,6 +131,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS meals_seq ON meals (seq);
   CREATE INDEX IF NOT EXISTS days_seq ON days (seq);
   CREATE INDEX IF NOT EXISTS meals_date ON meals (date);
+  CREATE INDEX IF NOT EXISTS foods_seq ON foods (seq);
   CREATE INDEX IF NOT EXISTS sports_seq ON sports (seq);
   CREATE INDEX IF NOT EXISTS sessions_seq ON sessions (seq);
   CREATE INDEX IF NOT EXISTS sessions_date ON sessions (date);
@@ -131,6 +143,7 @@ const SCHEMA = `
 // What a row loses when it's deleted for good (the rest are numbers and dates)
 const PURGE = {
   meals: "text = '', quality_note = '', items = '[]'",
+  foods: "name = ''",
   sports: "name = ''",
   sessions: "note = '', sets = '[]'",
   measurements: 'value = NULL',
@@ -143,6 +156,7 @@ export function createPulsStore(db) {
 
   const kinds = {
     meal: { table: 'meals', clean: cleanMealPatch, json: ['items'], out: outOf(['items']) },
+    food: { table: 'foods', clean: cleanFoodPatch, out: outOf() },
     sport: { table: 'sports', clean: cleanSportPatch, out: outOf() },
     session: { table: 'sessions', clean: cleanSessionPatch, json: ['sets'], out: outOf(['sets']) },
     measurement: { table: 'measurements', clean: cleanMeasurementPatch, out: outOf() },
@@ -211,7 +225,10 @@ export function createPulsStore(db) {
   // Every Garmin activity that is a session here, deleted ones too: one you deleted stays deleted
   const garminIds = () => new Set(db.prepare('SELECT garmin_id FROM sessions WHERE garmin_id IS NOT NULL').all().map((r) => r.garmin_id));
 
-  return { sync, emptyOldTrash, mealsOn, live, write, putDay, dayOn, garminIds, kinds: Object.keys(kinds) };
+  // The names of your foods, deleted ones too (until gone for good): one you deleted isn't learned again
+  const foodNames = () => db.prepare('SELECT name FROM foods WHERE purged = 0').all().map((r) => r.name);
+
+  return { sync, emptyOldTrash, mealsOn, live, write, putDay, dayOn, garminIds, foodNames, kinds: Object.keys(kinds) };
 }
 
 // A Garmin day as devices get it: without Garmin's raw answers
@@ -311,6 +328,14 @@ export function cleanMealPatch(patch) {
   if ('quality_note' in patch) out.quality_note = text(patch.quality_note, 'quality_note', 300);
   if ('items' in patch) out.items = cleanItems(patch.items);
   if ('estimate' in patch) out.estimate = oneOf(ESTIMATES, patch.estimate, 'estimate');
+  return cleanStamps(patch, out);
+}
+
+export function cleanFoodPatch(patch) {
+  const out = startPatch(patch);
+  if ('name' in patch) out.name = name(patch.name, 120);
+  if ('kcal' in patch) out.kcal = int(patch.kcal, 'kcal', 0, 20_000);
+  if ('protein' in patch) out.protein = int(patch.protein, 'protein', 0, 2000);
   return cleanStamps(patch, out);
 }
 

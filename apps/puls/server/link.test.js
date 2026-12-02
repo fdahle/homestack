@@ -75,7 +75,7 @@ test('a meal from Start: a known one takes the library numbers without asking Cl
 test('a new meal is estimated; without an answer in time it stays pending', async () => {
   const quick = setup();
   const card = await quick.link.logMeal({ text: 'Pho mit Rind' });
-  assert.deepEqual(quick.asked, [{ text: 'Pho mit Rind', slot: 'lunch' }]);
+  assert.deepEqual(quick.asked, [{ text: 'Pho mit Rind', slot: 'lunch', foods: [] }]);
   assert.equal(card.food.kcal, 500);
   assert.equal(quick.store.puls.mealsOn('2026-11-30')[0].estimate, 'done');
 
@@ -94,6 +94,30 @@ test('a new meal is estimated; without an answer in time it stays pending', asyn
   await off.link.logMeal({ text: 'Pho' });
   assert.equal(off.asked.length, 0);
   await assert.rejects(off.link.logMeal({ text: '  ' }), { code: 'bad_text' });
+});
+
+test('a meal from Start made of your foods takes their numbers, without asking Claude', async () => {
+  const { store, link, asked } = setup();
+  add(store, 'food', { name: 'Brötchen', kcal: 140, protein: 5 });
+  add(store, 'food', { name: 'Gouda', kcal: 110, protein: 7 });
+  const card = await link.logMeal({ text: '2 Brötchen, Gouda' });
+  assert.equal(asked.length, 0);
+  assert.equal(card.food.kcal, 390);
+  const [m] = store.puls.mealsOn('2026-11-30');
+  assert.equal(m.estimate, 'foods');
+  assert.equal(m.protein, 17);
+  assert.deepEqual(m.items.map((it) => it.name), ['2 Brötchen', 'Gouda']);
+});
+
+test('Claude gets your values for the parts you have, and its new parts become your foods', async () => {
+  const items = [{ name: '2 Brötchen', kcal: 280, protein: 10 }, { name: 'Nutella', kcal: 100, protein: 1 }, { name: '2 Kakao', kcal: 360, protein: 16 }];
+  const { store, link, asked } = setup({ estimate: async () => ({ kcal: 740, protein: 27, quality: 'poor', quality_note: 'viel Zucker', items }) });
+  add(store, 'food', { name: 'Brötchen', kcal: 140, protein: 5 });
+  add(store, 'food', { name: 'Nutella', kcal: 100, protein: 1, deleted_at: at });
+  await link.logMeal({ text: '2 Brötchen mit Nutella, 2 Kakao' });
+  assert.deepEqual(asked[0].foods, [{ name: 'Brötchen', kcal: 140, protein: 5 }]);
+  // Brötchen was there, Nutella you deleted stays deleted, Kakao is new (one cup)
+  assert.deepEqual(store.puls.live('food').map((f) => [f.name, f.kcal, f.protein]).sort(), [['Brötchen', 140, 5], ['Kakao', 180, 8]]);
 });
 
 test('habits tick and untick; the weight replaces the same day', () => {

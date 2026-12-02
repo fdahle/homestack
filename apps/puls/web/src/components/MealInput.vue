@@ -1,13 +1,15 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { t } from '../i18n.js';
-import { SLOTS, slotFor, suggest, usual } from '../lib/food.js';
-import { addMeal, library, nowTime, store, today } from '../store/puls.js';
+import { fromFoods, SLOTS, slotFor, suggest, suggestFoods, usual, withFood } from '../lib/food.js';
+import { addMeal, library, liveFoods, nowTime, store, today } from '../store/puls.js';
 import Icon from '../kit/components/Icon.vue';
 
 // One line for a meal: type what you ate and press Enter. While typing, the meals you logged
-// before come up (one tap copies their numbers); with the field empty, your usual meals for
-// this time of day. The slot follows the clock unless you pick one.
+// before come up (one tap copies their numbers), and your foods for the part you're on (one tap
+// puts it in, then the next part: "Brötchen, Gouda, …"). Made only of your foods, the meal shows
+// its numbers before you save it. With the field empty, your usual meals for this time of day.
+// The slot follows the clock unless you pick one.
 const props = defineProps({ date: { type: String, required: true } });
 
 const text = ref('');
@@ -17,8 +19,14 @@ const input = ref(null);
 
 const autoSlot = computed(() => slotFor(props.date === today.value ? nowTime() : '12:00'));
 const chosenSlot = computed(() => slot.value || autoSlot.value);
-const suggestions = computed(() => suggest(library.value, text.value));
 const usualMeals = computed(() => usual(library.value, chosenSlot.value));
+const preview = computed(() => fromFoods(text.value, liveFoods.value));
+
+// Meals first (a whole meal you had), then foods (a part of this one); one list for the keys
+const options = computed(() => [
+  ...suggest(library.value, text.value, 4).map((e) => ({ key: `m:${e.key}`, meal: e })),
+  ...suggestFoods(liveFoods.value, text.value, 5).map((f) => ({ key: `f:${f.id}`, food: f })),
+]);
 
 function log(value) {
   if (!addMeal(value, { date: props.date, slot: slot.value })) return;
@@ -28,13 +36,21 @@ function log(value) {
   input.value?.focus();
 }
 
+function pick(option) {
+  if (option.meal) return log(option.meal.text);
+  text.value = withFood(text.value, option.food);
+  active.value = -1;
+  input.value?.focus();
+}
+
 function submit() {
-  const picked = suggestions.value[active.value];
-  log(picked ? picked.text : text.value);
+  const picked = options.value[active.value];
+  if (picked) pick(picked);
+  else log(text.value.replace(/[\s,;+]+$/, ''));
 }
 
 function key(event) {
-  const n = suggestions.value.length;
+  const n = options.value.length;
   if (!n) return;
   if (event.key === 'ArrowDown') active.value = (active.value + 1) % n;
   else if (event.key === 'ArrowUp') active.value = (active.value - 1 + n) % n;
@@ -57,12 +73,19 @@ function key(event) {
         <option v-for="s in SLOTS.filter((x) => x !== autoSlot)" :key="s" :value="s">{{ t(`slots.${s}`) }}</option>
       </select>
     </div>
-    <ul v-if="suggestions.length" class="meal-suggest" role="listbox" :aria-label="t('meal.fromLibrary')">
-      <li v-for="(e, i) in suggestions" :key="e.key">
-        <button type="button" :class="{ active: i === active }" role="option" :aria-selected="i === active" @click="log(e.text)">
-          <span class="q-dot" :class="`q-${e.quality || 'none'}`"></span>
-          <span class="grow">{{ e.text }}</span>
-          <small class="muted">{{ t('meal.kcal', { n: e.kcal }) }}</small>
+    <ul v-if="options.length" class="meal-suggest" role="listbox" :aria-label="t('meal.fromLibrary')">
+      <li v-for="(o, i) in options" :key="o.key">
+        <button type="button" :class="{ active: i === active }" role="option" :aria-selected="i === active" @mousedown.prevent @click="pick(o)">
+          <template v-if="o.meal">
+            <span class="q-dot" :class="`q-${o.meal.quality || 'none'}`"></span>
+            <span class="grow">{{ o.meal.text }}</span>
+            <small class="muted">{{ t('meal.kcal', { n: o.meal.kcal }) }}</small>
+          </template>
+          <template v-else>
+            <Icon name="plus" class="food-plus" />
+            <span class="grow">{{ o.food.name }}</span>
+            <small class="muted">{{ t('meal.kcal', { n: o.food.kcal }) }}</small>
+          </template>
         </button>
       </li>
     </ul>
@@ -71,6 +94,7 @@ function key(event) {
         <span class="q-dot" :class="`q-${e.quality || 'none'}`"></span>{{ e.text }}
       </button>
     </div>
-    <p v-if="store.ready && !store.settings.ai" class="muted small meal-hint">{{ t('meal.noAi') }}</p>
+    <p v-if="preview" class="muted small meal-preview">{{ t('meal.preview', { kcal: preview.kcal, protein: preview.protein ?? '–' }) }}</p>
+    <p v-else-if="store.ready && !store.settings.ai" class="muted small meal-hint">{{ t('meal.noAi') }}</p>
   </form>
 </template>
