@@ -202,6 +202,7 @@ export function layoutFamily(graph: FamilyGraph, anchor: string | undefined = gr
   }
 
   refine(nodes, graph.unions);
+  if (reorder(nodes, graph.unions)) refine(nodes, graph.unions);
 
   const unions: UnionEdge[] = graph.unions.map((union) => {
     const points = union.partners.map((p) => nodes.get(p)).filter((n): n is NodeBox => !!n);
@@ -313,6 +314,13 @@ function refine(nodes: Map<string, NodeBox>, unions: Union[], passes = 24): void
     underParents(row);
     stepAside(row, generation);
   }
+  // A row further down may since have moved someone under a line that was clear before:
+  // once more from the top, until nobody has to step aside any more.
+  for (let round = 0; round < 3; round++) {
+    let moved = false;
+    for (const generation of generations) moved = stepAside(rows.get(generation)!, generation) || moved;
+    if (!moved) break;
+  }
 
   /** The sweeps end with the parents moving, after their children followed them. */
   function underParents(row: NodeBox[]): void {
@@ -337,7 +345,7 @@ function refine(nodes: Map<string, NodeBox>, unions: Union[], passes = 24): void
    * little as will do, to whichever side has room. Someone who married in has
    * no line of their own, so nothing can seem to hang them anywhere.
    */
-  function stepAside(row: NodeBox[], generation: number): void {
+  function stepAside(row: NodeBox[], generation: number): boolean {
     type Line = { x: number; near: number; clear: number; own: string[]; childrenOnly: boolean };
     const lines: Line[] = [];
     for (const union of unions) {
@@ -353,9 +361,10 @@ function refine(nodes: Map<string, NodeBox>, unions: Union[], passes = 24): void
         if (node && top < generation && node.generation > generation) lines.push({ x: node.x, near: label, clear: label, own: [], childrenOnly: false });
       }
     }
-    if (lines.length === 0) return;
+    if (lines.length === 0) return false;
     const hit = (node: NodeBox, line: Line) => !line.own.includes(node.id) && (!line.childrenOnly || parentUnion.has(node.id));
     const blocks = blocksOf(row, unions);
+    let moved = false;
     blocks.forEach((block, b) => {
       // Moves when too near, and then as far as clear of every line.
       const clashes = (shift: number, reach: 'near' | 'clear') =>
@@ -370,7 +379,9 @@ function refine(nodes: Map<string, NodeBox>, unions: Union[], passes = 24): void
       if (shift === undefined) return;
       for (const node of block) node.x += shift;
       spaceOut(row);
+      moved = true;
     });
+    return moved;
   }
 
   /** Restores a row's minimum spacing without changing anyone's order. */
@@ -381,6 +392,104 @@ function refine(nodes: Map<string, NodeBox>, unions: Union[], passes = 24): void
       if (node.x - previous.x < step) node.x = previous.x + step;
     }
   }
+}
+
+/** What a line crossing another costs, against how far a child stands from its parents. */
+const CROSSING = 2;
+/** What it costs to stand between two brothers or sisters: more than any line, so it never happens. */
+const APART = 1000;
+
+/**
+ * The first pass puts each family down whole, one after another, so a row keeps the order in
+ * which the families went onto the page. When someone married into a family that came later,
+ * a cousin's children can end up on the far side of that couple, a long way from their own
+ * parents. Here two neighbouring blocks of a row (see blocksOf) swap places whenever that brings
+ * children nearer to their parents, counting every line that would then cross another as a
+ * long way too. Rows are swept down and up a few times. True when anything moved.
+ */
+function reorder(nodes: Map<string, NodeBox>, unions: Union[], passes = 4): boolean {
+  const step = METRICS.nodeWidth + METRICS.nodeGap;
+  const edges = unions.flatMap((union) =>
+    union.partners.every((p) => nodes.has(p))
+      ? union.children.filter((child) => nodes.has(child)).map((child) => ({ union, child }))
+      : [],
+  );
+  const unionX = (union: Union) => average(union.partners.map((p) => nodes.get(p)!.x));
+
+  /** Everything a move in this row changes: lines into it, and lines from its couples down. */
+  const cost = (row: NodeBox[]): number => {
+    const ids = new Set(row.map((node) => node.id));
+    const touched = edges.filter((edge) => ids.has(edge.child) || edge.union.partners.some((p) => ids.has(p)));
+    const levels = new Set(touched.map((edge) => nodes.get(edge.child)!.generation));
+    let total = 0;
+    for (const edge of touched) total += Math.abs(nodes.get(edge.child)!.x - unionX(edge.union));
+    for (const level of levels) {
+      const into = edges
+        .filter((edge) => nodes.get(edge.child)!.generation === level)
+        .map((edge) => ({ union: edge.union, from: unionX(edge.union), to: nodes.get(edge.child)!.x }));
+      for (let i = 0; i < into.length; i++) {
+        for (let j = i + 1; j < into.length; j++) {
+          const a = into[i]!;
+          const b = into[j]!;
+          if (a.union !== b.union && (a.from - b.from) * (a.to - b.to) < 0) total += CROSSING * step;
+        }
+      }
+    }
+    // Brothers and sisters stand together: only their partners, and their partners' other
+    // partners, may stand between them.
+    for (const union of unions) {
+      const siblings = union.children.filter((child) => ids.has(child));
+      if (siblings.length < 2) continue;
+      const near = siblings.flatMap((child) => [child, ...(partnersOf.get(child) ?? [])]);
+      const own = new Set(near.flatMap((id) => [id, ...(partnersOf.get(id) ?? [])]));
+      const xs = siblings.map((child) => nodes.get(child)!.x);
+      const [from, to] = [Math.min(...xs), Math.max(...xs)];
+      for (const node of row) if (node.x > from && node.x < to && !own.has(node.id)) total += APART * step;
+    }
+    return total;
+  };
+
+  const partnersOf = new Map<string, string[]>();
+  for (const union of unions) {
+    for (const partner of union.partners) {
+      partnersOf.set(partner, [...(partnersOf.get(partner) ?? []), ...union.partners.filter((p) => p !== partner)]);
+    }
+  }
+  const rows = new Map<number, NodeBox[]>();
+  for (const node of nodes.values()) rows.set(node.generation, [...(rows.get(node.generation) ?? []), node]);
+  const generations = [...rows.keys()].sort((a, b) => a - b);
+
+  let moved = false;
+  for (let pass = 0; pass < passes; pass++) {
+    let changed = false;
+    for (const generation of pass % 2 === 0 ? generations : [...generations].reverse()) {
+      const row = rows.get(generation)!;
+      row.sort((a, b) => a.x - b.x);
+      let blocks = blocksOf(row, unions);
+      for (let tries = blocks.length * blocks.length, i = 0; i < blocks.length - 1 && tries > 0; tries--) {
+        const left = blocks[i]!;
+        const right = blocks[i + 1]!;
+        const before = cost(row);
+        const was = [...left, ...right].map((node) => node.x);
+        // The right block takes the left one's place, the left one ends where the right one did.
+        const start = left[0]!.x;
+        const end = right[right.length - 1]!.x;
+        right.forEach((node, k) => (node.x = start + k * step));
+        left.forEach((node, k) => (node.x = end - (left.length - 1 - k) * step));
+        if (cost(row) < before - 1) {
+          row.sort((a, b) => a.x - b.x);
+          blocks = blocksOf(row, unions);
+          changed = moved = true;
+          i = Math.max(0, i - 1);
+        } else {
+          [...left, ...right].forEach((node, k) => (node.x = was[k]!));
+          i++;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  return moved;
 }
 
 /**
