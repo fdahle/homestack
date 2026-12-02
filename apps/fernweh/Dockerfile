@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY vite.config.js ./
+# vite.config.js imports the kit's page plugin from here
+COPY scripts/kit ./scripts/kit
 COPY web ./web
 COPY shared ./shared
 RUN npm run build
