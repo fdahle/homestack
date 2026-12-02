@@ -10,5 +10,7 @@ docker-compose.override.yml
 *.md
 *.log
 .DS_Store
-scripts
+# The tools in scripts/ stay out, but not scripts/kit: vite.config.js needs it for the build
+scripts/*.js
+scripts/*.mjs
 *.test.js
