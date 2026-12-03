@@ -7,7 +7,6 @@
 
 import { shallowReactive } from 'vue';
 import { fetchChanges, saveEdits, uploadPhoto, uploadThumb } from '@source';
-import { upcoming } from '../calendar';
 import { photosWithoutThumb, photoUrl, readFamily } from '../data';
 import { makeThumb } from '../edit/photos';
 import { confirmMerge, openEditor, openNewPerson, type EditorContext } from '../edit/editor';
@@ -26,7 +25,6 @@ import { closeMenu, openMenu } from '../ui/menu';
 import { pickPerson } from '../ui/picker';
 import { setShowsCauses } from '../ui/prefs';
 import { readStored, writeStored } from '../ui/storage';
-import { renderDates } from '../views/dates';
 import { renderMissing } from '../views/missing';
 import { OverviewView, type TreeTarget } from '../views/overview';
 import { renderPerson } from '../views/person';
@@ -188,7 +186,7 @@ export type Route =
   | { kind: 'relation' | 'path'; a: Person; b: Person };
 
 /** How far ahead the birthday list looks. */
-const DATES_SPAN = 30;
+export const DATES_SPAN = 30;
 
 /**
  * `#/`, `#/p/klaus`, `#/up/klaus`, `#/down/klaus`, `#/r/jonas/jakob`,
@@ -313,10 +311,11 @@ function startFamily(): void {
 
 /**
  * Puts the page `route` names into `view` (the old main.ts show(), nearly unchanged). Returns
- * the title for the browser tab. The settings page is Vue's and not drawn here.
+ * the title for the browser tab. The pages that are Vue components already (the settings, the
+ * dates) are not drawn here: App.vue shows them, and `view` is not there for them.
  */
-export function show(route: Route, view: HTMLElement, gestureHint: (overview: OverviewView) => void): string {
-  const title = draw(route, view, gestureHint);
+export function show(route: Route, view: HTMLElement | undefined, gestureHint: (overview: OverviewView) => void): string {
+  const title = draw(route, view ?? document.createElement('div'), gestureHint);
   // The settings page saves the tree one came from as a picture.
   if (route.kind !== 'settings') lastTree = shownTree ? { overview: shownTree, title } : undefined;
   return title;
@@ -386,7 +385,6 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
       return `${shortName(a)} & ${shortName(b)} — ${familyTitle()}`;
     }
     case 'dates':
-      view.replaceChildren(renderDates(upcoming(family, today(), DATES_SPAN), DATES_SPAN, caption));
       return `${t().datesTitle} — ${familyTitle()}`;
     case 'stats':
       view.replaceChildren(renderStats(familyStats(family, today())));

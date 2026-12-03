@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The frame, as in the other homestack apps: on a phone tabs at the bottom and the bar with the
-// search above the page; on a computer one bar across the top, with the tabs and the search. The pages themselves (the trees, a person,
-// birthdays, …) are still drawn by views/*.ts into <main>, whenever the address or the family
-// changes; only the settings page is Vue's.
+// search above the page; on a computer one bar across the top, with the tabs and the search. The
+// pages are moving into Vue components (views/*.vue) one at a time; the rest are still drawn by
+// views/*.ts into a box in <main>, whenever the address or the family changes.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { lang, t, warningText } from '../i18n';
 import { loadApps } from '@source';
@@ -14,6 +14,7 @@ import HeaderCorner from '../kit/components/HeaderCorner.vue';
 import AppBar from './AppBar.vue';
 import SearchBox from './SearchBox.vue';
 import SettingsPage from './SettingsPage.vue';
+import DatesView from '../views/DatesView.vue';
 import SIcon from './SIcon.vue';
 import { dismissWarnings, familyTitle, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
 
@@ -33,6 +34,10 @@ const activeTab = computed(() => (TABS.some((tab) => tab.kind === kind.value) ? 
 // ---- drawing the page ----
 
 const view = ref<HTMLElement>();
+/** Where the pages not yet in Vue are drawn. */
+const legacy = ref<HTMLElement>();
+/** The pages that are Vue components: App draws them itself. */
+const VUE_PAGES = ['dates', 'settings'];
 /** The address last put on screen, to tell a new page from the same one again. */
 let rendered: string | undefined;
 
@@ -51,7 +56,7 @@ function render(): void {
     return;
   }
   const scrolled = same ? page.scrollTop : 0;
-  document.title = show(shown, page, showGestureHint);
+  document.title = show(shown, VUE_PAGES.includes(shown.kind) ? undefined : legacy.value, showGestureHint);
   page.scrollTop = scrolled;
 }
 
@@ -145,7 +150,10 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
 
     <div class="app-shell">
       <AppBar class="phone-only" :back="!['tree', 'dates', 'stats'].includes(kind)" :settings-open="kind === 'settings'" />
-      <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus"></main>
+      <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus">
+        <DatesView v-if="kind === 'dates'" :key="state.hash" />
+        <div v-else ref="legacy" class="legacy-page"></div>
+      </main>
       <main v-if="kind === 'settings'" class="view">
         <SettingsPage />
       </main>
@@ -165,3 +173,10 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
     </section>
   </div>
 </template>
+
+<style>
+/* The box the pages not yet in Vue are drawn into: as if they were drawn into <main> itself */
+.legacy-page {
+  display: contents;
+}
+</style>
