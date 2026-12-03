@@ -88,3 +88,16 @@ test('Watchlist: an aired episode can be ticked seen, one still to come can\'t',
   const card = cardFor({ app: 'watchlist', data: { episodes } }, null, '2026-12-03');
   assert.deepEqual(card.rows.map((r) => r.tick), [11, null, null]);
 });
+
+test('Stammbaum: the family\'s birthdays and anniversaries by day, each opening the person, no gift', () => {
+  const data = {
+    birthdays: [{ id: 'anna', name: 'Anna Berg', date: '2026-12-10', age: 36, path: '/#/p/anna' }],
+    anniversaries: [{ id: 'anna+ben', names: 'Anna Berg & Ben Berg', date: '2026-12-05', years: 11, kind: 'married', path: '/#/p/anna' }],
+  };
+  const card = cardFor({ app: 'stammbaum', data }, 'https://family.example.org', '2026-12-03');
+  assert.deepEqual(card.rows.map((r) => [r.title, r.detail, r.icon, r.href]), [
+    ['Anna Berg & Ben Berg', 'Hochzeitstag, 11 Jahre', 'heart', 'https://family.example.org/#/p/anna'],
+    ['Anna Berg', 'Geburtstag, wird 36', 'cake', 'https://family.example.org/#/p/anna'],
+  ]);
+  assert.ok(card.rows.every((r) => !r.gift));
+});

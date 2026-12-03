@@ -4,6 +4,7 @@
 //   TODO_LINK_TOKEN=<a token from To-do's LINK_TOKEN>        TODO_URL=http://todo:3000 (the default)
 //   STAMMTISCH_LINK_TOKEN=…   WATCHLIST_LINK_TOKEN=…   REGAL_LINK_TOKEN=…   CHECKPOINT_LINK_TOKEN=…
 //   NOTIZBUCH_LINK_TOKEN=…   FERNWEH_LINK_TOKEN=…   STAPEL_LINK_TOKEN=…   BACKLOG_LINK_TOKEN=…   PULS_LINK_TOKEN=…
+//   STAMMBAUM_LINK_TOKEN=…
 //
 // An app without a token isn't asked. Each answers GET /api/link/today?user=<name> with its own
 // shape (its README says which); Start passes the answers on as they are and the page draws them.
@@ -26,6 +27,7 @@ export const SOURCES = [
   { id: 'todo', prefix: 'TODO', name: 'To-do' },
   { id: 'notizbuch', prefix: 'NOTIZBUCH', name: 'Notizbuch' },
   { id: 'stammtisch', prefix: 'STAMMTISCH', name: 'Stammtisch' },
+  { id: 'stammbaum', prefix: 'STAMMBAUM', name: 'Stammbaum' },
   { id: 'fernweh', prefix: 'FERNWEH', name: 'Fernweh' },
   { id: 'watchlist', prefix: 'WATCHLIST', name: 'Watchlist' },
   { id: 'regal', prefix: 'REGAL', name: 'Regal' },

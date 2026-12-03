@@ -102,6 +102,29 @@ const BUILD = {
     return { rows: [...events, ...birthdays].sort((a, b) => a.sort.localeCompare(b.sort)) };
   },
 
+  // The family's birthdays and anniversaries (Stammbaum): no gift here, they aren't friends in Stammtisch
+  stammbaum(data, base, today) {
+    const birthdays = list(data.birthdays).map((b) => ({
+      key: `b${b.id}`,
+      sort: b.date,
+      title: b.name,
+      detail: b.age ? `${t('today.birthday')}, ${t('today.turns', { age: b.age })}` : t('today.birthday'),
+      when: day(b.date, today),
+      href: link(base, b.path),
+      icon: 'cake',
+    }));
+    const anniversaries = list(data.anniversaries).map((a) => ({
+      key: `a${a.id}`,
+      sort: a.date,
+      title: a.names,
+      detail: t(a.kind === 'married' ? 'today.wedding' : 'today.together', { n: a.years }),
+      when: day(a.date, today),
+      href: link(base, a.path),
+      icon: 'heart',
+    }));
+    return { rows: [...birthdays, ...anniversaries].sort((a, b) => a.sort.localeCompare(b.sort)) };
+  },
+
   watchlist(data, base, today) {
     return {
       rows: list(data.episodes).map((e) => ({

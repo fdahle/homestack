@@ -92,6 +92,7 @@ is logged in.
 | `STAMMBAUM_READONLY=1` | Nobody may edit (`true`, `yes`, `on` say the same) |
 | `STAMMBAUM_MAX_PHOTOS_MB=2048` | How much `photos/` may hold; an upload past it is turned away with a message in the app |
 | `AUTH_PROXY_SECRET` | A long random value the proxy sends along as `X-Auth-Proxy-Secret`, as in the other homestack apps (the old names `STAMMBAUM_PROXY_SECRET` and `X-Stammbaum-Proxy` still work, for now) (see [`deploy/`](deploy/)) — `openssl rand -hex 32`. The server answers nobody else, not even another program on the host. Required: the container does not start without it |
+| `LINK_TOKEN` | Tokens [Start](../start/) and [Termine](../termine/) ask with — see [In Start and Termine](#in-start-and-termine). Not needed with `HOMESTACK_LINK_SECRET` in `homestack.env` |
 | `STAMMBAUM_UID`, `STAMMBAUM_GID` | Whose files the server writes (1000:1000) — make them yours, so `data/` stays yours to edit and back up |
 
 Put them into `.env` next to `docker-compose.yml` ([`.env.example`](.env.example) has
@@ -115,6 +116,31 @@ The links live in `data/shares.json` (backed up with the rest of `data/`), and
 `history/changes.log` notes each one made or deleted. A link is `share/<token>/` below the
 app's address; behind Authelia it needs a bypass rule for `^/share/`
 ([`deploy/authelia.yml`](deploy/authelia.yml)), and the server itself checks the token.
+
+## In Start and Termine
+
+Where the other homestack apps run too, Stammbaum's dates and people show up there, without
+the family being entered twice:
+
+- **[Start](../start/)'s Heute** gets the birthdays and anniversaries of the next 14 days
+  (`GET /api/link/today`), and its search across the apps finds people here
+  (`GET /api/link/search?q=`), by the same rules as the app's own search.
+- **[Termine](../termine/)** shows the birthdays and anniversaries in its calendar
+  (`GET /api/link/calendar?from=&to=`).
+
+Each row opens the person here. Only names, the day, the age they turn or the years together,
+where someone lives and their small photo leave Stammbaum this way — no birth dates, notes or
+anything else of the file. The shapes are described in [`server/link.ts`](server/link.ts).
+
+These questions come from container to container over the shared Docker network, never
+through nginx or Authelia (the nginx example answers `api/link/` with a 404 from outside), so
+they are not checked against `AUTH_PROXY_SECRET`: a token is the key instead. With
+`HOMESTACK_LINK_SECRET` in `homestack.env` and Stammbaum in `HOMESTACK_APPS`, nothing else is
+needed; otherwise set `LINK_TOKEN` here and the same token as `STAMMBAUM_LINK_TOKEN` in Start
+and Termine. Either way the container joins the network `homestack` in its
+`docker-compose.override.yml` (the service is called `web`;
+[deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Without a token, `api/link/`
+isn't there.
 
 ## Editing in the app
 
