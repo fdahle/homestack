@@ -257,6 +257,10 @@ export const drawAgain = (id) => db.prepare('UPDATE series SET shuffle = shuffle
 
 const EPISODE_COLUMNS = 'id, series_id, season, number, name, air_date, runtime, watched, watched_on';
 const episodeFromRow = (r) => ({ ...r, watched: Boolean(r.watched) });
+export const episodeById = (id) => {
+  const row = db.prepare(`SELECT ${EPISODE_COLUMNS} FROM episodes WHERE id = ?`).get(id);
+  return row ? episodeFromRow(row) : null;
+};
 export const episodesOf = (seriesId) => db.prepare(`SELECT ${EPISODE_COLUMNS} FROM episodes WHERE series_id = ? ORDER BY season, number`).all(seriesId).map(episodeFromRow);
 
 function allEpisodesBySeries() {
@@ -402,7 +406,7 @@ export function linkToday(today, { days = 7, limit = 8 } = {}) {
       .sort((a, b) => a.air_date.localeCompare(b.air_date) || byEpisode(a, b))[0];
     if (!ep) continue;
     items.push({
-      show_id: s.id, show: s.title, season: ep.season, episode: ep.number, title: ep.name ?? null,
+      id: ep.id, show_id: s.id, show: s.title, season: ep.season, episode: ep.number, title: ep.name ?? null,
       air_date: ep.air_date, aired: ep.air_date <= today,
       // App-relative, as the frontend has them: the poster behind the login, the show's page
       poster: s.poster_file ? `/posters/${s.poster_file}` : null,

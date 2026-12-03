@@ -112,6 +112,8 @@ const BUILD = {
         href: link(base, e.path),
         image: link(base, e.poster),
         cover: true,
+        // An aired one can be ticked seen from here
+        tick: e.aired && Number.isInteger(e.id) ? e.id : null,
       })),
     };
   },

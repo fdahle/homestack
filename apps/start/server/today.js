@@ -11,7 +11,8 @@
 // Why it failed goes to the log only: the message names internal addresses and the token setup.
 //
 // Some cards also write: Puls's logs a meal, ticks a habit, enters the weight; To-do's takes a
-// new task and a tick, Notizbuch's a new note; Backlog's and Stapel's mark a post or an issue read. Those go the same way as POST /api/link/<action>
+// new task and a tick, Notizbuch's a new note; Backlog's and Stapel's mark a post or an issue read,
+// Watchlist's an aired episode seen. Those go the same way as POST /api/link/<action>
 // (ACTIONS lists which), and the app answers with its card again.
 //
 // To-do and Notizbuch have areas ("Zuhause", "Arbeit"): in work mode Start asks them with
@@ -64,7 +65,7 @@ export async function askToday(targets, username, { fetch, timeoutMs = 5000, are
 }
 
 // What the page may do in an app's card: app → its actions (POST /api/link/<action> there)
-export const ACTIONS = { puls: ['meal', 'habit', 'weight'], todo: ['task', 'done', 'undo'], notizbuch: ['note'], backlog: ['done', 'undo'], stapel: ['done', 'undo'] };
+export const ACTIONS = { puls: ['meal', 'habit', 'weight'], todo: ['task', 'done', 'undo'], notizbuch: ['note'], backlog: ['done', 'undo'], stapel: ['done', 'undo'], watchlist: ['done', 'undo'] };
 
 export class ActionError extends Error {
   constructor(status, code) {

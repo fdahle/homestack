@@ -78,3 +78,13 @@ test('a birthday row carries the friend and the day, for the gift', () => {
   const card = cardFor({ app: 'stammtisch', data: { events: [], birthdays: [{ id: 3, name: 'Anna Schmidt', date: '2026-12-20', age: 36, path: '/friend/3' }] } }, null, '2026-12-03');
   assert.deepEqual(card.rows[0].gift, { id: 3, name: 'Anna Schmidt', date: '2026-12-20' });
 });
+
+test('Watchlist: an aired episode can be ticked seen, one still to come can\'t', () => {
+  const episodes = [
+    { id: 11, show_id: 1, show: 'Neu', season: 2, episode: 3, title: 'Pilot', air_date: '2026-12-01', aired: true, poster: null, path: '/serien/1' },
+    { id: 12, show_id: 2, show: 'Bald', season: 1, episode: 1, title: null, air_date: '2026-12-05', aired: false, poster: null, path: '/serien/2' },
+    { show_id: 3, show: 'Alt', season: 1, episode: 2, title: null, air_date: '2026-12-02', aired: true, poster: null, path: '/serien/3' },
+  ];
+  const card = cardFor({ app: 'watchlist', data: { episodes } }, null, '2026-12-03');
+  assert.deepEqual(card.rows.map((r) => r.tick), [11, null, null]);
+});

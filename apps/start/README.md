@@ -11,7 +11,7 @@ The home page for the homestack apps: every app you run as a big icon, and under
   - **To-do:** what's overdue and due today, most important first, with how many there are in all. Tick a task off right there (with an undo).
   - **Notizbuch:** your pinned notes, with the start of the text and how much of the checklist is ticked.
   - **Stammtisch:** plans for the next two weeks, and whose birthday is coming up (with the age they turn). The gift next to a birthday puts "Geschenk für Anna" into To-do, due three days before and about her (so it shows on her page in Stammtisch too); a second tap doesn't add it again.
-  - **Watchlist:** new episodes of the shows you follow from the last week, and what airs in the next one.
+  - **Watchlist:** new episodes of the shows you follow from the last week, and what airs in the next one. Tick an aired one seen (with an undo).
   - **Regal:** the books you're reading and how far you are.
   - **Checkpoint:** the games you're playing, the last one played first.
   - **Stapel:** what to read next, the next comic you own per series you've started. Tick one read.
@@ -40,7 +40,7 @@ token=$(openssl rand -hex 32)
 
 Both containers must join the network `homestack` in their `docker-compose.override.yml` ([deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Start then reaches the app at `http://todo:3000`; `TODO_URL` changes that. The same goes for Termine, Notizbuch, Stammtisch, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog and Puls, with their own prefix (`TERMINE_`, `NOTIZBUCH_`, `STAMMTISCH_`, `FERNWEH_`, `WATCHLIST_`, `REGAL_`, `STAPEL_`, `CHECKPOINT_`, `BACKLOG_`, `PULS_`). With `HOMESTACK_LINK_SECRET` in `homestack.env` none of these tokens are needed: every app listed in `HOMESTACK_APPS` is asked at its container. Restart both apps after a change. When Start starts, it lists the apps it will ask, and the server log says why an app didn't answer.
 
-**Writing:** the page sends `POST /api/today/<app>/<action>` to Start's server, which passes it on as `POST /api/link/<action>` with the same token. Only the actions in `ACTIONS` (`server/today.js`) get through: Puls `meal`, `habit`, `weight`; To-do `task`, `done`, `undo`; Notizbuch `note`; Backlog and Stapel `done`, `undo` (read, and unread again). The app checks them like any change from a device and answers with its card again; when it says no ("bad_text"), the page shows why.
+**Writing:** the page sends `POST /api/today/<app>/<action>` to Start's server, which passes it on as `POST /api/link/<action>` with the same token. Only the actions in `ACTIONS` (`server/today.js`) get through: Puls `meal`, `habit`, `weight`; To-do `task`, `done`, `undo`; Notizbuch `note`; Backlog and Stapel `done`, `undo` (read, and unread again); Watchlist `done`, `undo` (an episode seen, and unseen again). The app checks them like any change from a device and answers with its card again; when it says no ("bad_text"), the page shows why.
 
 **Areas (work mode):** the page says which mode it's in (`GET /api/today?mode=work`, and `mode` in what it writes). Start's server turns that into the area from your settings and asks To-do and Notizbuch with `?area=<name>` (and passes `area` along with a new task or note, so it lands in that area's first list or label). The other apps aren't asked for an area. An area the app doesn't have is named on its card, and everything comes.
 
