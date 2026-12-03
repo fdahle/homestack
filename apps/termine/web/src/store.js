@@ -96,6 +96,7 @@ export function timeRange(e, day = e.start.slice(0, 10)) {
 export function detailOf(e) {
   if (e.source.type !== 'app') return e.location || '';
   if (e.kind === 'birthday') return e.age ? `${t('cal.birthday')}, ${t('cal.turns', { age: e.age })}` : t('cal.birthday');
+  if (e.kind === 'anniversary') return t(e.partnership === 'married' ? 'cal.wedding' : 'cal.anniversary', { n: e.years || '?' });
   return e.detail || '';
 }
-export const iconOf = (e) => ({ task: 'circle', birthday: 'cake', trip: 'map', place: 'pin', plan: 'users' })[e.kind] || null;
+export const iconOf = (e) => ({ task: 'circle', birthday: 'cake', anniversary: 'heart', trip: 'map', place: 'pin', plan: 'users' })[e.kind] || null;

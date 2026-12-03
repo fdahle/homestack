@@ -4,7 +4,7 @@ Your calendars in one place, read only: the work calendar from Outlook, the priv
 
 - **Your calendars by their ICS address** ("publish calendar" in Outlook, "secret address in iCal format" in Google, a public iCloud calendar). Each one is *private* or *work*, with a colour. Fetched again every 15 minutes; when a fetch fails, the last copy stays and the settings say why. The address stays on the server: the page only ever sees its start.
 - **Repeats done right:** weekly and monthly series, single days left out, single occurrences moved, cancelled meetings left out, all-day events over several days, and the calendar's own time zones (also Outlook's "W. Europe Standard Time"), summer time included. All read with [ical.js](https://github.com/kewisch/ical.js).
-- **From the apps,** over the Docker network: due tasks from [To-do](../todo/), plans and birthdays from [Stammtisch](../stammtisch/), trips and planned places from [Fernweh](../fernweh/). Each in a mode of your choice (private, work, both, off); at work To-do sends only its work area ("Arbeit", in the settings). A tap opens the entry in its app.
+- **From the apps,** over the Docker network: due tasks from [To-do](../todo/), plans and birthdays from [Stammtisch](../stammtisch/), the family's birthdays and anniversaries from [Stammbaum](../stammbaum/), trips and planned places from [Fernweh](../fernweh/). Each in a mode of your choice (private, work, both, off); at work To-do sends only its work area ("Arbeit", in the settings). A tap opens the entry in its app.
 - **List, week and month.** The list (the phone's default) day by day; the week (the computer's) as an hour grid with overlapping meetings side by side and a line for now; the month with up to three per day (dots on the phone). ← → and `t` on a keyboard.
 - **Alle · Privat · Arbeit** at the top: everything, or one side only.
 - **Meetings:** a Teams, Zoom, Meet or Webex link in an event becomes a *Teilnehmen* button, in the list and in the event.
@@ -31,13 +31,13 @@ docker compose up -d --build
 
 The app listens on `127.0.0.1:$PORT` (3076). [deploy/calendar.fdahle.de.conf](deploy/calendar.fdahle.de.conf) is the nginx configuration behind the homestack Authelia login; it answers `/api/link/` from outside with a 404. Add `termine=https://calendar.fdahle.de` to `HOMESTACK_APPS` so the other apps' switchers and Start show it.
 
-**The apps:** with `HOMESTACK_LINK_SECRET` in `homestack.env`, Termine asks To-do, Stammtisch and Fernweh (each listed in `HOMESTACK_APPS`) at their containers, and Start asks Termine; all of them join the Docker network `homestack` ([deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Without the secret: `TODO_LINK_TOKEN`, `STAMMTISCH_LINK_TOKEN`, `FERNWEH_LINK_TOKEN` here (each also in that app's `LINK_TOKEN`), and Start's `TERMINE_LINK_TOKEN` in `LINK_TOKEN` here.
+**The apps:** with `HOMESTACK_LINK_SECRET` in `homestack.env`, Termine asks To-do, Stammtisch, Stammbaum and Fernweh (each listed in `HOMESTACK_APPS`) at their containers, and Start asks Termine; all of them join the Docker network `homestack` ([deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Without the secret: `TODO_LINK_TOKEN`, `STAMMTISCH_LINK_TOKEN`, `STAMMBAUM_LINK_TOKEN`, `FERNWEH_LINK_TOKEN` here (each also in that app's `LINK_TOKEN`), and Start's `TERMINE_LINK_TOKEN` in `LINK_TOKEN` here.
 
 **Update:** `docker compose up -d --build`. The volume `termine-data` holds `termine.db`: the account, your calendars and their last copies.
 
 ## How it asks the apps
 
-`GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 120 days), server to server with the link token, answered by To-do, Stammtisch and Fernweh with `{ events: [{ id, title, date, end_date?, time, detail, kind, path }] }`: days, an optional time, a line to show, what it is (task, plan, birthday, trip, place) and the path that opens it in the app. Only those fields: no notes, addresses of friends or birth dates. To-do takes `&area=` for work mode.
+`GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 120 days), server to server with the link token, answered by To-do, Stammtisch, Stammbaum and Fernweh with `{ events: [{ id, title, date, end_date?, time, detail, kind, path }] }`: days, an optional time, a line to show, what it is (task, plan, birthday, anniversary, trip, place; a birthday with `age`, an anniversary with `years` and `partnership`) and the path that opens it in the app. Only those fields: no notes, addresses of friends or birth dates. To-do takes `&area=` for work mode.
 
 Notes go to Notizbuch as `POST /api/link/note { title, text, area? }`, which answers with the new note's id; Termine keeps which note belongs to which meeting (`event_notes` in `termine.db`) and asks `GET /api/link/notes?ids=…` for their titles and whether they're still there.
 
@@ -65,7 +65,7 @@ Start asks Termine `GET /api/link/today?mode=private|work` → `{ today, events:
 Needs Node 24 or newer (it uses the built-in `node:sqlite`).
 
 ```sh
-node ../../try.mjs termine todo stammtisch fernweh start --sample   # two made-up calendars, linked to the apps
+node ../../try.mjs termine todo stammtisch stammbaum fernweh start --sample   # two made-up calendars, linked to the apps
 npm run dev            # API on :3076, reads .env
 npm run dev:web        # Vue with hot reload on :5176
 npm test               # reading ICS (Outlook and Google), modes and apps, the week layout

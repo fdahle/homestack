@@ -11,8 +11,8 @@ export const DATA_DIR = process.env.DATA_DIR || './data';
 export const KINDS = ['private', 'work'];
 // The homestack apps in the calendar, each in a mode, in both, or off
 export const SOURCE_KINDS = ['private', 'work', 'both', 'off'];
-export const SOURCES = ['todo', 'stammtisch', 'fernweh'];
-const DEFAULT_SOURCES = { todo: 'both', stammtisch: 'private', fernweh: 'private' };
+export const SOURCES = ['todo', 'stammtisch', 'stammbaum', 'fernweh'];
+const DEFAULT_SOURCES = { todo: 'both', stammtisch: 'private', stammbaum: 'private', fernweh: 'private' };
 export const COLORS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'gray'];
 
 export function openDatabase(path = join(DATA_DIR, 'termine.db')) {

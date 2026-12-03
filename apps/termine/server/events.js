@@ -5,7 +5,7 @@
 //   event: { uid, title, start, end, all_day, location, description, url, meeting,
 //            source: { type, id }, kind?, detail?, path? }
 //   An app's entry: path is the app's own (the page puts its address in front); kind says what it
-//   is (task, plan, birthday, trip, place), detail a line under the title.
+//   is (task, plan, birthday, anniversary, trip, place), detail a line under the title.
 //
 // The apps are asked over the Docker network (GET /api/link/calendar?from=&to=, kit/links.js);
 // one that doesn't answer is named with error: 'unreachable', the rest still come.
@@ -13,7 +13,7 @@
 import { askLink, linkTarget } from './kit/links.js';
 import { SOURCES } from './db.js';
 
-const NAMES = { todo: 'To-do', stammtisch: 'Stammtisch', fernweh: 'Fernweh' };
+const NAMES = { todo: 'To-do', stammtisch: 'Stammtisch', stammbaum: 'Stammbaum', fernweh: 'Fernweh' };
 
 export const appTargets = (env = process.env) => Object.fromEntries(SOURCES.map((id) => [id, linkTarget(id.toUpperCase(), NAMES[id], env)]));
 
@@ -50,6 +50,9 @@ function fromApp(app, e) {
     detail: typeof e.detail === 'string' ? e.detail : '',
     kind: e.kind || (app === 'todo' ? 'task' : null),
     ...(Number.isInteger(e.age) && { age: e.age }),
+    // An anniversary (Stammbaum): how many years, married or together
+    ...(Number.isInteger(e.years) && { years: e.years }),
+    ...(['married', 'together'].includes(e.partnership) && { partnership: e.partnership }),
     path: typeof e.path === 'string' && e.path.startsWith('/') ? e.path : null,
     source: { type: 'app', id: app },
   };

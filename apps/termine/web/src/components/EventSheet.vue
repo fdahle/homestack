@@ -19,7 +19,7 @@ const when = computed(() => {
   if (e.value.all_day) return day === last ? `${dayHeading(day)} · ${t('cal.allDay')}` : timeRange(e.value);
   return `${dayHeading(day)} · ${timeRange(e.value, day)}`;
 });
-const kindLabel = computed(() => ({ task: t('cal.task'), birthday: t('cal.birthday'), trip: t('cal.trip'), place: t('cal.place'), plan: t('cal.plan') })[e.value.kind] || '');
+const kindLabel = computed(() => ({ task: t('cal.task'), birthday: t('cal.birthday'), anniversary: t(e.value.partnership === 'married' ? 'cal.weddingDay' : 'cal.anniversaryDay'), trip: t('cal.trip'), place: t('cal.place'), plan: t('cal.plan') })[e.value.kind] || '');
 // The meeting link is a button of its own; in the text it would only be noise
 const text = computed(() => (e.value.meeting ? e.value.description.replaceAll(e.value.meeting, '').replace(/<\s*>/g, '') : e.value.description).trim());
 
