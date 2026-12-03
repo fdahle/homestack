@@ -1,6 +1,6 @@
 // Turns each app's answer to /api/link/today (passed on by Start's server as it came) into the
 // rows of its card. Every app has its own shape (its README); here they all become
-//   { key, title, detail, when, href, image, imageWide, cover, icon, overdue, prio, progress, tick }
+//   { key, title, detail, when, href, image, imageWide, cover, icon, overdue, prio, progress, tick, gift }
 // (cover: the row has a cover, an empty one in its place when the app has none; tick: the
 // row can be ticked off from here, its id)
 // plus a count for the card's head. Addresses inside the answers are the app's own paths:
@@ -96,6 +96,8 @@ const BUILD = {
       when: day(b.date, today),
       href: link(base, b.path),
       icon: 'cake',
+      // A gift can go to To-do (HomeView, when To-do is there): the friend and the day
+      gift: { id: b.id, name: b.name, date: b.date },
     }));
     return { rows: [...events, ...birthdays].sort((a, b) => a.sort.localeCompare(b.sort)) };
   },

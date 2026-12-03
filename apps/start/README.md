@@ -10,7 +10,7 @@ The home page for the homestack apps: every app you run as a big icon, and under
   - **Termine:** your appointments still to come today and tomorrow's, from your calendars, for the mode (work mode: only work calendars). The row opens the meeting link if there is one.
   - **To-do:** what's overdue and due today, most important first, with how many there are in all. Tick a task off right there (with an undo).
   - **Notizbuch:** your pinned notes, with the start of the text and how much of the checklist is ticked.
-  - **Stammtisch:** plans for the next two weeks, and whose birthday is coming up (with the age they turn).
+  - **Stammtisch:** plans for the next two weeks, and whose birthday is coming up (with the age they turn). The gift next to a birthday puts "Geschenk für Anna" into To-do, due three days before and about her (so it shows on her page in Stammtisch too); a second tap doesn't add it again.
   - **Watchlist:** new episodes of the shows you follow from the last week, and what airs in the next one.
   - **Regal:** the books you're reading and how far you are.
   - **Checkpoint:** the games you're playing, the last one played first.

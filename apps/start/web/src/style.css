@@ -107,6 +107,8 @@
 .today-rows .tick:hover, .today-rows .tick:focus-visible { border-color: var(--accent); color: var(--accent); }
 .today-rows .tick:disabled { opacity: 0.5; }
 .today-rows .tick + .today-row { padding-left: 10px; }
+.today-rows .gift { flex: none; color: var(--muted); }
+.today-rows .gift:hover { color: var(--text); }
 .today-row { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 10px; color: var(--text); }
 a.today-row:hover { background: color-mix(in srgb, var(--line) 55%, transparent); }
 .today-row .thumb { flex: none; width: 34px; aspect-ratio: 2 / 3; border-radius: 5px; object-fit: cover; background: var(--line); }

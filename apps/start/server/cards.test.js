@@ -73,3 +73,8 @@ test('Stapel and Backlog rows can be ticked; Backlog links to the post, never to
   assert.equal(backlog.more, 3);
   assert.equal(backlog.count, '4 neu');
 });
+
+test('a birthday row carries the friend and the day, for the gift', () => {
+  const card = cardFor({ app: 'stammtisch', data: { events: [], birthdays: [{ id: 3, name: 'Anna Schmidt', date: '2026-12-20', age: 36, path: '/friend/3' }] } }, null, '2026-12-03');
+  assert.deepEqual(card.rows[0].gift, { id: 3, name: 'Anna Schmidt', date: '2026-12-20' });
+});

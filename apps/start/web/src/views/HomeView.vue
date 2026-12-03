@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api, session } from '../kit/api.js';
 import { APPS, otherApps } from '../kit/links.js';
 import { lang, t } from '../i18n.js';
-import { errorText, isoDate, showToast } from '../kit/util.js';
+import { errorText, isoDate, relativeDay, showToast } from '../kit/util.js';
 import { cardFor } from '../today.js';
 import { arrange } from '../lib/modes.js';
 import { layout, loadPrefs, mode, prefs, setMode } from '../modes.js';
@@ -113,6 +113,31 @@ const answers = (app) => (sections.value || []).some((s) => s.app === app && s.d
 const canTask = computed(() => answers('todo'));
 const canNote = computed(() => answers('notizbuch'));
 
+// --- a gift for a birthday: a task in To-do three days before, about the friend ---
+
+const gifting = ref(new Set());
+async function addGift(row) {
+  const { id, name, date } = row.gift;
+  if (gifting.value.has(id)) return;
+  gifting.value = new Set([...gifting.value, id]);
+  const before = new Date(`${date}T12:00`);
+  before.setDate(before.getDate() - 3);
+  const due = isoDate(before) < today.value ? today.value : isoDate(before);
+  try {
+    // No mode: a gift is private, whatever Start shows
+    const answer = await api('/today/todo/task', { method: 'POST', body: { text: t('gift.title', { name: name.split(' ')[0] }), due_date: due, people: [{ id, name }] } });
+    replaceSection('todo', answer.data);
+    const added = answer.data.added || {};
+    showToast(added.existing ? t('gift.exists') : t('gift.added', { when: relativeDay(added.due_date || due) }));
+  } catch (err) {
+    showToast(err?.code === 'unreachable' ? t('errors.unreachableApp', { app: 'To-do' }) : errorText(err));
+  } finally {
+    const next = new Set(gifting.value);
+    next.delete(id);
+    gifting.value = next;
+  }
+}
+
 // --- ticking off from a card, with an undo: a task in To-do, a post in Backlog, an issue in Stapel ---
 
 const TICK_APPS = { todo: 'To-do', backlog: 'Backlog', stapel: 'Stapel' };
@@ -217,6 +242,9 @@ async function tick(app, row) {
                     </span>
                     <span v-if="r.when" class="when">{{ r.when }}</span>
                   </component>
+                  <button v-if="r.gift && canTask" type="button" class="icon-btn gift" :disabled="gifting.has(r.gift.id)" :aria-label="t('gift.label', { name: r.title })" :title="t('gift.label', { name: r.title })" @click="addGift(r)">
+                    <Icon name="gift" />
+                  </button>
                 </li>
               </ul>
               <a v-if="c.more && c.url" :href="c.url" target="_blank" rel="noopener" class="today-more">{{ t('today.more', { n: c.more }) }}</a>

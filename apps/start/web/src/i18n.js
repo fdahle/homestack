@@ -49,6 +49,12 @@ const de = {
     work: 'Arbeit',
     customise: 'Anpassen',
   },
+  gift: {
+    title: 'Geschenk für {name}',
+    label: 'Geschenk für {name} in To-do',
+    added: 'In To-do: Geschenk, fällig {when}',
+    exists: 'Das Geschenk steht schon in To-do',
+  },
   capture: {
     placeholder: 'Aufgabe oder Notiz …',
     placeholderTask: 'Neue Aufgabe …',
@@ -124,6 +130,7 @@ const de = {
     bad_habit: 'Diese Gewohnheit gibt es in Puls nicht mehr.',
     bad_task: 'Diese Aufgabe gibt es so nicht mehr in To-do.',
     bad_post: 'Diesen Beitrag gibt es so nicht mehr in Backlog.',
+    bad_people: 'Diese Person gibt es so nicht in Stammtisch.',
     bad_issue: 'Dieses Heft gibt es so nicht mehr in Stapel.',
     bad_layout: 'Das ließ sich nicht speichern.',
     bad_schedule_times: '„Von“ muss vor „Bis“ liegen.',
@@ -176,6 +183,12 @@ const en = {
     private: 'Private',
     work: 'Work',
     customise: 'Customise',
+  },
+  gift: {
+    title: 'Gift for {name}',
+    label: 'Gift for {name} in To-do',
+    added: 'In To-do: gift, due {when}',
+    exists: 'The gift is in To-do already',
   },
   capture: {
     placeholder: 'Task or note …',
@@ -252,6 +265,7 @@ const en = {
     bad_habit: 'This habit no longer exists in Puls.',
     bad_task: 'This task is no longer like that in To-do.',
     bad_post: 'This post is no longer like that in Backlog.',
+    bad_people: "This person isn't in Stammtisch like that.",
     bad_issue: 'This issue is no longer like that in Stapel.',
     bad_layout: "That couldn't be saved.",
     bad_schedule_times: '"From" has to be before "To".',
