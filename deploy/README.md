@@ -85,7 +85,7 @@ The nginx configs only changed in their comments and Stammtisch's secret file na
   nginx -t && systemctl reload nginx
   cd /srv/docker/homestack/apps/stammbaum && docker compose up -d
   ```
-- The apps that answer other apps (`/api/link/…`: To-do, Notizbuch, Stammtisch, Watchlist, Regal, Checkpoint, Puls) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
+- The apps that answer other apps (`/api/link/…`: Termine, To-do, Notizbuch, Stammtisch, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog, Puls) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
 
 ## One login for all apps
 
@@ -106,7 +106,7 @@ Every personal app keeps **one library for you alone** (no multi-user accounts i
 ```sh
 install -d -m 750 -o root -g www-data /etc/nginx/homestack-secrets
 grep -q '^HOMESTACK_AUTH_PROXY_USERS=' /srv/docker/homestack/homestack.env || echo 'HOMESTACK_AUTH_PROXY_USERS=felix' >> /srv/docker/homestack/homestack.env
-for app in backlog checkpoint fernweh notizbuch puls regal stammbaum stammtisch stapel start todo watchlist; do
+for app in backlog checkpoint fernweh notizbuch puls regal stammbaum stammtisch stapel start termine todo watchlist; do
   secret=$(openssl rand -hex 32)
   env=/srv/docker/homestack/apps/$app/.env
   touch "$env" && sed -i '/^AUTH_PROXY_SECRET=/d; /^STAMMBAUM_PROXY_SECRET=/d' "$env"
@@ -173,5 +173,6 @@ Every app derives the token it is asked with from it, and an app listed in `HOME
 | Link | Settings, without `HOMESTACK_LINK_SECRET` |
 |---|---|
 | To-do offers your friends from Stammtisch for `@Anna`; a friend's page in Stammtisch lists their tasks | To-do: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN=<A>`, `LINK_TOKEN=<B>`. Stammtisch: `LINK_TOKEN=<Fernweh's> <A>`, `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<B>` ([Stammtisch's README](../apps/stammtisch/README.md#to-do)) |
-| Start's *Heute* asks To-do, Notizbuch, Stammtisch, Watchlist, Regal, Checkpoint and Puls what's due today; it also writes: meals, habits and weight in Puls, new tasks and ticks in To-do, new notes in Notizbuch | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`TODO_`, `NOTIZBUCH_`, `STAMMTISCH_`, `WATCHLIST_`, `REGAL_`, `CHECKPOINT_`, `PULS_`); the addresses default to `http://<app>:3000`. All eight join the network ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |
+| Termine shows due tasks from To-do, plans and birthdays from Stammtisch, trips and planned places from Fernweh in its calendar | Termine: `TODO_LINK_TOKEN`, `STAMMTISCH_LINK_TOKEN`, `FERNWEH_LINK_TOKEN`, each also in that app's `LINK_TOKEN`; the addresses default to `http://<app>:3000`. All four join the network ([Termine's README](../apps/termine/README.md#how-it-asks-the-apps)) |
+| Start's *Heute* asks Termine, To-do, Notizbuch, Stammtisch, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog and Puls what's on; it also writes: meals, habits and weight in Puls, new tasks and ticks in To-do, new notes in Notizbuch, read in Backlog and Stapel | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`TERMINE_`, `TODO_`, `NOTIZBUCH_`, `STAMMTISCH_`, `FERNWEH_`, `WATCHLIST_`, `REGAL_`, `STAPEL_`, `CHECKPOINT_`, `BACKLOG_`, `PULS_`); the addresses default to `http://<app>:3000`. All twelve join the network ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |
 | Fernweh places your friends' addresses from Stammtisch on the map (collection "Freunde"); "Auf der Karte" in Stammtisch, "Open in Stammtisch" in Fernweh | Stammtisch: `LINK_TOKEN`. Fernweh: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN` (the same token). The links between them take the addresses from `homestack.env` (or `FERNWEH_URL` / `STAMMTISCH_PUBLIC_URL`) |

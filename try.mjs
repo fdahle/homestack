@@ -73,6 +73,8 @@ const APPS = {
     sampleEnv: { TMDB_TOKEN: '', TMDB_API_KEY: '' },
   },
   start: KIT(3074),
+  // The sample calendars have made-up addresses: never fetched, what sample.js saved stays
+  termine: { ...KIT(3076), sampleEnv: { FETCH_FEEDS: '0' } },
   // No Garmin in the sample: your real activities don't belong among the made-up ones
   puls: { ...KIT(3075), sampleEnv: { GARMIN_SECRET: '' } },
 };
@@ -119,9 +121,10 @@ const portOf = (n) => APPS[n].port + (sample ? 1000 : 0);
 const together = chosen.map((n) => `${n}=http://localhost:${portOf(n)}`).join(' ');
 
 // Server-to-server links (kit/server/links.js): who asks whom, and the asked app's prefix
-// Start asks every app it shows in "Heute"; Fernweh asks Stammtisch for the friends' places
-const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'], fernweh: ['stammtisch'], start: ['todo', 'notizbuch', 'stammtisch', 'watchlist', 'regal', 'checkpoint', 'puls'] };
-const PREFIX = { todo: 'TODO', notizbuch: 'NOTIZBUCH', stammtisch: 'STAMMTISCH', watchlist: 'WATCHLIST', regal: 'REGAL', checkpoint: 'CHECKPOINT', puls: 'PULS' };
+// Start asks every app it shows in "Heute"; Fernweh asks Stammtisch for the friends' places;
+// Termine asks To-do, Stammtisch and Fernweh for what's on in its calendar
+const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'], fernweh: ['stammtisch'], termine: ['todo', 'stammtisch', 'fernweh'], start: ['termine', 'todo', 'notizbuch', 'stammtisch', 'fernweh', 'watchlist', 'regal', 'stapel', 'checkpoint', 'backlog', 'puls'] };
+const PREFIX = { termine: 'TERMINE', todo: 'TODO', notizbuch: 'NOTIZBUCH', fernweh: 'FERNWEH', stapel: 'STAPEL', backlog: 'BACKLOG', stammtisch: 'STAMMTISCH', watchlist: 'WATCHLIST', regal: 'REGAL', checkpoint: 'CHECKPOINT', puls: 'PULS' };
 const runTokens = Object.fromEntries(chosen.map((n) => [n, randomBytes(24).toString('hex')]));
 function linkEnv(name) {
   const env = {};
