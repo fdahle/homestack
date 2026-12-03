@@ -10,7 +10,7 @@ The newer apps share a look and some code through the [design kit](kit/): one se
 | [checkpoint/](apps/checkpoint/) | Games you play: playing, finished, dropped, backlog; ratings, stats and a pick for what to play next |
 | [fernweh/](apps/fernweh/) | Map bookmarks: save places, sort them into collections, plan trips, share views |
 | [notizbuch/](apps/notizbuch/) | Notes that work offline: Markdown with checklists, labels, pictures and files, synced across your devices |
-| [puls/](apps/puls/) | Puls: sport and health; meals in one sentence (Claude estimates kcal, protein and how good), against a daily target; works offline. Training, body, habits and Garmin are next |
+| [puls/](apps/puls/) | Puls: sport and health; meals in one sentence (Claude estimates kcal, protein and how good), against a daily target; training, habits, body measurements and Garmin; the week at a glance with gentle nudges, and trends over months; works offline |
 | [regal/](apps/regal/) | Your books with covers: want to read, reading, read; synced from Calibre |
 | [stammbaum/](apps/stammbaum/) | A pocket who-is-who for family gatherings |
 | [stammtisch/](apps/stammtisch/) | Stammtisch: your friends, what you did together, what you have planned; events from WhatsApp messages, reminders, calendar feed |

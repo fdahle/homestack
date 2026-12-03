@@ -2,11 +2,20 @@
 
 Sport and health for one person: what you eat, how you train, your body and your habits. It's quick to log, works offline, and Garmin fills in what it can.
 
-You write a meal the way you'd tell someone ("2 Brötchen mit Käse, Kaffee mit Milch"); Claude estimates kcal, protein and how good the meal was, and the day shows that against your target. A session is one tap on a sport. Garmin brings in your activities, sleep and the rest by itself, and your target follows what you burn. Habits and the weight are a tap on Heute, and the day shows up on [Start](../start/). The weekly picture, trends and nudges come next; the plan is in `dev/puls.md`, which stays local and isn't in the repository.
+You write a meal the way you'd tell someone ("2 Brötchen mit Käse, Kaffee mit Milch"); Claude estimates kcal, protein and how good the meal was, and the day shows that against your target. A session is one tap on a sport. Garmin brings in your activities, sleep and the rest by itself, and your target follows what you burn. Habits and the weight are a tap on Heute, and the day shows up on [Start](../start/). Woche shows the week at a glance with a few gentle nudges, the trends over months, and your body measurements. The plan is in `dev/puls.md`, which stays local and isn't in the repository.
 
-## Heute, Essen, Training
+## Heute, Essen, Training, Woche
 
-Three tabs. **Heute** is the day at a glance: on top the check-ins (your habits as buttons to tick off, with the days in a row, and the weight: tap, type, Enter), then food against the target with the meal line and today's meals, and the training of the week so far with today's sessions and the sport chips to log one. **Essen** and **Training** have the details (other days, mealtimes, weeks, gym sets); a row on Heute opens it there. On a computer, food and training sit side by side on Heute.
+Four tabs. **Heute** is the day at a glance: on top the check-ins (your habits as buttons to tick off, with the days in a row, and the weight: tap, type, Enter), then food against the target with the meal line and today's meals, and the training of the week so far with today's sessions and the sport chips to log one. **Essen** and **Training** have the details (other days, mealtimes, weeks, gym sets); a row on Heute opens it there. On a computer, food and training sit side by side on Heute. **Woche** looks back (below).
+
+## Woche: the week, trends and the body
+
+Three pages under one tab, all worked out on the device from what it has (`web/src/lib/trends.js`), offline too.
+
+- **Woche**: one week (this one, or back with the arrows). Food: the average kcal a day against the average target, how many days were in the range or over it, protein against its target and on how many days it was reached, and how good the food was (good / okay / poor, weighted by kcal); a bar per day against that day's target. A day counts once it's over: today's bar is pale and not in the averages. Training: sessions, minutes, distance, per sport, and the **load** (minutes × effort 1–5; without an effort it counts as 3) against the four weeks before. Garmin: average sleep (and its score), HRV, resting heart rate and steps, each against the four weeks before. The body measurements and the habits (done on how many days).
+- **Nudges** on top of the week: at most three short notes, the things worth a look first, and a good word when there is one. They compare the week with the four before it: protein reached on half the days or fewer, over the target on most days, much food rated poor, much more training load than usual (+50 %) or none by Thursday after weeks with some, short nights (under 7 h), a resting heart rate 5 beats up or an HRV 10 % down, and the weight over four weeks against your goal (lose / gain). Nothing is sent anywhere.
+- **Trends**: 3, 6 or 12 months, week by week: the weight (each weigh-in a dot, the 7-day average as the line), kcal and protein against the target, the share of good food, training load and minutes, and Garmin's sleep, HRV, resting heart rate and steps. One measure per chart, each only when there's something to draw; hover or tap a point to read it.
+- **Körper**: weight, waist, hips, chest, upper arm, thigh and body fat, one value per day and kind (a second that day replaces the first). Each kind you have shows its curve, the change over 30 days, and its entries, each of which can go again (with undo). A Garmin weigh-in you correct becomes yours, so Garmin leaves it alone.
 
 ## Habits
 
@@ -65,7 +74,7 @@ Like To-do: the device keeps everything (IndexedDB) and syncs through the kit (`
 | `food` | your foods: name, brand, quality, basis (`portion` / `100`), unit (`g` / `ml`), portion_name, portion_amount, kcal, protein, fat, sat_fat, carbs, sugar, fiber, salt |
 | `sport` | your sports (name, emoji), made as you go |
 | `session` | a training session: sport, date, minutes, effort 1–5, note, gym sets, Garmin activity id |
-| `measurement` | weight (kg), waist, … one value per day and kind |
+| `measurement` | one value per day and kind: weight (kg), waist, hip, chest, arm, thigh (cm), body_fat (%) |
 | `habit`, `tick` | your habits, and a tick per day done |
 
 The estimate is a plain change: the device asks `POST /api/estimate` (`server/estimate.js`) and writes the answer into the meal. The target lives in the server's settings (`GET`/`PATCH /api/settings`).

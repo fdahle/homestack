@@ -290,6 +290,84 @@ h2.section .count { margin-left: 6px; font-size: 0.85rem; font-weight: 600; colo
 .foods-link { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 18px auto 0; text-decoration: none; }
 .foods-link .icon { width: 16px; height: 16px; }
 
+/* --- Woche: the week, the trends, the body --- */
+
+.week-tabs { margin: 4px 0 14px; }
+.week-switch { display: flex; align-items: center; gap: 4px; margin: 0 0 12px -8px; }
+.week-switch-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.week-switch .icon-btn:disabled { opacity: 0.3; }
+.week-card .card-title { display: flex; align-items: center; gap: 8px; }
+.week-card .card-title .icon { width: 18px; height: 18px; color: var(--accent); }
+.week-card .card-title .section-link { font-weight: 550; }
+.week-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; font-variant-numeric: tabular-nums; }
+.week-big strong { font-size: 1.15rem; }
+.week-facts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 6px; font-variant-numeric: tabular-nums; }
+.week-facts .warn { color: var(--warn); }
+.week-note { margin: 4px 0 0; }
+.week-card .bars { margin: 10px 0 6px; }
+.week-card .bars li { grid-template-columns: minmax(70px, 38%) 1fr auto; }
+.week-card .stat-tiles { margin-bottom: 0; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.week-card .stat-tile { box-shadow: none; }
+.quality-split { display: flex; gap: 2px; height: 10px; margin: 10px 0 6px; border-radius: 999px; overflow: hidden; }
+.q-fill { min-width: 4px; }
+.q-fill.q-good { background: var(--q-good); }
+.q-fill.q-ok { background: var(--q-ok); }
+.q-fill.q-poor { background: var(--q-poor); }
+.quality-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0 0 8px; }
+.quality-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.body-list { display: flex; flex-direction: column; gap: 6px; }
+.body-list li { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+.body-list li > span:first-child { flex: 1; }
+.body-list strong.muted { font-weight: 550; }
+
+.nudges { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.nudge { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: var(--radius); font-size: 0.93rem; line-height: 1.4; }
+.nudge .icon { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.nudge-warn { background: var(--warn-soft); }
+.nudge-warn .icon { color: var(--warn); }
+.nudge-good { background: var(--ok-soft); }
+.nudge-good .icon { color: var(--ok); }
+
+.trend-range { margin: 0 0 14px; }
+.trend-now { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: -4px 0 6px; font-variant-numeric: tabular-nums; }
+.trend-how { margin: 4px 0 0; }
+
+.body-form .chips { flex-wrap: wrap; overflow: visible; margin: 10px 0 12px; }
+.body-entry { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+.body-entry .btn { align-self: flex-end; }
+.body-entry label { display: flex; flex-direction: column; gap: 4px; }
+.with-unit { display: flex; align-items: center; gap: 6px; }
+.with-unit input { width: 110px; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.body-date input { width: auto; }
+.body-entry input { height: 46px; box-sizing: border-box; }
+.body-entries { display: flex; flex-direction: column; margin: 8px 0 4px; }
+.body-entries li { display: flex; align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.body-entries li > span:first-child { flex: 1; }
+.body-entries .icon-btn { margin-right: -8px; color: var(--muted); }
+
+/* The small charts (TrendChart.vue): one series, a quiet grid, the target as a band */
+.trend-chart { position: relative; width: 100%; margin-top: 6px; touch-action: pan-y; }
+.trend-chart svg { display: block; overflow: visible; }
+.tc-grid line { stroke: var(--line); stroke-width: 1; }
+.tc-grid text, .tc-axis text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tc-band { fill: color-mix(in srgb, var(--ok) 20%, transparent); }
+.tc-target { fill: none; stroke: var(--ok); stroke-width: 2; stroke-dasharray: 4 4; }
+.tc-cross { stroke: color-mix(in srgb, var(--text) 35%, transparent); stroke-width: 1; }
+.tc-line { fill: none; stroke: var(--bar); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tc-dot { fill: var(--bar); stroke: var(--surface); stroke-width: 2; }
+.tc-dot.raw { fill: color-mix(in srgb, var(--bar) 45%, var(--surface)); stroke-width: 1; }
+.tc-dot.active { fill: var(--bar); }
+.tc-bar { fill: var(--bar); }
+.tc-bar.tone-ok { fill: var(--ok); }
+.tc-bar.tone-warn { fill: var(--warn); }
+.tc-bar.tone-muted { fill: color-mix(in srgb, var(--bar) 40%, var(--surface)); }
+.tc-bar.active { opacity: 0.8; }
+.tc-tip {
+  position: absolute; top: -6px; transform: translate(-50%, -100%); z-index: 2; max-width: 240px; padding: 5px 9px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow);
+  font-size: 0.8rem; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 420px) {
   .when-row { grid-template-columns: 1fr 1fr; }
   .when-row label:last-child { grid-column: 1 / -1; }
@@ -301,6 +379,8 @@ h2.section .count { margin-left: 6px; font-size: 0.85rem; font-weight: 600; colo
 
 @media (min-width: 1024px) {
   .home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; align-items: start; }
+  .week-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }
+  .week-tabs { max-width: 420px; }
   .meal-page { padding-top: 16px; }
   .split-detail .meal-page { padding-top: 12px; }
   .session-page { padding-top: 16px; }
