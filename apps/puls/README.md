@@ -2,11 +2,20 @@
 
 Sport and health for one person: what you eat, how you train, your body and your habits. It's quick to log, works offline, and Garmin fills in what it can.
 
-You write a meal the way you'd tell someone ("2 Brötchen mit Käse, Kaffee mit Milch"); Claude estimates kcal, protein and how good the meal was, and the day shows that against your target. A session is one tap on a sport. Garmin brings in your activities, sleep and the rest by itself, and your target follows what you burn. Habits and the weight are a tap on Heute, and the day shows up on [Start](../start/). The weekly picture, trends and nudges come next; the plan is in `dev/puls.md`, which stays local and isn't in the repository.
+You write a meal the way you'd tell someone ("2 Brötchen mit Käse, Kaffee mit Milch"); Claude estimates kcal, protein and how good the meal was, and the day shows that against your target. A session is one tap on a sport. Garmin brings in your activities, sleep and the rest by itself, and your target follows what you burn. Habits and the weight are a tap on Heute, and the day shows up on [Start](../start/). Woche shows the week at a glance with a few gentle nudges, the trends over months, and your body measurements. The plan is in `dev/puls.md`, which stays local and isn't in the repository.
 
-## Heute, Essen, Training
+## Heute, Essen, Training, Woche
 
-Three tabs. **Heute** is the day at a glance: on top the check-ins (your habits as buttons to tick off, with the days in a row, and the weight: tap, type, Enter), then food against the target with the meal line and today's meals, and the training of the week so far with today's sessions and the sport chips to log one. **Essen** and **Training** have the details (other days, mealtimes, weeks, gym sets); a row on Heute opens it there. On a computer, food and training sit side by side on Heute.
+Four tabs. **Heute** is the day at a glance: on top the check-ins (your habits as buttons to tick off, with the days in a row, and the weight: tap, type, Enter), then food against the target with the meal line and today's meals, and the training of the week so far with today's sessions and the sport chips to log one. **Essen** and **Training** have the details (other days, mealtimes, weeks, gym sets); a row on Heute opens it there. On a computer, food and training sit side by side on Heute. **Woche** looks back (below).
+
+## Woche: the week, trends and the body
+
+Three pages under one tab, all worked out on the device from what it has (`web/src/lib/trends.js`), offline too.
+
+- **Woche**: one week (this one, or back with the arrows). Food: the average kcal a day against the average target, how many days were in the range or over it, protein against its target and on how many days it was reached, and how good the food was (good / okay / poor, weighted by kcal); a bar per day against that day's target. A day counts once it's over: today's bar is pale and not in the averages. Training: sessions, minutes, distance, per sport, and the **load** (minutes × effort 1–5; without an effort it counts as 3) against the four weeks before. Garmin: average sleep (and its score), HRV, resting heart rate and steps, each against the four weeks before. The body measurements and the habits (done on how many days).
+- **Nudges** on top of the week: at most three short notes, the things worth a look first, and a good word when there is one. They compare the week with the four before it: protein reached on half the days or fewer, over the target on most days, much food rated poor, much more training load than usual (+50 %) or none by Thursday after weeks with some, short nights (under 7 h), a resting heart rate 5 beats up or an HRV 10 % down, and the weight over four weeks against your goal (lose / gain). Nothing is sent anywhere.
+- **Trends**: 3, 6 or 12 months, week by week: the weight (each weigh-in a dot, the 7-day average as the line), kcal and protein against the target, the share of good food, training load and minutes, and Garmin's sleep, HRV, resting heart rate and steps. One measure per chart, each only when there's something to draw; hover or tap a point to read it.
+- **Körper**: weight, waist, hips, chest, upper arm, thigh and body fat, one value per day and kind (a second that day replaces the first). Each kind you have shows its curve, the change over 30 days, and its entries, each of which can go again (with undo). A Garmin weigh-in you correct becomes yours, so Garmin leaves it alone.
 
 ## Habits
 
@@ -43,7 +52,7 @@ The settings show who's connected, the last sync and what it brought, or why it 
 
 ## Start
 
-[Start](../start/), the home page for all the apps, has a Puls card that also writes, server to server with `LINK_TOKEN` (Start's `PULS_LINK_TOKEN`; without it these routes aren't there). Both apps join the shared Docker network, see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other). The routes are in `server/link.js`:
+[Start](../start/), the home page for all the apps, has a Puls card that also writes, and finds things in Puls with its search, server to server with `LINK_TOKEN` (Start's `PULS_LINK_TOKEN`; without it these routes aren't there). Both apps join the shared Docker network, see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other). The routes are in `server/link.js`:
 
 | Route | |
 |---|---|
@@ -51,6 +60,7 @@ The settings show who's connected, the last sync and what it brought, or why it 
 | `POST /api/link/meal` `{ text }` | Logs a meal now. One you had before gets the library's numbers; a new one is sent to Claude, and the answer waits up to 8 seconds for it (later, it's written when it comes; if it fails, Puls asks again when it's next opened) |
 | `POST /api/link/habit` `{ habit_id, done }` | Ticks a habit for today, or unticks it |
 | `POST /api/link/weight` `{ value }` | Today's weight in kg; a second one the same day replaces the first |
+| `GET /api/link/search?q=` | Start's search across the apps (2 to 100 characters; case, accents and umlauts don't count, `server/search.js`): your sports by name, your foods by name or brand, the meals you logged (each text once, the latest), and sessions whose note or gym exercises have the words. `{ hits: [{ id, title, detail, path, kind: 'sport' \| 'food' \| 'meal' \| 'session' }], more }`, at most 6, names before notes; the detail is kcal, a date or minutes. A session's note itself stays here |
 
 Each POST answers with the card again. Writes go through the same checks as a device's sync, and the devices get them with their next sync. The day's numbers come from the same functions as the pages (`web/src/lib/`, copied into the image by the Dockerfile).
 
@@ -64,7 +74,7 @@ Like To-do: the device keeps everything (IndexedDB) and syncs through the kit (`
 | `food` | your foods: name, brand, quality, basis (`portion` / `100`), unit (`g` / `ml`), portion_name, portion_amount, kcal, protein, fat, sat_fat, carbs, sugar, fiber, salt |
 | `sport` | your sports (name, emoji), made as you go |
 | `session` | a training session: sport, date, minutes, effort 1–5, note, gym sets, Garmin activity id |
-| `measurement` | weight (kg), waist, … one value per day and kind |
+| `measurement` | one value per day and kind: weight (kg), waist, hip, chest, arm, thigh (cm), body_fat (%) |
 | `habit`, `tick` | your habits, and a tick per day done |
 
 The estimate is a plain change: the device asks `POST /api/estimate` (`server/estimate.js`) and writes the answer into the meal. The target lives in the server's settings (`GET`/`PATCH /api/settings`).

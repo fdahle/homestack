@@ -1,9 +1,9 @@
 // Sample data for trying Puls on this computer: `node try.mjs puls --sample` fills a separate
 // data folder (data-sample/) with it, never your real data and never on the server. Dates are
 // relative to today: eight weeks of training (with gym numbers going up; runs and rides from
-// Garmin), two weeks of meals, weights every few days, three habits with streaks, and three weeks
-// of Garmin's daily values (so the target follows what you burn). Today has breakfast, lunch and a
-// run, logged by hand and from Garmin too (to show merging the two).
+// Garmin), two weeks of meals, weights every few days and the waist every two weeks, three habits
+// with streaks, and three weeks of Garmin's daily values (so the target follows what you burn).
+// Today has breakfast, lunch and a run, logged by hand and from Garmin too (to show merging the two).
 // It goes in through the same sync the devices use, so it's checked like everything else.
 // Only fills an empty database; `node try.mjs puls --sample --fresh` starts it over.
 
@@ -182,6 +182,8 @@ for (let n = -55, kg = 76.6; n <= -1; n += between(2, 3)) {
   const date = day(n);
   put('measurement', { date, kind: 'weight', value: Math.round((kg + (random() - 0.5) * 0.8) * 10) / 10, source: 'manual' }, stamp(date, '07:00'));
 }
+// The waist once a fortnight (the Körper page), a little less each time
+for (const [n, cm] of [[-54, 86.5], [-40, 86], [-26, 85.5], [-12, 85.5]]) put('measurement', { date: day(n), kind: 'waist', value: cm, source: 'manual' }, stamp(day(n), '07:05'));
 
 // --- habits ---
 
@@ -230,5 +232,5 @@ for (let i = 0; i < changes.length; i += 400) {
   rejected += answer.rejected.length;
 }
 const count = (kind) => changes.filter((c) => c.kind === kind).length;
-console.log(`Sample data: ${count('session')} sessions, ${count('meal')} meals, ${count('measurement')} weights, ${count('tick')} habit ticks${rejected ? ` (${rejected} not taken)` : ''}`);
+console.log(`Sample data: ${count('session')} sessions, ${count('meal')} meals, ${count('measurement')} measurements, ${count('tick')} habit ticks${rejected ? ` (${rejected} not taken)` : ''}`);
 store.db.close();

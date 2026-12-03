@@ -1,5 +1,6 @@
-// Puls on Start: what the card shows (GET /api/link/today) and what Start may write
-// (POST /api/link/meal, /habit, /weight), server to server with a token (kit/links.js).
+// Puls on Start: what the card shows (GET /api/link/today), what Start may write
+// (POST /api/link/meal, /habit, /weight) and what its search finds (GET /api/link/search?q=),
+// server to server with a token (kit/links.js).
 // Every write goes through the same checks as a device's sync, and the devices get it with
 // their next sync. Each answer is the card again, so Start shows the change at once.
 //
@@ -10,9 +11,10 @@ import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
 import { UUID } from './kit/sync.js';
 import { localDate } from './db.js';
-import { dayTarget, dayTotals, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, kcalState, mealKey, mealLibrary, slotFor, usual } from '../web/src/lib/food.js';
+import { dayTarget, dayTotals, foodKey, foodLabel, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, kcalState, mealKey, mealLibrary, slotFor, usual } from '../web/src/lib/food.js';
 import { doneDates, lastWeighIn, streak } from '../web/src/lib/habits.js';
-import { addDays, weekStart } from '../web/src/lib/training.js';
+import { addDays, formatMinutes, weekStart } from '../web/src/lib/training.js';
+import { search as match, searchQuery } from './search.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -144,5 +146,47 @@ export function createLink({ puls, target, estimate, aiOn, now = () => new Date(
     return card();
   }
 
-  return { card, logMeal, tickHabit, logWeight };
+  // Start's search (search.js): your sports by name, your foods by name or brand, the meals
+  // you logged (each text once, the latest), and sessions by their note or gym exercises.
+  // → { hits: [{ id, title, detail, path, kind }], more }. A note itself never leaves Puls.
+  function find(raw) {
+    const q = searchQuery(raw);
+    if (!q) throw new BadRequest('bad_query');
+    const sessions = puls.live('session', "date != ''").sort((a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || ''));
+    const sports = puls.live('sport', '1').sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+    const sportById = new Map(sports.map((s) => [s.id, s]));
+    const uses = new Map();
+    for (const s of sessions) uses.set(s.sport_id, (uses.get(s.sport_id) || 0) + 1);
+    const seen = new Set();
+    const meals = puls.live('meal', "text != ''")
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || ''))
+      .filter((m) => !seen.has(mealKey(m.text)) && seen.add(mealKey(m.text)));
+    const foods = puls.live('food', "name != ''");
+    const kcal = (n) => (n == null ? '' : `${n} kcal`);
+    const items = [
+      ...sports.map((x) => ({ kind: 'sport', x })),
+      ...foods.map((x) => ({ kind: 'food', x })),
+      ...meals.map((x) => ({ kind: 'meal', x })),
+      ...sessions.map((x) => ({ kind: 'session', x })),
+    ];
+    return match(q, items, {
+      titles: ({ kind, x }) => (kind === 'sport' ? x.name : kind === 'food' ? [x.name, foodLabel(x)] : kind === 'meal' ? x.text : []),
+      other: ({ kind, x }) => (kind === 'session' ? [x.note || '', ...x.sets.map((s) => s.exercise)] : kind === 'meal' ? x.items.map((it) => it.name) : []),
+      hit: ({ kind, x }) => {
+        if (kind === 'sport') {
+          const n = uses.get(x.id) || 0;
+          return { id: x.id, title: x.name, detail: n === 1 ? '1 Training' : `${n} Trainings`, path: `/training?sport=${x.id}`, kind };
+        }
+        if (kind === 'food') {
+          const per = x.basis === '100' ? ` / 100 ${x.unit || 'g'}` : '';
+          return { id: x.id, title: x.name, detail: [x.brand, x.kcal != null && `${kcal(x.kcal)}${per}`].filter(Boolean).join(' · '), path: `/settings/foods/${x.id}`, kind };
+        }
+        if (kind === 'meal') return { id: x.id, title: x.text, detail: [x.date, kcal(x.kcal)].filter(Boolean).join(' · '), path: `/food/meal/${x.id}`, kind };
+        const sport = sportById.get(x.sport_id);
+        return { id: x.id, title: sport?.name || 'Training', detail: [x.date, formatMinutes(x.minutes)].filter(Boolean).join(' · '), path: `/training/session/${x.id}`, kind };
+      },
+    });
+  }
+
+  return { card, logMeal, tickHabit, logWeight, search: find };
 }
