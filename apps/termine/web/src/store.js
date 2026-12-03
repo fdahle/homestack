@@ -26,7 +26,8 @@ export const range = computed(() => {
   return { ...r, to, days: Array.from({ length: agendaDays.value }, (_, i) => addDays(anchor.value, i)) };
 });
 
-export const state = reactive({ events: [], sources: [], loading: false, failed: false, loadedKey: '' });
+// notes: whether meeting notes can be made (Notizbuch is linked)
+export const state = reactive({ events: [], sources: [], notes: false, loading: false, failed: false, loadedKey: '' });
 
 let asked = 0;
 export async function load() {
@@ -37,7 +38,7 @@ export async function load() {
   try {
     const answer = await api(`/events?from=${from}&to=${to}&mode=${mode.value}`);
     if (mine !== asked) return;
-    Object.assign(state, { events: answer.events, sources: answer.sources, failed: false, loadedKey: key });
+    Object.assign(state, { events: answer.events, sources: answer.sources, notes: Boolean(answer.notes), failed: false, loadedKey: key });
   } catch {
     if (mine === asked) state.failed = true;
   } finally {

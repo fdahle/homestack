@@ -21,7 +21,7 @@ const groups = computed(() => [...byDay(state.events, range.value.days)].filter(
             <span class="agenda-time">{{ timeRange(e, day) }}</span>
             <span class="agenda-bar" :style="{ background: colorOf(e) }" aria-hidden="true"></span>
             <span class="agenda-body">
-              <span class="agenda-title"><Icon v-if="iconOf(e)" :name="iconOf(e)" class="kind-icon" />{{ e.title }}</span>
+              <span class="agenda-title"><Icon v-if="iconOf(e)" :name="iconOf(e)" class="kind-icon" />{{ e.title }}<Icon v-if="e.note" name="note" class="note-mark" :aria-label="t('cal.hasNote')" /></span>
               <span class="agenda-detail">{{ [detailOf(e), sourceName(e)].filter(Boolean).join(' · ') }}</span>
             </span>
             <a v-if="e.meeting" :href="e.meeting" target="_blank" rel="noopener" class="btn small join" :title="t('cal.joinLong')" @click.stop>

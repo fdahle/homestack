@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
 import { AGENDA_DAYS, step } from '../lib/calendar.js';
 import { agendaDays, anchor, load, mode, monthTitle, range, shortDay, state, today, view } from '../store.js';
@@ -61,7 +62,18 @@ function onKey(e) {
   else if (e.key === 'ArrowRight') go(1);
   else if (e.key === 't') goToday();
 }
+// /?day=YYYY-MM-DD (a meeting note's link back): the list from that day
+const route = useRoute();
+const router = useRouter();
+function openDayFromLink() {
+  const day = String(route.query.day || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+  anchor.value = day;
+  view.value = 'agenda';
+  router.replace({ query: {} });
+}
 onMounted(() => {
+  openDayFromLink();
   load();
   document.addEventListener('visibilitychange', onVisible);
   document.addEventListener('keydown', onKey);

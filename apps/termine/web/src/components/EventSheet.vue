@@ -1,8 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted } from 'vue';
-import { t } from '../i18n.js';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { lang, t } from '../i18n.js';
+import { api } from '../kit/api.js';
 import { APPS } from '../kit/links.js';
-import { colorOf, dayHeading, detailOf, hrefOf, sourceName, timeRange } from '../store.js';
+import { errorText, showToast } from '../kit/util.js';
+import { appUrl, colorOf, dayHeading, detailOf, hrefOf, sourceName, state, timeRange } from '../store.js';
 import Icon from '../kit/components/Icon.vue';
 
 // One event, over the page: when, where, from which calendar, the meeting link, the text.
@@ -21,8 +23,54 @@ const kindLabel = computed(() => ({ task: t('cal.task'), birthday: t('cal.birthd
 // The meeting link is a button of its own; in the text it would only be noise
 const text = computed(() => (e.value.meeting ? e.value.description.replaceAll(e.value.meeting, '').replace(/<\s*>/g, '') : e.value.description).trim());
 
+// --- the meeting's note in Notizbuch (and last time's, for a repeating one) ---
+
+// The note keeps the plain date ("Heute" would be wrong tomorrow): short in its title, in full in its text
+const dateFmt = (opts) => new Intl.DateTimeFormat(lang.value, opts).format(new Date(`${e.value.start.slice(0, 10)}T12:00`));
+const noteDate = computed(() => dateFmt({ day: 'numeric', month: 'short', year: 'numeric' }));
+const noteWhen = computed(() => [dateFmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), e.value.all_day ? '' : timeRange(e.value)].filter(Boolean).join(' · '));
+
+const canNote = computed(() => state.notes && e.value.source.type === 'feed' && Boolean(appUrl('notizbuch')));
+const note = ref(null);
+const previous = ref(null);
+const noteBusy = ref(false);
+const noteUrl = (n) => (n && appUrl('notizbuch') ? `${appUrl('notizbuch')}${n.path}` : null);
+async function loadNote() {
+  if (!canNote.value) return;
+  try {
+    const answer = await api(`/notes?uid=${encodeURIComponent(e.value.uid)}`);
+    note.value = answer.note;
+    previous.value = answer.previous;
+  } catch {
+    // the button still works; it says why if Notizbuch is down
+  }
+}
+// The note opens in a new tab at once: the tab is opened on the tap (or the browser would block
+// it after waiting), and gets the address when Notizbuch has made the note
+async function makeNote() {
+  if (noteBusy.value) return;
+  noteBusy.value = true;
+  const tab = window.open('', '_blank');
+  try {
+    note.value = await api('/notes', {
+      method: 'POST',
+      body: { uid: e.value.uid, title: e.value.title, start: e.value.start, date: noteDate.value, when: noteWhen.value, location: e.value.location, feed: e.value.source.id, lang: lang.value },
+    });
+    e.value.note = true;
+    if (tab) tab.location.href = noteUrl(note.value);
+  } catch (err) {
+    tab?.close();
+    showToast(errorText(err));
+  } finally {
+    noteBusy.value = false;
+  }
+}
+
 const onKey = (ev) => ev.key === 'Escape' && emit('close');
-onMounted(() => document.addEventListener('keydown', onKey));
+onMounted(() => {
+  document.addEventListener('keydown', onKey);
+  loadNote();
+});
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 </script>
 
@@ -52,6 +100,20 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
         <a v-if="hrefOf(e)" :href="hrefOf(e)" target="_blank" rel="noopener" class="btn"><Icon name="external" />{{ t('cal.open', { app: APPS[e.source.id]?.name }) }}</a>
         <a v-if="e.url && e.url !== e.meeting" :href="e.url" target="_blank" rel="noopener" class="btn"><Icon name="external" />{{ t('cal.link') }}</a>
       </div>
+      <section v-if="canNote" class="sheet-note">
+        <a v-if="note" :href="noteUrl(note)" target="_blank" rel="noopener" class="note-card">
+          <Icon name="note" />
+          <span class="note-body">
+            <span class="note-title">{{ note.title || t('cal.noteUntitled') }}</span>
+            <span v-if="note.snippet" class="note-snippet">{{ note.snippet }}</span>
+          </span>
+          <span v-if="note.checks" class="note-checks">{{ note.checks.done }}/{{ note.checks.total }}</span>
+        </a>
+        <button v-else type="button" class="btn" :disabled="noteBusy" @click="makeNote"><Icon name="note" />{{ t('cal.makeNote') }}</button>
+        <a v-if="previous" :href="noteUrl(previous)" target="_blank" rel="noopener" class="note-previous">
+          {{ t('cal.lastTime') }}: {{ previous.title || previous.snippet }}
+        </a>
+      </section>
       <p v-if="text" class="sheet-text">{{ text }}</p>
     </article>
   </div>

@@ -42,6 +42,19 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
     );
   `);
 
+  db.exec(`
+    -- A note in Notizbuch about one meeting. event: the occurrence (uid#start, as ics.js makes
+    -- it); series: the uid alone, so a repeating meeting finds last time's note; start: when it is.
+    CREATE TABLE IF NOT EXISTS event_notes (
+      event TEXT PRIMARY KEY,
+      series TEXT NOT NULL,
+      start TEXT NOT NULL,
+      note_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS event_notes_series ON event_notes (series, start);
+  `);
+
   const now = () => new Date().toISOString();
   const COLS = 'id, name, url, kind, color, position, fetched_at, checked_at, error, created_at';
 
@@ -86,5 +99,20 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
     setWorkArea: (name) => users.setSetting('todo_work_area', String(name).trim().slice(0, 40)),
   };
 
-  return { db, users, feeds, sources };
+  const notes = {
+    // event uid → note id, for the events given
+    forEvents(uids) {
+      if (!uids.length) return new Map();
+      const rows = db.prepare(`SELECT event, note_id FROM event_notes WHERE event IN (${uids.map(() => '?').join(',')})`).all(...uids);
+      return new Map(rows.map((r) => [r.event, r.note_id]));
+    },
+    of: (uid) => db.prepare('SELECT * FROM event_notes WHERE event = ?').get(uid) ?? null,
+    // The note of the same series before `start` (last time's meeting)
+    before: (series, start) => db.prepare('SELECT * FROM event_notes WHERE series = ? AND start < ? ORDER BY start DESC LIMIT 1').get(series, start) ?? null,
+    save: ({ event, series, start, noteId }) => db.prepare('INSERT INTO event_notes (event, series, start, note_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (event) DO UPDATE SET note_id = excluded.note_id')
+      .run(event, series, start, noteId, now()),
+    forget: (uid) => db.prepare('DELETE FROM event_notes WHERE event = ?').run(uid),
+  };
+
+  return { db, users, feeds, sources, notes };
 }

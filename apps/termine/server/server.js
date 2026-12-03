@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { COLORS, KINDS, openDatabase, SOURCE_KINDS, SOURCES } from './db.js';
 import { cleanUrl, createFeeds, FeedError, fetchIcs, shownUrl } from './feeds.js';
 import { appTargets, eventsBetween } from './events.js';
+import { createMeetingNotes } from './notes.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, createApp, errorHandler, mountAccount, route, serveFrontend, toId } from './kit/http.js';
 import { mountLink } from './kit/links.js';
@@ -12,6 +13,7 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const store = openDatabase();
 const feeds = createFeeds(store.feeds);
 const targets = appTargets();
+const meetingNotes = createMeetingNotes({ store });
 const app = createApp();
 const auth = createAuth({ users: store.users, cookie: 'termine_session' });
 
@@ -76,7 +78,37 @@ mountAccount(app, { auth, users: store.users, protect: ['/api'] });
 // GET /api/events?from=YYYY-MM-DD&to=YYYY-MM-DD&mode=all|private|work (at most 120 days)
 app.get('/api/events', route(async (req, res) => {
   const { from, to } = range(req.query);
-  res.set('Cache-Control', 'no-store').json(await eventsBetween({ store, feeds, targets, from, to, mode: mode(req.query.mode) }));
+  const answer = await eventsBetween({ store, feeds, targets, from, to, mode: mode(req.query.mode) });
+  // Which meetings have a note (notes.js); whether notes can be made at all
+  const withNotes = store.notes.forEvents(answer.events.filter((e) => e.source.type === 'feed').map((e) => e.uid));
+  for (const e of answer.events) if (withNotes.has(e.uid)) e.note = true;
+  res.set('Cache-Control', 'no-store').json({ ...answer, notes: meetingNotes.enabled() });
+}));
+
+// --- notes on meetings, in Notizbuch (notes.js) ---
+
+const notizbuchDown = (err) => {
+  console.warn(`Notes: ${err.message}`);
+  return new FeedError('notes_unreachable');
+};
+// GET /api/notes?uid=<event uid> → { note, previous }
+app.get('/api/notes', route(async (req, res) => {
+  if (!meetingNotes.enabled()) throw new NotFound();
+  try {
+    res.set('Cache-Control', 'no-store').json(await meetingNotes.forEvent(String(req.query.uid || '')));
+  } catch (err) {
+    throw notizbuchDown(err);
+  }
+}));
+// POST /api/notes { uid, title, start, when, location, feed, lang } → the note
+app.post('/api/notes', route(async (req, res) => {
+  if (!meetingNotes.enabled()) throw new NotFound();
+  try {
+    res.json(await meetingNotes.create(req.body || {}));
+  } catch (err) {
+    if (err instanceof BadRequest) throw err;
+    throw notizbuchDown(err);
+  }
 }));
 
 // --- your calendars and the apps, for the settings ---

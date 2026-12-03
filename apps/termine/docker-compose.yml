@@ -37,6 +37,7 @@ services:
       TODO_LINK_TOKEN: ${TODO_LINK_TOKEN:-}
       STAMMTISCH_LINK_TOKEN: ${STAMMTISCH_LINK_TOKEN:-}
       FERNWEH_LINK_TOKEN: ${FERNWEH_LINK_TOKEN:-}
+      NOTIZBUCH_LINK_TOKEN: ${NOTIZBUCH_LINK_TOKEN:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - termine-data:/data

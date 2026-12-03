@@ -35,6 +35,10 @@ const de = {
     place: 'Geplanter Ort',
     plan: 'Plan',
     places: '{n} Orte',
+    makeNote: 'Notiz anlegen',
+    noteUntitled: 'Notiz',
+    lastTime: 'Letztes Mal',
+    hasNote: 'mit Notiz',
   },
   settings: {
     calendars: 'Kalender',
@@ -78,6 +82,8 @@ const de = {
     bad_name: 'Gib dem Kalender einen Namen.',
     http_401: 'Der Kalender verlangt eine Anmeldung: nimm den öffentlichen bzw. geheimen Link.',
     http_403: 'Der Zugriff auf diesen Kalender ist gesperrt.',
+    notes_unreachable: 'Notizbuch ist gerade nicht erreichbar.',
+    bad_event: 'Zu diesem Termin lässt sich keine Notiz anlegen.',
   },
 };
 
@@ -113,6 +119,10 @@ const en = {
     place: 'Planned place',
     plan: 'Plan',
     places: '{n} places',
+    makeNote: 'Take a note',
+    noteUntitled: 'Note',
+    lastTime: 'Last time',
+    hasNote: 'with a note',
   },
   settings: {
     calendars: 'Calendars',
@@ -156,6 +166,8 @@ const en = {
     bad_name: 'Give the calendar a name.',
     http_401: 'The calendar asks for a login: use the public or secret link.',
     http_403: 'Access to this calendar is blocked.',
+    notes_unreachable: "Notizbuch can't be reached right now.",
+    bad_event: "A note can't be made for this event.",
   },
 };
 

@@ -169,6 +169,19 @@
 .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .sheet-actions:empty { display: none; }
 .sheet-actions .btn { gap: 6px; }
+.sheet-note { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.sheet-note .btn { align-self: flex-start; gap: 6px; }
+.note-card {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, #b07c00 12%, var(--surface)); border: 1px solid color-mix(in srgb, #b07c00 35%, transparent); color: var(--text);
+}
+.note-card .icon { flex: none; color: light-dark(#8a6200, #e0b44a); }
+.note-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.note-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-snippet { color: var(--muted); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-checks { flex: none; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.note-previous { font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda-title .note-mark { flex: none; width: 14px; height: 14px; color: light-dark(#8a6200, #e0b44a); }
 .sheet-text { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92rem; color: var(--muted); }
 @media (max-width: 560px) {
   .sheet-backdrop { align-items: flex-end; padding: 0; }
