@@ -5,7 +5,7 @@
  * whenever something changed that the page shows, and the page draws itself again.
  */
 
-import { shallowReactive } from 'vue';
+import { shallowReactive, shallowRef } from 'vue';
 import { fetchChanges, saveEdits, uploadPhoto, uploadThumb } from '@source';
 import { photosWithoutThumb, readFamily } from '../data';
 import { makeThumb } from '../edit/photos';
@@ -18,14 +18,13 @@ import type { Edit } from '../parser/write';
 import { PhotosFull, SaveConflict, UnsupportedImage, type FamilySource } from '../source/types';
 import { navigate } from '../ui/back';
 import { displayName, nameStandIns, shortName } from '../ui/format';
-import { icon } from '../ui/icons';
 import { closeMenu, openMenu } from '../ui/menu';
 import { pickPerson } from '../ui/picker';
 import { setShowsCauses } from '../ui/prefs';
 import { readStored, writeStored } from '../ui/storage';
-import { OverviewView, type TreeTarget } from '../views/overview';
-import { treeBar } from '../views/tree-bar';
-import { addMenu, treeMenu } from '../views/tree-menu';
+import { OverviewView, type TreeTarget } from '../tree/overview';
+import { treeBar } from '../tree/tree-bar';
+import { addMenu, treeMenu } from '../tree/tree-menu';
 
 export const state = shallowReactive({
   /** Goes up with every change the page shows: a save, another language, someone else looking. */
@@ -305,22 +304,40 @@ export function openPerson(person: Person): void {
   else navigate(`#/p/${encodeURIComponent(person.id)}`);
 }
 
-// ---- drawing a page -------------------------------------------------------------
+// ---- the page on screen -------------------------------------------------------------
 
 /** Whether the first person has been asked for once already — closing the sheet means "not now". */
 let offeredStart = false;
 
-function startFamily(): void {
+/** The first person of a family that has nobody yet. */
+export function startFamily(): void {
   openNewPerson(editorContext(), showAdded);
 }
 
+/** A tree to put on screen (TreeView.vue): which one, its chip, and whom to open on or bring out. */
+export interface TreeShown {
+  overview: OverviewView;
+  /** The chip at the top — "Vorfahren von Nina" — and where its × leads. */
+  label?: string | undefined;
+  closeTo: string;
+  /** Whom a tree too big for the screen opens on. */
+  focus?: string | undefined;
+  /** Whom to bring out, the rest faded (`ids` undefined: everyone evenly again); left as it is without. */
+  emphasize?: { ids: string[] | undefined } | undefined;
+  /** The "only my family" switch: on the overview, for whoever has said who they are. */
+  scope: boolean;
+}
+
+/** The tree on screen, a new one for every time a tree page is shown; TreeView.vue puts it there. */
+export const treePage = shallowRef<TreeShown | undefined>();
+
 /**
- * Puts the page `route` names into `view` (the old main.ts show(), nearly unchanged). Returns
- * the title for the browser tab. The pages that are Vue components already (the settings, the
- * dates, the numbers, what is missing, the file, a person, how two are related) are not drawn here: App.vue shows them, and `view` is not there for them.
+ * Everything that comes with going to the page `route` names, or with the family changing
+ * under it (the old main.ts show()). Returns the title for the browser tab. The pages are
+ * Vue components (App.vue); a tree is put on screen by TreeView.vue, from `treePage`.
  */
-export function show(route: Route, view: HTMLElement | undefined, gestureHint: (overview: OverviewView) => void): string {
-  const title = draw(route, view ?? document.createElement('div'), gestureHint);
+export function show(route: Route): string {
+  const title = enter(route);
   // The settings page saves the tree one came from as a picture.
   if (route.kind !== 'settings') lastTree = shownTree ? { overview: shownTree, title } : undefined;
   return title;
@@ -329,8 +346,9 @@ export function show(route: Route, view: HTMLElement | undefined, gestureHint: (
 /** The tree last on screen and its title, for saving it as a picture. */
 let lastTree: { overview: OverviewView; title: string } | undefined;
 
-function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewView) => void): string {
+function enter(route: Route): string {
   shownTree = undefined;
+  treePage.value = undefined;
   closeMenu();
   // A ring from the last search, or a tapped person's bar, would read as part of whatever comes next.
   for (const overview of [tree, ...subtrees.values()]) {
@@ -338,40 +356,16 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
     overview.unpick();
   }
 
-  const showTree = (overview: OverviewView, label?: string, closeTo = '#/', focus?: string): void => {
-    overview.element.querySelector('.tree-chip')?.remove();
-    if (label) {
-      const chip = document.createElement('div');
-      chip.className = 'tree-chip badge badge-lg bg-base-100 shadow-md';
-      const text = document.createElement('span');
-      text.textContent = label;
-      const close = document.createElement('a');
-      close.className = 'tree-chip-close';
-      close.href = closeTo;
-      close.title = t().close;
-      close.setAttribute('aria-label', t().close);
-      close.append(icon('close'));
-      chip.append(text, close);
-      overview.element.append(chip);
-    }
-    overview.element.querySelector('.scope-toggle')?.remove();
-    if (overview === tree && viewer()) overview.element.append(scopeToggle());
-    view.replaceChildren(overview.element);
-    overview.markViewer(viewer());
-    overview.activate(focus);
-    gestureHint(overview);
-    shownTree = overview;
+  const showTree = (shown: Omit<TreeShown, 'scope'>): void => {
+    treePage.value = { ...shown, scope: shown.overview === tree && !!viewer() };
+    shownTree = shown.overview;
   };
 
   switch (route.kind) {
-    case 'person': {
-      const { person } = route;
-      return `${displayName(person)} — ${familyTitle()}`;
-    }
-    case 'relation': {
-      const { a, b } = route;
-      return `${shortName(a)} & ${shortName(b)} — ${familyTitle()}`;
-    }
+    case 'person':
+      return `${displayName(route.person)} — ${familyTitle()}`;
+    case 'relation':
+      return `${shortName(route.a)} & ${shortName(route.b)} — ${familyTitle()}`;
     case 'dates':
       return `${t().datesTitle} — ${familyTitle()}`;
     case 'stats':
@@ -383,11 +377,9 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
     case 'file':
       return `family.md — ${familyTitle()}`;
     case 'settings':
-      view.replaceChildren();
       return `${t().menu} — ${familyTitle()}`;
     case 'tree':
       if (family.people().length === 0) {
-        view.replaceChildren(renderEmpty());
         // A family that does not exist yet starts with its first person.
         if (source.editable && !offeredStart && !document.querySelector('dialog[open]')) {
           offeredStart = true;
@@ -395,59 +387,21 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
         }
         return familyTitle();
       }
-      showTree(tree, undefined, undefined, viewer());
-      tree.emphasize(undefined);
+      showTree({ overview: tree, closeTo: '#/', focus: viewer(), emphasize: { ids: undefined } });
       return familyTitle();
     case 'path': {
       const { a, b } = route;
-      const whole = wholeTree();
-      showTree(whole, `${shortName(a)} ↔ ${shortName(b)}`, relationRoute(a, b));
-      whole.emphasize(family.path(a.id, b.id));
+      showTree({ overview: wholeTree(), label: `${shortName(a)} ↔ ${shortName(b)}`, closeTo: relationRoute(a, b), emphasize: { ids: family.path(a.id, b.id) } });
       return `${shortName(a)} ↔ ${shortName(b)} — ${familyTitle()}`;
     }
     case 'up':
     case 'down': {
       const { person } = route;
       const label = route.kind === 'up' ? t().ancestorsOf(shortName(person)) : t().descendantsOf(shortName(person));
-      showTree(subtree(route.kind, person), label, `#/p/${encodeURIComponent(person.id)}`, person.id);
+      showTree({ overview: subtree(route.kind, person), label, closeTo: `#/p/${encodeURIComponent(person.id)}`, focus: person.id });
       return `${label} — ${familyTitle()}`;
     }
   }
-}
-
-/** The tree before there is anyone in it. */
-function renderEmpty(): HTMLElement {
-  const root = document.createElement('article');
-  root.className = 'empty-view';
-  const heading = document.createElement('h1');
-  heading.className = 'page-title';
-  heading.textContent = t().emptyTitle;
-  const text = document.createElement('p');
-  text.className = 'page-hint';
-  text.textContent = source.editable ? t().emptyText : t().emptyReadOnly;
-  root.append(icon('tree'), heading, text);
-  if (source.editable) {
-    const start = document.createElement('button');
-    start.type = 'button';
-    start.className = 'btn btn-primary';
-    start.append(icon('plus'), t().emptyStart);
-    start.addEventListener('click', startFamily);
-    root.append(start);
-  }
-  return root;
-}
-
-/** Bottom left of the overview: the whole family, or only one's own. */
-function scopeToggle(): HTMLButtonElement {
-  const on = state.scope === 'kin';
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = `scope-toggle btn btn-sm shadow-md ${on ? 'btn-primary' : 'bg-base-100'}`;
-  button.setAttribute('aria-pressed', String(on));
-  button.title = t().onlyMyFamilyHint;
-  button.append(icon('family'), t().onlyMyFamily);
-  button.addEventListener('click', () => setScope(on ? 'all' : 'kin'));
-  return button;
 }
 
 // ---- saving the tree as a picture -------------------------------------------------

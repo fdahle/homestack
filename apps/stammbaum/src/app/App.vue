@@ -1,15 +1,13 @@
 <script setup lang="ts">
 // The frame, as in the other homestack apps: on a phone tabs at the bottom and the bar with the
 // search above the page; on a computer one bar across the top, with the tabs and the search. The
-// pages are moving into Vue components (views/*.vue) one at a time; the rest are still drawn by
-// views/*.ts into a box in <main>, whenever the address or the family changes.
+// pages are views/*.vue, one for each kind of address; the trees are drawn by tree/overview.ts,
+// which TreeView.vue puts on screen.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { lang, t, warningText } from '../i18n';
 import { loadApps } from '@source';
 import { session } from '../kit/api.js';
 import { lang as kitLang } from '../kit/i18n.js';
-import { readStored, writeStored } from '../ui/storage';
-import type { OverviewView } from '../views/overview';
 import HeaderCorner from '../kit/components/HeaderCorner.vue';
 import AppBar from './AppBar.vue';
 import SearchBox from './SearchBox.vue';
@@ -20,6 +18,7 @@ import MissingView from '../views/MissingView.vue';
 import SourceView from '../views/SourceView.vue';
 import RelationView from '../views/RelationView.vue';
 import PersonView from '../views/PersonView.vue';
+import TreeView from '../views/TreeView.vue';
 import SIcon from './SIcon.vue';
 import { dismissWarnings, familyTitle, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
 
@@ -39,10 +38,6 @@ const activeTab = computed(() => (TABS.some((tab) => tab.kind === kind.value) ? 
 // ---- drawing the page ----
 
 const view = ref<HTMLElement>();
-/** Where the pages not yet in Vue are drawn. */
-const legacy = ref<HTMLElement>();
-/** The pages that are Vue components: App draws them itself. */
-const VUE_PAGES = ['dates', 'stats', 'missing', 'file', 'person', 'relation', 'settings'];
 /** The address last put on screen, to tell a new page from the same one again. */
 let rendered: string | undefined;
 
@@ -61,31 +56,11 @@ function render(): void {
     return;
   }
   const scrolled = same ? page.scrollTop : 0;
-  document.title = show(shown, VUE_PAGES.includes(shown.kind) ? undefined : legacy.value, showGestureHint);
+  document.title = show(shown);
   page.scrollTop = scrolled;
 }
 
 watch([() => state.hash, () => state.version], render, { flush: 'post' });
-
-// ---- the one-off gesture hint on the first tree ----
-
-function showGestureHint(overview: OverviewView): void {
-  if (readStored('stammbaum-hint') === 'seen') return;
-  // Not behind the "who are you?" sheet, where it would time out unread.
-  if (document.querySelector('dialog[open]')) return;
-  const touch = matchMedia('(pointer: coarse)').matches;
-  const hint = document.createElement('div');
-  hint.className = 'hint alert border-0 bg-neutral text-neutral-content shadow-lg';
-  hint.textContent = touch ? t().hintTouch : t().hintMouse;
-  overview.element.append(hint);
-  writeStored('stammbaum-hint', 'seen');
-  const dismiss = () => {
-    hint.classList.add('is-leaving');
-    setTimeout(() => hint.remove(), 400);
-  };
-  setTimeout(dismiss, 6000);
-  overview.element.addEventListener('pointerdown', dismiss, { once: true });
-}
 
 // ---- the file's warnings, for whoever can do something about them ----
 
@@ -162,7 +137,7 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
         <SourceView v-else-if="kind === 'file'" :key="state.hash" />
         <RelationView v-else-if="route?.kind === 'relation'" :key="state.hash" :a="route.a" :b="route.b" />
         <PersonView v-else-if="route?.kind === 'person'" :key="state.hash" :person="route.person" />
-        <div v-else ref="legacy" class="legacy-page"></div>
+        <TreeView v-else-if="route && kind !== 'settings'" :key="state.hash" />
       </main>
       <main v-if="kind === 'settings'" class="view">
         <SettingsPage />
@@ -184,9 +159,3 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
   </div>
 </template>
 
-<style>
-/* The box the pages not yet in Vue are drawn into: as if they were drawn into <main> itself */
-.legacy-page {
-  display: contents;
-}
-</style>
