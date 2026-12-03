@@ -31,7 +31,24 @@
 
 /* --- greeting --- */
 
-.hello { margin: 8px 0 18px; }
+.hello { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; margin: 8px 0 18px; }
+.hello-tools { display: flex; align-items: center; gap: 6px; }
+.hello-tools .icon-btn.active { background: var(--accent-soft); color: var(--accent); }
+/* Work mode: a quiet mark, so a glance says which one is on */
+.mode-work .mode-switch .active { color: var(--accent); font-weight: 700; }
+
+/* --- quick capture: a task for To-do or a note for Notizbuch --- */
+
+.capture { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; padding: 8px; }
+.capture input { flex: 1; min-width: 0; border: 0; background: none; }
+.capture input:focus { outline: none; }
+.capture:focus-within { border-color: var(--accent); }
+.capture .btn { flex: none; gap: 6px; }
+.capture-hint { margin: 0 4px 10px; }
+.capture + .home-apps, .capture-hint + .home-apps { margin-top: 14px; }
+@media (max-width: 560px) {
+  .capture .btn .icon { display: none; }
+}
 .hello h1 { margin: 0; font-size: 1.6rem; }
 .hello p { margin: 2px 0 0; }
 
@@ -80,6 +97,16 @@
 .today-card-head .count.overdue { color: var(--overdue); }
 
 .today-rows { list-style: none; margin: 0 -8px; padding: 0; }
+.today-rows li { display: flex; align-items: center; }
+.today-rows li > .today-row { flex: 1; min-width: 0; }
+.today-rows .tick {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: 0 0 0 12px;
+  border: 2px solid var(--muted); border-radius: 50%; background: none; color: transparent; cursor: pointer;
+}
+.today-rows .tick .icon { width: 15px; height: 15px; }
+.today-rows .tick:hover, .today-rows .tick:focus-visible { border-color: var(--accent); color: var(--accent); }
+.today-rows .tick:disabled { opacity: 0.5; }
+.today-rows .tick + .today-row { padding-left: 10px; }
 .today-row { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 10px; color: var(--text); }
 a.today-row:hover { background: color-mix(in srgb, var(--line) 55%, transparent); }
 .today-row .thumb { flex: none; width: 34px; aspect-ratio: 2 / 3; border-radius: 5px; object-fit: cover; background: var(--line); }
@@ -127,3 +154,36 @@ a.today-row:hover { background: color-mix(in srgb, var(--line) 55%, transparent)
 .puls-weight:focus-within { border-color: var(--accent); }
 .puls-training { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-top: 6px; border-top: 1px solid var(--line); }
 .puls-session { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 0.9rem; font-weight: 550; }
+
+/* --- Anpassen: the order and what shows, per mode --- */
+
+.layout-editor { padding: 14px 16px 10px; margin-bottom: 18px; }
+.layout-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.layout-head h2 { margin: 0; font-size: 1.1rem; }
+.layout-head .btn { gap: 6px; }
+.layout-editor > p { margin: 4px 0 8px; }
+.layout-group { margin-top: 12px; }
+.layout-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.layout-group-head h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.sort-list { list-style: none; margin: 0; padding: 0; }
+.sort-list li {
+  display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 2px;
+  border-top: 1px solid var(--line); background: var(--surface);
+}
+.sort-list li:first-child { border-top: 0; }
+.sort-list li img { width: 26px; height: 26px; border-radius: 7px; }
+.sort-list .grip { flex: none; color: var(--muted); cursor: grab; }
+.sort-list .sort-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.sort-list li.hidden img, .sort-list li.hidden .sort-name { opacity: 0.45; }
+.sort-list li.over { box-shadow: inset 0 2px 0 var(--accent); }
+.sort-list li.dragging { opacity: 0.4; }
+/* Touch has no dragging: the arrows do it there */
+@media (pointer: coarse) { .sort-list .grip { display: none; } }
+
+/* --- settings: the work hours --- */
+
+.day-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.time-range { display: inline-flex; align-items: center; gap: 6px; }
+.time-range input { width: auto; min-height: 34px; padding: 2px 8px; }
+.area-input { width: 170px; min-height: 34px; padding: 2px 10px; }
+@media (max-width: 1023px) { .set-row.stack .area-input { flex: 1; width: 100%; } }

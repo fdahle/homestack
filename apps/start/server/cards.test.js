@@ -23,3 +23,24 @@ test('without the app\'s address the rows have no links', () => {
 test('an unreachable app has no card rows', () => {
   assert.deepEqual(cardFor({ app: 'todo', error: 'unreachable' }, null, '2026-11-30'), { rows: [] });
 });
+
+test('Notizbuch: pinned notes, the snippet as title when there is none, how many more', () => {
+  const notes = [
+    { id: 'a', title: 'Einkauf', snippet: 'Milch Brot', checks: { done: 1, total: 2 }, path: '/note/a' },
+    { id: 'b', title: '', snippet: 'Nur Text', checks: null, path: '/note/b' },
+  ];
+  const card = cardFor({ app: 'notizbuch', data: { notes, pinned: 5 } }, 'https://notes.example.org', '2026-11-30');
+  assert.deepEqual(card.rows.map((r) => [r.title, r.detail, r.when, r.href]), [
+    ['Einkauf', 'Milch Brot', '1/2', 'https://notes.example.org/note/a'],
+    ['Nur Text', '', '', 'https://notes.example.org/note/b'],
+  ]);
+  assert.equal(card.more, 3);
+  assert.equal(card.note, '');
+});
+
+test('To-do rows can be ticked off; an area the app lacks is named on the card', () => {
+  const data = { user: true, overdue: 0, today: 1, tasks: [{ id: 't1', title: 'X', due_date: '2026-11-30' }], area_missing: 'Arbeit' };
+  const card = cardFor({ app: 'todo', data }, null, '2026-11-30');
+  assert.equal(card.rows[0].tick, 't1');
+  assert.match(card.note, /Arbeit/);
+});

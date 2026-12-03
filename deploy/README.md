@@ -85,7 +85,7 @@ The nginx configs only changed in their comments and Stammtisch's secret file na
   nginx -t && systemctl reload nginx
   cd /srv/docker/homestack/apps/stammbaum && docker compose up -d
   ```
-- The apps that answer other apps (`/api/link/…`: To-do, Stammtisch, Watchlist, Regal, Checkpoint) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
+- The apps that answer other apps (`/api/link/…`: To-do, Notizbuch, Stammtisch, Watchlist, Regal, Checkpoint, Puls) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
 
 ## One login for all apps
 
@@ -173,5 +173,5 @@ Every app derives the token it is asked with from it, and an app listed in `HOME
 | Link | Settings, without `HOMESTACK_LINK_SECRET` |
 |---|---|
 | To-do offers your friends from Stammtisch for `@Anna`; a friend's page in Stammtisch lists their tasks | To-do: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN=<A>`, `LINK_TOKEN=<B>`. Stammtisch: `LINK_TOKEN=<Fernweh's> <A>`, `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<B>` ([Stammtisch's README](../apps/stammtisch/README.md#to-do)) |
-| Start's *Heute* asks To-do, Stammtisch, Watchlist, Regal, Checkpoint and Puls what's due today; in Puls's card it also logs meals, habits and weight | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`TODO_`, `STAMMTISCH_`, `WATCHLIST_`, `REGAL_`, `CHECKPOINT_`, `PULS_`); the addresses default to `http://<app>:3000`. All seven join the network ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |
+| Start's *Heute* asks To-do, Notizbuch, Stammtisch, Watchlist, Regal, Checkpoint and Puls what's due today; it also writes: meals, habits and weight in Puls, new tasks and ticks in To-do, new notes in Notizbuch | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`TODO_`, `NOTIZBUCH_`, `STAMMTISCH_`, `WATCHLIST_`, `REGAL_`, `CHECKPOINT_`, `PULS_`); the addresses default to `http://<app>:3000`. All eight join the network ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |
 | Fernweh places your friends' addresses from Stammtisch on the map (collection "Freunde"); "Auf der Karte" in Stammtisch, "Open in Stammtisch" in Fernweh | Stammtisch: `LINK_TOKEN`. Fernweh: `STAMMTISCH_URL=http://stammtisch:3000`, `STAMMTISCH_LINK_TOKEN` (the same token). The links between them take the addresses from `homestack.env` (or `FERNWEH_URL` / `STAMMTISCH_PUBLIC_URL`) |

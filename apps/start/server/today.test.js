@@ -57,3 +57,18 @@ test("a card writes only through the actions listed; the app's no comes back as 
   await assert.rejects(actToday(todayTargets({}), 'puls', 'meal', { text: 'x' }, 'felix', { fetch }), (e) => e.status === 404);
   assert.equal(asked.length, 2);
 });
+
+test('with an area, only To-do and Notizbuch are asked for it', async () => {
+  const targets = todayTargets({ TODO_LINK_TOKEN: 'a', NOTIZBUCH_LINK_TOKEN: 'n', WATCHLIST_LINK_TOKEN: 'w' });
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(url);
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  };
+  await askToday(targets, 'felix', { fetch, area: 'Büro & Co' });
+  assert.deepEqual(asked, [
+    'http://todo:3000/api/link/today?user=felix&area=B%C3%BCro%20%26%20Co',
+    'http://notizbuch:3000/api/link/today?user=felix&area=B%C3%BCro%20%26%20Co',
+    'http://watchlist:3000/api/link/today?user=felix',
+  ]);
+});

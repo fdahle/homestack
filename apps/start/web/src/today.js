@@ -1,7 +1,8 @@
 // Turns each app's answer to /api/link/today (passed on by Start's server as it came) into the
 // rows of its card. Every app has its own shape (its README); here they all become
-//   { key, title, detail, when, href, image, imageWide, cover, icon, overdue, prio, progress }
-// (cover: the row has a cover, an empty one in its place when the app has none)
+//   { key, title, detail, when, href, image, imageWide, cover, icon, overdue, prio, progress, tick }
+// (cover: the row has a cover, an empty one in its place when the app has none; tick: the
+// row can be ticked off from here, its id)
 // plus a count for the card's head. Addresses inside the answers are the app's own paths:
 // they get the app's public address from HOMESTACK_APPS in front, or no link without one.
 
@@ -13,6 +14,8 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const time = (hhmm) => (typeof hhmm === 'string' ? hhmm.slice(0, 5) : '');
 // "heute", "morgen", "in 3 Tagen" (kit/util.js)
 const day = (iso, today) => (iso ? relativeDay(iso, today) : '');
+// Work mode asked for an area the app doesn't have: it sent everything, and says so
+const areaNote = (data) => (typeof data.area_missing === 'string' ? t('today.areaMissing', { area: data.area_missing }) : '');
 
 const BUILD = {
   todo(data, base, today) {
@@ -26,7 +29,7 @@ const BUILD = {
         overdue,
         prio: x.priority > 0 ? '!'.repeat(Math.min(3, x.priority)) : '',
         href: link(base, x.path),
-        icon: 'circle',
+        tick: x.id,
       };
     });
     const overdue = Number(data.overdue) || 0;
@@ -36,8 +39,20 @@ const BUILD = {
       more: Math.max(0, total - rows.length),
       count: overdue ? t('today.overdue', { n: overdue }) : total ? t('today.dueToday', { n: total }) : '',
       countOverdue: overdue > 0,
-      note: data.user === false ? t('today.noUser') : '',
+      note: data.user === false ? t('today.noUser') : areaNote(data),
     };
+  },
+
+  notizbuch(data, base) {
+    const rows = list(data.notes).map((n) => ({
+      key: n.id,
+      title: n.title || n.snippet || t('today.untitled'),
+      detail: n.title ? n.snippet : '',
+      when: n.checks ? `${n.checks.done}/${n.checks.total}` : '',
+      href: link(base, n.path),
+      icon: 'pin',
+    }));
+    return { rows, more: Math.max(0, (Number(data.pinned) || 0) - rows.length), note: areaNote(data) };
   },
 
   stammtisch(data, base, today) {
