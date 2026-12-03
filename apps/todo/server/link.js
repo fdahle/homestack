@@ -6,33 +6,127 @@
 //   GET /api/link/tasks?person=<friend id>   (Stammtisch, a friend's page)
 //   → { tasks: [{ id, title, due_date, due_time, priority, done_at, list }] } (open ones, then the last 5 done)
 //
-//   GET /api/link/today   (Start, its overview of the day)
-//   → { user: true, overdue, today, tasks: [{ id, title, due_date, due_time, priority, list, path }] }
+//   GET /api/link/today[?area=<name>]   (Start, its overview of the day)
+//   → { user: true, overdue, today, tasks: [{ id, title, due_date, due_time, priority, list, path }],
+//       areas: [names], area: <name> | null, area_missing?: <name> }
 //   overdue and today count the open tasks due before today and today; tasks lists the first 8
 //   of them as Today shows them. path opens a task in To-do. Notes and subtasks stay here.
+//   With an area (Start in work mode: "Arbeit"), only the tasks in its lists, like To-do itself
+//   shows them; an area that isn't there is named in area_missing, and all tasks come.
+//
+// Start also writes, each answering with the card above again (same `area` in the body):
+//   POST /api/link/task  { text, area? }  a task from one line, read like To-do's own field
+//        ("Zahnarzt Fr 14:30 !! #Arbeit"); without a list, the area's first one. → + added: { title, due_date, due_time, list }
+//   POST /api/link/done  { id, area? }    ticks it off (a repeating one moves on, as in To-do) → + undo: {…}
+//   POST /api/link/undo  { undo, area? }  takes that back: `undo` as /done sent it
 
+import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
-import { linkTokens, mountLink } from './kit/links.js';
+import { linkTokens, mountLink, mountLinkAction } from './kit/links.js';
 import { localDate } from './db.js';
+import { UUID } from './tasks.js';
+// The same reading of a line and the same repeats as on the devices (the image copies web/src/lib)
+import { parseQuick } from '../web/src/lib/quick.js';
+import { anchored, nextDue } from '../web/src/lib/repeat.js';
 
 // store: from openDatabase(). token: one or more, separated by spaces.
 export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '', today = localDate }) {
   const tokens = linkTokens(token, { id: 'todo' });
+  const tasks = store.tasks;
 
   mountLink(app, '/api/link/tasks', (req) => {
     const person = Number(req.query.person);
     if (!Number.isInteger(person) || person < 1) throw new BadRequest('bad_person');
-    const lists = store.tasks.listNames();
+    const lists = tasks.listNames();
     return {
-      tasks: store.tasks.tasksAbout(person).map((x) => ({
+      tasks: tasks.tasksAbout(person).map((x) => ({
         id: x.id, title: x.title, due_date: x.due_date, due_time: x.due_time, priority: x.priority, done_at: x.done_at, list: lists.get(x.list_id) || null,
       })),
     };
   }, { tokens });
 
-  mountLink(app, '/api/link/today', () => {
-    const due = store.tasks.dueBy(today());
-    // /task/<id> opens beside Today (web/src/router.js)
-    return { user: true, ...due, tasks: due.tasks.map((x) => ({ ...x, path: `/task/${x.id}` })) };
+  // The area asked for, by its name (any case), or null
+  function areaNamed(name) {
+    const want = typeof name === 'string' ? name.trim().toLowerCase() : '';
+    return want ? tasks.liveAreas().find((a) => a.name.toLowerCase() === want) || null : null;
+  }
+
+  function card(areaName) {
+    const asked = typeof areaName === 'string' ? areaName.trim() : '';
+    const area = areaNamed(asked);
+    const due = tasks.dueBy(today(), 8, area ? new Set(area.members) : null);
+    return {
+      user: true,
+      ...due,
+      // /task/<id> opens beside Today (web/src/router.js)
+      tasks: due.tasks.map((x) => ({ ...x, path: `/task/${x.id}` })),
+      areas: tasks.liveAreas().map((a) => a.name),
+      area: area?.name ?? null,
+      ...(asked && !area && { area_missing: asked.slice(0, 40) }),
+    };
+  }
+
+  mountLink(app, '/api/link/today', (req) => card(req.query.area), { tokens });
+
+  const stamp = () => {
+    const at = new Date().toISOString();
+    return { created_at: at, updated_at: at };
+  };
+
+  mountLinkAction(app, '/api/link/task', (req) => {
+    const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+    if (!text || text.length > 500) throw new BadRequest('bad_text');
+    const lists = tasks.liveLists();
+    const { title, fields } = parseQuick(text, { today: today(), lists });
+    if (!title.trim()) throw new BadRequest('bad_text');
+    // Without a #list: the area's first list, like a new task in To-do with that area shown
+    const area = areaNamed(req.body.area);
+    const areaList = area?.members.find((id) => lists.some((l) => l.id === id)) ?? null;
+    const patch = { title: title.trim(), ...(areaList && { list_id: areaList }), ...fields, ...stamp() };
+    if (patch.repeat) patch.repeat = anchored(patch.repeat, patch.due_date);
+    tasks.write([{ kind: 'task', id: randomUUID(), patch }]);
+    const list = lists.find((l) => l.id === patch.list_id)?.name ?? null;
+    return { ...card(req.body.area), added: { title: patch.title, due_date: patch.due_date ?? null, due_time: patch.due_time ?? null, list } };
+  }, { tokens });
+
+  // Like completeTask on the devices (web/src/store/tasks.js): a repeating task leaves a done
+  // copy behind and moves to its next date with its subtasks open again
+  mountLinkAction(app, '/api/link/done', (req) => {
+    const task = UUID.test(String(req.body.id)) ? tasks.liveTask(req.body.id) : null;
+    if (!task || task.done_at) throw new BadRequest('bad_task');
+    const at = new Date().toISOString();
+    let undo;
+    if (task.repeat && task.due_date) {
+      const { id, seq, created_at, updated_at, deleted_at, ...fields } = task;
+      const copy = randomUUID();
+      tasks.write([
+        { kind: 'task', id: copy, patch: { ...fields, repeat: null, remind: false, done_at: at, ...stamp() } },
+        { kind: 'task', id, patch: { due_date: nextDue(task.repeat, task.due_date, today()), subtasks: task.subtasks.map((s) => ({ ...s, done: false })), updated_at: at } },
+      ]);
+      undo = { id, copy, due_date: task.due_date, subtasks: task.subtasks };
+    } else {
+      tasks.write([{ kind: 'task', id: task.id, patch: { done_at: at, updated_at: at } }]);
+      undo = { id: task.id };
+    }
+    return { ...card(req.body.area), undo };
+  }, { tokens });
+
+  mountLinkAction(app, '/api/link/undo', (req) => {
+    const undo = req.body.undo && typeof req.body.undo === 'object' ? req.body.undo : {};
+    const task = UUID.test(String(undo.id)) ? tasks.liveTask(undo.id) : null;
+    if (!task) throw new BadRequest('bad_task');
+    const at = new Date().toISOString();
+    if (undo.copy !== undefined) {
+      const copy = UUID.test(String(undo.copy)) ? tasks.liveTask(undo.copy) : null;
+      if (!copy) throw new BadRequest('bad_task');
+      // Checked like a device's change (cleanTaskPatch): a wrong date or subtask is refused
+      tasks.write([
+        { kind: 'task', id: copy.id, patch: { deleted_at: at, updated_at: at } },
+        { kind: 'task', id: task.id, patch: { due_date: undo.due_date, subtasks: undo.subtasks, updated_at: at } },
+      ]);
+    } else {
+      tasks.write([{ kind: 'task', id: task.id, patch: { done_at: null, updated_at: at } }]);
+    }
+    return card(req.body.area);
   }, { tokens });
 }

@@ -16,6 +16,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
+# Start adds tasks from one line on the server: the same reading of it as on the devices
+COPY web/src/lib ./web/src/lib
 COPY --from=web /app/dist ./dist
 
 RUN mkdir -p /data && chown node:node /data

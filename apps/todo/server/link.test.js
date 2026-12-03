@@ -26,7 +26,12 @@ async function withApp({ token = TOKEN } = {}, fn) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    await fn((path, headers = {}) => fetch(base + path, { headers }));
+    const call = (path, headers = {}) => fetch(base + path, { headers });
+    call.post = async (path, body) => {
+      const res = await fetch(base + path, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: res.status, body: await res.json() };
+    };
+    await fn(call);
   } finally {
     server.close();
   }
@@ -56,7 +61,7 @@ test("Start gets the day's tasks with a path and nothing private (?user= is igno
       assert.equal(res.status, 200);
       assert.equal(res.headers.get('cache-control'), 'no-store');
       const body = await res.json();
-      assert.deepEqual({ ...body, tasks: undefined }, { user: true, overdue: 1, today: 1, tasks: undefined });
+      assert.deepEqual({ ...body, tasks: undefined }, { user: true, overdue: 1, today: 1, tasks: undefined, areas: [], area: null });
       assert.deepEqual(body.tasks.map((x) => x.title), ['Steuer', 'Müll']);
       for (const x of body.tasks) {
         assert.deepEqual(Object.keys(x).sort(), ['due_date', 'due_time', 'id', 'list', 'path', 'priority', 'title']);
@@ -71,4 +76,69 @@ test("Stammtisch's link answers, and the token opens nothing else", () =>
     assert.deepEqual(await (await call('/api/link/tasks?person=1', auth)).json(), { tasks: [] });
     assert.equal((await call('/api/link/tasks?person=x', auth)).status, 400);
     assert.equal((await call('/api/settings', auth)).status, 401);
+  }));
+
+// An area "Arbeit" with one list, and a task in it (devices make these; here through sync)
+const work = randomUUID();
+const home = randomUUID();
+// (the tests after this one use it too)
+test('with ?area= Start gets only that area\'s tasks; an unknown area is named and all come', () =>
+  withApp({}, async (call) => {
+    store.tasks.sync({
+      changes: [
+        { kind: 'list', id: work, patch: { name: 'Büro', position: 1, created_at: at, updated_at: at } },
+        { kind: 'list', id: home, patch: { name: 'Haushalt', position: 2, created_at: at, updated_at: at } },
+        { kind: 'area', id: randomUUID(), patch: { name: 'Arbeit', members: [work], created_at: at, updated_at: at } },
+        due('Bericht', { due_date: '2026-11-30', list_id: work }),
+      ],
+    });
+
+    const body = await (await call('/api/link/today?area=arbeit', auth)).json();
+    assert.deepEqual(body.tasks.map((x) => x.title), ['Bericht']);
+    assert.equal(body.area, 'Arbeit');
+    assert.deepEqual(body.areas, ['Arbeit']);
+    assert.equal(body.overdue + body.today, 1);
+    const other = await (await call('/api/link/today?area=Garten', auth)).json();
+    assert.equal(other.area, null);
+    assert.equal(other.area_missing, 'Garten');
+    assert.ok(other.tasks.length >= 3);
+  }));
+
+test('Start adds a task from one line, into the area\'s first list unless it names one', () =>
+  withApp({}, async (call) => {
+    const a = await call.post('/api/link/task', { text: 'Folien machen morgen 9 Uhr !!', area: 'Arbeit' });
+    assert.equal(a.status, 200);
+    assert.deepEqual(a.body.added, { title: 'Folien machen', due_date: '2026-12-01', due_time: '09:00', list: 'Büro' });
+    const b = await call.post('/api/link/task', { text: 'Fenster putzen #Haushalt', area: 'Arbeit' });
+    assert.deepEqual(b.body.added, { title: 'Fenster putzen', due_date: null, due_time: null, list: 'Haushalt' });
+    const c = await call.post('/api/link/task', { text: 'Pflanzen gießen heute' });
+    assert.equal(c.body.added.list, null);
+    assert.ok(c.body.tasks.some((x) => x.title === 'Pflanzen gießen'));
+    for (const text of ['', '   ', 'x'.repeat(501), 42]) assert.equal((await call.post('/api/link/task', { text })).body.error, 'bad_text');
+  }));
+
+test('Start ticks a task off and takes it back; a repeating one moves on and leaves a done copy', () =>
+  withApp({}, async (call) => {
+    const one = (await (await call('/api/link/today', auth)).json()).tasks.find((x) => x.title === 'Steuer');
+    const done = await call.post('/api/link/done', { id: one.id });
+    assert.deepEqual(done.body.undo, { id: one.id });
+    assert.ok(!done.body.tasks.some((x) => x.id === one.id));
+    assert.equal((await call.post('/api/link/done', { id: one.id })).body.error, 'bad_task');
+    const back = await call.post('/api/link/undo', { undo: done.body.undo });
+    assert.ok(back.body.tasks.some((x) => x.id === one.id));
+
+    const id = randomUUID();
+    store.tasks.sync({ changes: [{ kind: 'task', id, patch: { title: 'Müll raus', due_date: '2026-11-30', repeat: { unit: 'day', every: 1, from: 'due' }, subtasks: [{ id: 's1', title: 'Gelb', done: true }], created_at: at, updated_at: at } }] });
+    const moved = await call.post('/api/link/done', { id });
+    assert.equal(store.tasks.liveTask(id).due_date, '2026-12-01');
+    assert.equal(store.tasks.liveTask(id).subtasks[0].done, false);
+    const copy = store.tasks.liveTask(moved.body.undo.copy);
+    assert.equal(copy.title, 'Müll raus');
+    assert.ok(copy.done_at);
+    assert.equal(copy.repeat, null);
+    await call.post('/api/link/undo', { undo: moved.body.undo });
+    assert.equal(store.tasks.liveTask(id).due_date, '2026-11-30');
+    assert.equal(store.tasks.liveTask(id).subtasks[0].done, true);
+    assert.equal(store.tasks.liveTask(moved.body.undo.copy), null);
+    assert.equal((await call.post('/api/link/done', { id: 'nope' })).body.error, 'bad_task');
   }));

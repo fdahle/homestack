@@ -136,10 +136,12 @@ export function createTaskStore(db) {
   // order of To-do's Today page: the overdue ones, then today's, each most important first
   // (web/src/store/tasks.js, byUrgency). Subtasks live inside their task, so they don't show
   // on their own. `limit` are listed; the counts are of all of them.
-  function dueBy(today, limit = 8) {
+  // `only`: just the tasks in these lists (an area's, a Set of ids), or all of them without.
+  function dueBy(today, limit = 8, only = null) {
     const rows = db.prepare(`SELECT id, list_id, title, due_date, due_time, priority FROM tasks
       WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date <= ?
-      ORDER BY due_date = ?, priority DESC, due_date, due_time IS NULL, due_time, created_at`).all(today, today);
+      ORDER BY due_date = ?, priority DESC, due_date, due_time IS NULL, due_time, created_at`).all(today, today)
+      .filter((r) => !only || only.has(r.list_id));
     const lists = listNames();
     const overdue = rows.filter((r) => r.due_date < today).length;
     return {
@@ -151,13 +153,30 @@ export function createTaskStore(db) {
     };
   }
 
+  // --- for Start, which adds and ticks off tasks from its overview (link.js) ---
+
+  const liveLists = () => db.prepare('SELECT id, name FROM lists WHERE purged = 0 AND deleted_at IS NULL ORDER BY position, name').all();
+  const liveAreas = () => db.prepare('SELECT * FROM areas WHERE purged = 0 AND deleted_at IS NULL ORDER BY position, name').all().map(kinds.area.out);
+  // A task that is there (not in the trash, not deleted for good), as devices get it
+  const liveTask = (id) => {
+    const row = db.prepare('SELECT * FROM tasks WHERE id = ? AND purged = 0 AND deleted_at IS NULL').get(String(id));
+    return row ? taskOut(row) : null;
+  };
+
+  // Changes made on the server: the same checks as a device's, and the devices get them with
+  // their next sync. [{ kind, id, patch }]; throws BadRequest if one isn't taken.
+  function write(changes) {
+    const { answer } = engine.sync({ database: engine.database, since: engine.currentSeq(), changes: changes.map((c) => ({ base_seq: 0, ...c })) });
+    if (answer.rejected.length) throw new BadRequest(answer.rejected[0].error);
+  }
+
   // GET /api/export.json: the lists, tasks and areas, as devices get them, without the trash
   function exportAll() {
     const live = ({ table, out }) => db.prepare(`SELECT * FROM ${table} WHERE deleted_at IS NULL AND purged = 0 ORDER BY created_at`).all().map(out);
     return { lists: live(kinds.list), tasks: live(kinds.task), areas: live(kinds.area) };
   }
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, exportAll };
+  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, liveLists, liveAreas, liveTask, write, exportAll };
 }
 
 // --- checking what devices send ---
