@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { broken, checkBackup, insertRow, listOf, restoring } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
@@ -629,4 +630,71 @@ export function exportRows() {
     FROM issues i JOIN series s ON s.id = i.series_id
     WHERE i.owned_at IS NOT NULL OR i.read_at IS NOT NULL OR i.wanted_at IS NOT NULL OR i.rating IS NOT NULL OR (i.notes IS NOT NULL AND i.notes != '')
     ORDER BY s.name COLLATE NOCASE, s.year_began, i.position`).all();
+}
+
+// POST /api/restore: a file from exportRows put back. Your marks (owned, read, wanted, rating,
+// notes) are then exactly the file's: every issue loses its marks, then each line of the file
+// finds its issue (by GCD id, else series, number and variant) and gets them back. A series or
+// issue that isn't here is made: a GCD series without its other issues, which the background
+// sync fetches like any series due for a refresh; by hand like "Selbst anlegen". Every series
+// with a line in the file is in the collection afterwards; series and covers already here stay.
+// → { items, series: n made, issues: n made }
+const TEXT = (v) => v === null || typeof v === 'string';
+const STAMP = (v) => v === null || (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)));
+const GCD_ID = (v) => v === null || (Number.isSafeInteger(v) && v > 0);
+const ITEM_CHECKS = {
+  series: (v) => typeof v === 'string' && v.trim() !== '',
+  series_year: (v) => v === null || Number.isSafeInteger(v),
+  publisher: TEXT, language: TEXT, number: TEXT, variant: TEXT, title: TEXT, isbn: TEXT, key_date: TEXT, notes: TEXT,
+  owned_at: STAMP, read_at: STAMP, wanted_at: STAMP,
+  rating: (v) => v === null || (Number.isSafeInteger(v) && v >= 0 && v <= 5),
+  gcd_series_id: GCD_ID, gcd_issue_id: GCD_ID,
+};
+export function restoreMarks(data) {
+  checkBackup(data, 'stapel');
+  const items = listOf(data, 'items').map((item, i) => {
+    const out = {};
+    for (const [key, ok] of Object.entries(ITEM_CHECKS)) {
+      const value = item[key] === undefined && key !== 'series' ? null : item[key];
+      if (!ok(value)) throw broken(`items ${i + 1}: ${key}`);
+      out[key] = value;
+    }
+    out.series = out.series.trim();
+    out.number ??= '';
+    out.variant ??= '';
+    return out;
+  });
+  const made = { series: 0, issues: 0 };
+  restoring(db, () => {
+    db.prepare('UPDATE issues SET owned_at = NULL, read_at = NULL, wanted_at = NULL, rating = NULL, notes = NULL').run();
+    const byGcdIssue = db.prepare('SELECT * FROM issues WHERE gcd_id = ?');
+    const byName = db.prepare('SELECT * FROM series WHERE gcd_id IS NULL AND name = ? COLLATE NOCASE AND year_began IS ? ORDER BY id LIMIT 1');
+    const byNumber = db.prepare('SELECT * FROM issues WHERE series_id = ? AND number = ? AND variant = ? ORDER BY position, id LIMIT 1');
+    const mark = db.prepare('UPDATE issues SET owned_at = ?, read_at = ?, wanted_at = ?, rating = ?, notes = ? WHERE id = ?');
+    const seriesFor = (it) => {
+      // A GCD series by its id, one made by hand by its name and year
+      const found = it.gcd_series_id ? seriesByGcd(it.gcd_series_id) : byName.get(it.series, it.series_year);
+      if (found) return found.id;
+      made.series++;
+      return insertRow(db, 'series', { gcd_id: it.gcd_series_id, name: it.series, year_began: it.series_year, publisher_name: it.publisher, language: it.language, created_at: now() });
+    };
+    const issueFor = (it) => {
+      const known = it.gcd_issue_id && byGcdIssue.get(it.gcd_issue_id);
+      if (known) return known.id;
+      const seriesId = seriesFor(it);
+      const same = byNumber.get(seriesId, it.number, it.variant);
+      if (same) return same.id;
+      made.issues++;
+      const { p } = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM issues WHERE series_id = ?').get(seriesId);
+      const variant = Boolean(db.prepare('SELECT 1 FROM issues WHERE series_id = ? AND number = ?').get(seriesId, it.number));
+      return insertRow(db, 'issues', { series_id: seriesId, gcd_id: it.gcd_issue_id, position: p, number: it.number, title: it.title ?? '', variant: it.variant,
+        is_variant: variant ? 1 : 0, isbn: it.isbn, key_date: it.key_date, created_at: now() });
+    };
+    for (const it of items) {
+      const issueId = issueFor(it);
+      mark.run(it.owned_at, it.read_at, it.wanted_at, it.rating || null, it.notes || null, issueId);
+      db.prepare('UPDATE series SET collected_at = COALESCE(collected_at, ?) WHERE id = (SELECT series_id FROM issues WHERE id = ?)').run(now(), issueId);
+    }
+  });
+  return { items: items.length, ...made };
 }
