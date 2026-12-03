@@ -44,6 +44,8 @@ services:
       CHECKPOINT_URL: ${CHECKPOINT_URL:-}
       PULS_LINK_TOKEN: ${PULS_LINK_TOKEN:-}
       PULS_URL: ${PULS_URL:-}
+      # The morning summary's contact for the push services (mailto: or https:); else Start's own address
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - start-data:/data

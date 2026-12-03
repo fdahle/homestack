@@ -8,6 +8,8 @@
 //     the area To-do and Notizbuch show in each mode (their own "Zuhause"/"Arbeit"); '' for all
 //   schedule: { on, days: [1..7], from: 'HH:MM', to: 'HH:MM' }
 //     when work mode is on by itself (Monday is 1), on devices set to follow it
+//   morning: { on, time: 'HH:MM', days: [1..7] }
+//     the morning summary as a push to your devices (morning.js)
 //
 // Which mode a device is in is the device's own (web/src/modes.js): it follows the schedule,
 // or is always one of the two, and the switch on the page overrides it until the day ends.
@@ -32,6 +34,7 @@ export const DEFAULT_PREFS = {
   },
   areas: { private: '', work: 'Arbeit' },
   schedule: { on: false, days: [1, 2, 3, 4, 5], from: '08:00', to: '17:00' },
+  morning: { on: false, time: '07:30', days: [1, 2, 3, 4, 5] },
 };
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -89,6 +92,21 @@ export function cleanPrefs(input, current = DEFAULT_PREFS, { lenient = false } =
     }
     if (next.from >= next.to) throw new BadRequest('bad_schedule_times');
     out.schedule = next;
+  }
+  if (input.morning !== undefined) {
+    const m = input.morning;
+    if (!isObject(m)) throw new BadRequest('bad_morning');
+    const next = { ...out.morning };
+    if ('on' in m) next.on = Boolean(m.on);
+    if ('days' in m) {
+      if (!Array.isArray(m.days) || !m.days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)) throw new BadRequest('bad_morning');
+      next.days = [...new Set(m.days)].sort();
+    }
+    if ('time' in m) {
+      if (!TIME.test(String(m.time))) throw new BadRequest('bad_morning');
+      next.time = m.time;
+    }
+    out.morning = next;
   }
   return out;
 }

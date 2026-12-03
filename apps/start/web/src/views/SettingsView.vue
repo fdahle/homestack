@@ -46,6 +46,84 @@ const setArea = (m, value) => {
   if (value.trim() !== prefs.value.areas[m]) change({ areas: { ...prefs.value.areas, [m]: value.trim() } });
 };
 const deviceLabel = (d) => (d === 'auto' ? t('settings.deviceAuto') : t(`mode.${d}`));
+
+// --- the morning summary: on, when, and this device's push ---
+
+const morning = computed(() => prefs.value?.morning);
+const setMorning = (fields) => change({ morning: { ...morning.value, ...fields } });
+function toggleMorningDay(d) {
+  const days = new Set(morning.value.days);
+  if (days.has(d)) days.delete(d);
+  else days.add(d);
+  setMorning({ days: [...days].sort() });
+}
+
+const pushState = ref('unknown'); // unsupported | denied | off | on
+const pushBusy = ref(false);
+const pushKey = ref(null);
+async function registration() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  return navigator.serviceWorker.getRegistration();
+}
+async function checkPush() {
+  const reg = await registration();
+  if (!reg) return (pushState.value = 'unsupported');
+  if (Notification.permission === 'denied') return (pushState.value = 'denied');
+  pushState.value = (await reg.pushManager.getSubscription()) ? 'on' : 'off';
+}
+const keyBytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function enablePush() {
+  pushBusy.value = true;
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') return await checkPush();
+    const reg = await registration();
+    const before = await reg.pushManager.getSubscription();
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushKey.value) });
+    try {
+      await api('/push/subscribe', { method: 'POST', body: sub.toJSON() });
+    } catch (err) {
+      if (!before) await sub.unsubscribe().catch(() => {});
+      throw err;
+    }
+    await checkPush();
+  } catch (err) {
+    await checkPush().catch(() => {});
+    showToast(errorText(err));
+  } finally {
+    pushBusy.value = false;
+  }
+}
+async function disablePush() {
+  pushBusy.value = true;
+  try {
+    const sub = await (await registration())?.pushManager.getSubscription();
+    if (sub) {
+      await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+      await sub.unsubscribe();
+    }
+    await checkPush();
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    pushBusy.value = false;
+  }
+}
+async function testPush() {
+  try {
+    const { delivered } = await api('/push/test', { method: 'POST' });
+    showToast(delivered ? t('settings.morningSent') : t('settings.morningNotDelivered'));
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+onMounted(async () => {
+  try {
+    pushKey.value = (await api('/push')).key;
+  } catch {
+    // the switch stays off
+  }
+  checkPush().catch(() => (pushState.value = 'unsupported'));
+});
 </script>
 
 <template>
@@ -92,6 +170,26 @@ const deviceLabel = (d) => (d === 'auto' ? t('settings.deviceAuto') : t(`mode.${
         <datalist id="start-areas">
           <option v-for="a in areaNames" :key="a" :value="a" />
         </datalist>
+      </SettingsGroup>
+      <SettingsGroup v-if="morning" :title="t('settings.morning')" :note="t('settings.morningNote')">
+        <SettingsRow icon="clock" :label="t('settings.morningOn')" :hint="t('settings.morningOnHint')">
+          <input type="checkbox" :checked="morning.on" :aria-label="t('settings.morningOn')" @change="(e) => setMorning({ on: e.target.checked })" />
+        </SettingsRow>
+        <template v-if="morning.on">
+          <SettingsRow icon="clock" :label="t('settings.morningTime')">
+            <input type="time" class="morning-time" :value="morning.time" :aria-label="t('settings.morningTime')" @change="(e) => e.target.value && setMorning({ time: e.target.value })" />
+          </SettingsRow>
+          <SettingsRow icon="calendar" :label="t('settings.days')" stack>
+            <div class="day-picks" role="group" :aria-label="t('settings.days')">
+              <button v-for="(name, i) in t('settings.weekdays')" :key="i" type="button" class="chip" :class="{ active: morning.days.includes(i + 1) }" :aria-pressed="morning.days.includes(i + 1)" @click="toggleMorningDay(i + 1)">{{ name }}</button>
+            </div>
+          </SettingsRow>
+          <SettingsRow icon="bell" :label="t('settings.pushDevice')" :hint="t(`settings.push.${pushState}`)">
+            <button v-if="pushState === 'off'" type="button" class="btn small" :disabled="pushBusy || !pushKey" @click="enablePush">{{ t('settings.pushOn') }}</button>
+            <button v-else-if="pushState === 'on'" type="button" class="btn small subtle" :disabled="pushBusy" @click="disablePush">{{ t('settings.pushOff') }}</button>
+          </SettingsRow>
+          <SettingsRow v-if="pushState === 'on'" icon="bell" :label="t('settings.morningTest')" action @click="testPush" />
+        </template>
       </SettingsGroup>
       <GeneralSettings />
     </main>

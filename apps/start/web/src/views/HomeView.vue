@@ -12,6 +12,7 @@ import Icon from '../kit/components/Icon.vue';
 import PulsCard from '../components/PulsCard.vue';
 import CaptureBox from '../components/CaptureBox.vue';
 import LayoutEditor from '../components/LayoutEditor.vue';
+import SearchPanel from '../components/SearchPanel.vue';
 
 // The apps from HOMESTACK_APPS as big tiles, and "Heute" from the apps that answer it, both in
 // the order and with what you picked for the mode shown (private or work: modes.js). In work
@@ -23,6 +24,14 @@ const today = ref(isoDate());
 const broken = ref({}); // apps whose icon didn't load: their first letter instead
 const now = ref(new Date()); // for the greeting, so a tab kept open says good evening later on
 const editing = ref(false);
+const searching = ref(false);
+// "/" opens the search on a computer (not while typing somewhere)
+function onSlash(e) {
+  if (e.key === '/' && !searching.value && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
+    e.preventDefault();
+    searching.value = true;
+  }
+}
 
 // One ask at a time: coming back to the tab while the first is still slow doesn't ask again.
 // A mode switch meanwhile asks again once the first is done.
@@ -66,10 +75,12 @@ onMounted(() => {
   // waiting, if they don't
   loadPrefs().catch(() => {}).finally(load);
   document.addEventListener('visibilitychange', onVisible);
+  document.addEventListener('keydown', onSlash);
   clock = setInterval(() => (now.value = new Date()), 60_000);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisible);
+  document.removeEventListener('keydown', onSlash);
   clearInterval(clock);
 });
 
@@ -188,11 +199,16 @@ async function tick(app, row) {
             {{ t(`mode.${m}`) }}
           </button>
         </div>
+        <button v-if="otherApps.length" type="button" class="icon-btn" :aria-label="t('search.open')" :title="t('search.open')" @click="searching = true">
+          <Icon name="search" />
+        </button>
         <button v-if="prefs" type="button" class="icon-btn" :class="{ active: editing }" :aria-pressed="editing" :aria-label="t('mode.customise')" :title="t('mode.customise')" @click="editing = !editing">
           <Icon name="edit" />
         </button>
       </div>
     </header>
+
+    <SearchPanel v-if="searching" @close="searching = false" />
 
     <LayoutEditor v-if="editing && prefs" :apps="otherApps" :cards="cardChoices" @done="editing = false" />
 

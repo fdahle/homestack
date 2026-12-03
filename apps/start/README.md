@@ -20,6 +20,8 @@ The home page for the homestack apps: every app you run as a big icon, and under
   - **Puls:** today's food against the target (kcal, protein, quality), your habits and this week's training. This card also **writes**: log a meal in one line or tap one of your usual ones, tick a habit, enter the weight when it's due (more than a week since the last). It goes straight into Puls.
 
   Each entry opens in its app. Covers load from the app itself, with your login there. An app that isn't set up stays out; one that doesn't answer within a few seconds is named at the bottom, and the rest show anyway.
+- **A morning summary** as a push message, at the time and on the days you choose (settings, *Morgens*): your appointments with the first one's time, the tasks due, today's birthdays and plans. On work days (your work hours) with your work area, otherwise private; nothing on a day with nothing on. Switched on per device; VAPID keys are made on the first start (`VAPID_SUBJECT` sets the push services' contact, else Start's https address). On an iPhone Start has to be on the home screen.
+- **Search across all apps**: the magnifier next to the mode switch, or `/` on a keyboard. Start asks every app at once (`GET /api/link/search?q=`, described in each app's README) and shows the hits by app, each opening in its app.
 - A greeting and the date, light and dark, German and English, the kit's look on the phone and on a computer, installable.
 
 Start stores only the account and your layouts, areas and work hours (`server/prefs.js`). Everything it shows stays in the other apps; which mode a device follows stays on that device.

@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url';
-import { users } from './db.js';
+import { ownerLang, push, users } from './db.js';
 import { createAuth } from './kit/auth.js';
-import { createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
+import { BadRequest, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
 import { ActionError, AREA_APPS, actToday, askToday, todayTargets } from './today.js';
 import { createPrefs, MODES } from './prefs.js';
+import { searchAll } from './search.js';
+import { createMorning, isValidPushEndpoint } from './morning.js';
 
 const PORT = Number(process.env.PORT || 3074);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
@@ -32,6 +34,41 @@ app.get('/api/today', route(async (req, res) => {
   res.set('Cache-Control', 'no-store').json({ sections: await askToday(targets, req.user.username, { area, mode }), area });
 }));
 
+// --- the morning summary (morning.js): this device's push, and a test ---
+
+const morning = createMorning({
+  store: { users, push, ownerLang },
+  prefs,
+  ask: (mode, area) => askToday(targets, process.env.ADMIN_USER || '', { area, mode }),
+});
+morning.setup();
+const pushInfo = () => ({ key: morning.publicKey(), devices: push.count() });
+app.get('/api/push', (req, res) => {
+  morning.setOrigin(`${req.protocol}://${req.get('host')}`);
+  res.json(pushInfo());
+});
+app.post('/api/push/subscribe', (req, res) => {
+  const { endpoint, keys } = req.body || {};
+  if (typeof endpoint !== 'string' || typeof keys?.p256dh !== 'string' || typeof keys?.auth !== 'string') throw new BadRequest('bad_push');
+  if (endpoint.length > 1000 || !isValidPushEndpoint(endpoint)) throw new BadRequest('bad_push_endpoint');
+  push.save({ endpoint, p256dh: keys.p256dh.slice(0, 200), auth: keys.auth.slice(0, 100) });
+  res.json(pushInfo());
+});
+app.post('/api/push/unsubscribe', (req, res) => {
+  if (typeof req.body?.endpoint === 'string') push.remove(req.body.endpoint);
+  res.json(pushInfo());
+});
+// Today's summary, now, to every device (a quiet day says so instead of sending nothing)
+app.post('/api/push/test', route(async (req, res) => {
+  const message = await morning.compose(new Date(), { quiet: true });
+  res.json({ delivered: await morning.send(message), message });
+}));
+
+// Search across the apps (search.js): GET /api/search?q=…
+app.get('/api/search', route(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await searchAll(targets, req.query.q));
+}));
+
 // A card that writes (Puls: a meal, a habit, the weight; To-do: a task, a tick; Notizbuch: a
 // note): passed on, the card comes back. `mode` in the body becomes the area for To-do and Notizbuch.
 app.post('/api/today/:app/:action', route(async (req, res) => {
@@ -50,4 +87,5 @@ app.use(errorHandler((err, req, res) => {
 await auth.ensureAdmin();
 if (!targets.length) console.warn('No app set up for "Heute" (HOMESTACK_LINK_SECRET, or TODO_LINK_TOKEN, NOTIZBUCH_LINK_TOKEN, …): Start shows the apps only.');
 else console.log(`Heute from: ${targets.map((t) => t.name).join(', ')}`);
+morning.start();
 app.listen(PORT, () => console.log(`Start listening on :${PORT}`));
