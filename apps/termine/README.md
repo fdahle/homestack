@@ -1,18 +1,20 @@
 # Termine
 
-Your calendars in one place, read only: the work calendar from Outlook, the private one from Google or iCloud, and what the homestack apps have on (due tasks, plans and birthdays, trips). Private and work kept apart. For one person: you.
+Your calendars in one place: the work calendar from Outlook, the private one from Google or iCloud (read only), appointments of your own, and what the homestack apps have on (due tasks, plans and birthdays, trips). Private and work kept apart, and all of it again as one feed for your phone's calendar app. For one person: you.
 
 - **Your calendars by their ICS address** ("publish calendar" in Outlook, "secret address in iCal format" in Google, a public iCloud calendar). Each one is *private* or *work*, with a colour. Fetched again every 15 minutes; when a fetch fails, the last copy stays and the settings say why. The address stays on the server: the page only ever sees its start.
 - **Repeats done right:** weekly and monthly series, single days left out, single occurrences moved, cancelled meetings left out, all-day events over several days, and the calendar's own time zones (also Outlook's "W. Europe Standard Time"), summer time included. All read with [ical.js](https://github.com/kewisch/ical.js).
 - **From the apps,** over the Docker network: due tasks from [To-do](../todo/), plans and birthdays from [Stammtisch](../stammtisch/), trips and planned places from [Fernweh](../fernweh/). Each in a mode of your choice (private, work, both, off); at work To-do sends only its work area ("Arbeit", in the settings). A tap opens the entry in its app.
+- **Appointments of your own:** *Neu* (or `n`, or a tap on a free time in the week) makes one: a title, all day or from–to, a place, notes, private or work, and a repeat (daily, weekly, every two weeks, monthly, yearly; until a day or open-ended). They show in their own colour (settings); *Bearbeiten* in the event changes or deletes them, a repeating one as a whole. Times are the server's time zone, summer time included.
+- **One feed for the phone:** in the settings, *Abonnieren* makes a secret address per mode (all, private, work) with everything of that mode: your calendars, your own appointments and the apps, a month back and a year ahead (the apps 16 weeks ahead). One subscription in the phone's calendar app instead of one per calendar; a work phone gets only the work side. *Neue Adresse* locks out the old one, *Ausschalten* removes it.
 - **List, week and month.** The list (the phone's default) day by day; the week (the computer's) as an hour grid with overlapping meetings side by side and a line for now; the month with up to three per day (dots on the phone). ← → and `t` on a keyboard.
 - **Alle · Privat · Arbeit** at the top: everything, or one side only.
 - **Meetings:** a Teams, Zoom, Meet or Webex link in an event becomes a *Teilnehmen* button, in the list and in the event.
 - **Notes on meetings:** *Notiz anlegen* on an event makes a note in [Notizbuch](../notizbuch/): the title with the day and time, the place, a link back to that day here, and sections for the agenda, notes and tasks (checklist items become tasks with Notizbuch's *Als Aufgabe*). A work meeting's note gets the work area's label. The event opens its note again from then on, the list marks it, and a repeating meeting shows last time's note.
-- **On Start:** today's appointments still to come and tomorrow's, for Start's mode (only your calendars; Start shows the apps' own cards itself).
+- **On Start:** today's appointments still to come and tomorrow's, for Start's mode (your calendars and your own; Start shows the apps' own cards itself). A tap opens the appointment here.
 - German and English, light and dark, the kit's look on the phone and on a computer, installable.
 
-Not yet: events of your own, one combined feed for the phone's calendar app.
+Not yet: changing a single occurrence of a repeating appointment of your own (it changes as a whole), inviting others.
 
 ## Where to find the ICS address
 
@@ -33,7 +35,9 @@ The app listens on `127.0.0.1:$PORT` (3076). [deploy/calendar.fdahle.de.conf](de
 
 **The apps:** with `HOMESTACK_LINK_SECRET` in `homestack.env`, Termine asks To-do, Stammtisch and Fernweh (each listed in `HOMESTACK_APPS`) at their containers, and Start asks Termine; all of them join the Docker network `homestack` ([deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Without the secret: `TODO_LINK_TOKEN`, `STAMMTISCH_LINK_TOKEN`, `FERNWEH_LINK_TOKEN` here (each also in that app's `LINK_TOKEN`), and Start's `TERMINE_LINK_TOKEN` in `LINK_TOKEN` here.
 
-**Update:** `docker compose up -d --build`. The volume `termine-data` holds `termine.db`: the account, your calendars and their last copies.
+**The feed for the phone** (`/ics/<secret>.ics`) is fetched by calendar apps without a login: Authelia lets `/ics/` through on calendar.fdahle.de ([deploy/authelia.yml](../../deploy/authelia.yml)); the secret address is the key. No address exists until you make one in the settings.
+
+**Update:** `docker compose up -d --build`. The volume `termine-data` holds `termine.db`: the account, your calendars and their last copies, your own appointments, and the feed's secret addresses.
 
 ## How it asks the apps
 
@@ -41,7 +45,7 @@ The app listens on `127.0.0.1:$PORT` (3076). [deploy/calendar.fdahle.de.conf](de
 
 Notes go to Notizbuch as `POST /api/link/note { title, text, area? }`, which answers with the new note's id; Termine keeps which note belongs to which meeting (`event_notes` in `termine.db`) and asks `GET /api/link/notes?ids=…` for their titles and whether they're still there.
 
-Start asks Termine `GET /api/link/today?mode=private|work` → `{ today, events: [{ uid, title, start, end, all_day, location, meeting }], more }`.
+Start asks Termine `GET /api/link/today?mode=private|work` → `{ today, events: [{ uid, title, start, end, all_day, location, meeting, path }], more }`; `path` (`/?day=YYYY-MM-DD&event=<uid>`) opens the list on that day with the event open. Start's search gets the same kind of path.
 
 ## Configuration
 
@@ -68,8 +72,8 @@ Needs Node 24 or newer (it uses the built-in `node:sqlite`).
 node ../../try.mjs termine todo stammtisch fernweh start --sample   # two made-up calendars, linked to the apps
 npm run dev            # API on :3076, reads .env
 npm run dev:web        # Vue with hot reload on :5176
-npm test               # reading ICS (Outlook and Google), modes and apps, the week layout
+npm test               # reading ICS (Outlook and Google), modes and apps, own appointments, the feed, the week layout
 npm run icons          # the app icons, from scripts/make-icons.js
 ```
 
-The sample (`scripts/sample.js`) has a work calendar as Outlook publishes it (a stand-up every weekday with a day left out and one moved, Teams links, a conference) and a private one as Google does, dated around today. Code map: `server/ics.js` reads a calendar and expands it, `server/feeds.js` fetches, `server/events.js` puts calendars and apps together, `server/notes.js` the notes on meetings, `server/server.js` the routes; in `web/src`, `lib/calendar.js` the date math and the week layout, `store.js` the page's state, `components/` the list, week, month and an event's sheet.
+The sample (`scripts/sample.js`) has a work calendar as Outlook publishes it (a stand-up every weekday with a day left out and one moved, Teams links, a conference), a private one as Google does, and four appointments of your own, dated around today. Code map: `server/ics.js` reads a calendar and expands it, `server/feeds.js` fetches, `server/own.js` your own appointments (written as a calendar and read back with `ics.js`), `server/events.js` puts calendars, your own and the apps together, `server/subscribe.js` the feed for the phone (`server/icsout.js` writes iCalendar), `server/notes.js` the notes on meetings, `server/server.js` the routes; in `web/src`, `lib/calendar.js` the date math and the week layout, `store.js` the page's state, `components/` the list, week, month, an event's sheet and the form for your own.

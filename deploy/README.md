@@ -128,7 +128,7 @@ With the proxy secret set, the app has no login page of its own: it takes the us
 
 | App | Login & sharing |
 |---|---|
-| Start, Stammtisch, To-do, Notizbuch, Fernweh | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Bypass rules for `/ics/` (Stammtisch, To-do) and `/share/` (Fernweh read-only share links). Notizbuch and To-do open offline with the session they last saw |
+| Start, Stammtisch, To-do, Notizbuch, Fernweh, Termine | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Bypass rules for `/ics/` (Stammtisch, To-do, Termine) and `/share/` (Fernweh read-only share links). Notizbuch and To-do open offline with the session they last saw |
 | Watchlist, Checkpoint, Regal, Stapel, Backlog | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). All single-library; any app can also run standalone with `ADMIN_USER` / `ADMIN_PASSWORD` |
 | Stammbaum | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Relatives get read-only share links (`/share/…`, a bypass rule in `apps/stammbaum/deploy/authelia.yml`) instead of accounts |
 

@@ -1,6 +1,6 @@
 // Start's search across the apps (GET /api/link/search?q=, kit/links.js): your appointments
 // from 30 days ago to 120 days ahead, by title and place. Each repeating meeting once: the next
-// time it's on (or the last, if it's over). path opens that day in the list.
+// time it's on (or the last, if it's over). path opens that day in the list, and the event on it.
 //
 //   → { hits: [{ id, title, detail, path }], more }
 
@@ -44,7 +44,7 @@ export function searchEvents(events, rawQuery, now = new Date()) {
       id: e.uid,
       title: e.title,
       detail: [e.all_day ? e.start : `${e.start.slice(0, 10)} ${e.start.slice(11, 16)}`, e.location].filter(Boolean).join(' · '),
-      path: `/?day=${e.start.slice(0, 10)}`,
+      path: `/?day=${e.start.slice(0, 10)}&event=${encodeURIComponent(e.uid)}`,
     })),
     more: Math.max(0, found.length - MAX),
   };

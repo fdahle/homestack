@@ -9,6 +9,7 @@
 
 import { BadRequest } from './kit/errors.js';
 import { askLink, homestackApps, linkTarget } from './kit/links.js';
+import { ownId } from './own.js';
 
 const TEXT = {
   de: { open: 'In Termine öffnen', agenda: 'Agenda', notes: 'Notizen', tasks: 'Aufgaben' },
@@ -56,13 +57,15 @@ export function createMeetingNotes({ store, target = linkTarget('NOTIZBUCH', 'No
     if (!uid || !series) throw new BadRequest('bad_event');
     const existing = await forEvent(uid);
     if (existing.note) return existing.note;
-    const feed = store.feeds.get(Number(body.feed));
-    if (!feed) throw new BadRequest('bad_event');
+    // A meeting from one of your calendars, or one of your own appointments
+    const mine = ownId(uid) ? store.own.get(ownId(uid)) : null;
+    const feed = mine ? null : store.feeds.get(Number(body.feed));
+    if (!mine && !feed) throw new BadRequest('bad_event');
     const title = text(body.title, 200);
     const start = text(body.start, 16);
     const when = text(body.when, 120);
     const date = text(body.date, 40);
-    const area = feed.kind === 'work' ? store.sources.workArea() : '';
+    const area = (mine || feed).kind === 'work' ? store.sources.workArea() : '';
     const answer = await askLink(target, '/api/link/note', {
       fetch,
       timeoutMs: 10_000,

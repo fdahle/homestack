@@ -3,10 +3,12 @@
 // on the server. A work calendar as Outlook publishes it (Windows zone names, a stand-up every
 // weekday with one day left out and one moved, Teams links) and a private one as Google does.
 // Dates are relative to today. Their addresses are made up: try.mjs runs it with FETCH_FEEDS=0,
-// so what's saved here stays. Only fills an empty database; --fresh starts it over.
+// so what's saved here stays. A few appointments of your own too (a weekly one, a day off, an
+// evening). Only fills an empty database; --fresh starts it over.
 
 import { openDatabase } from '../server/db.js';
 import { createAuth } from '../server/kit/auth.js';
+import { ownFields } from '../server/own.js';
 
 const store = openDatabase();
 await createAuth({ users: store.users, cookie: 'termine_session' }).ensureAdmin();
@@ -98,4 +100,17 @@ const privat = calendar('Privat', '-//Google Inc//Google Calendar 70.9054//EN', 
 
 store.feeds.add({ name: 'Arbeit (Outlook)', url: 'https://outlook.office365.com/owa/calendar/sample@example.org/abc123/calendar.ics', kind: 'work', color: 'blue', ics: work });
 store.feeds.add({ name: 'Privat (Google)', url: 'https://calendar.google.com/calendar/ical/sample%40gmail.com/private-abc123/basic.ics', kind: 'private', color: 'green', ics: privat });
-console.log('Sample data: two calendars (work from Outlook, private from Google)');
+// --- your own ---
+
+const iso = (n) => {
+  const d = day(n);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+for (const body of [
+  { title: 'Laufen mit Tom', start: `${iso(monday + 1)}T07:00`, end: `${iso(monday + 1)}T08:00`, location: 'Stadtpark, Eingang Süd', repeat: 'weekly' },
+  { title: 'Fokuszeit', start: `${iso(1)}T13:00`, end: `${iso(1)}T15:00`, kind: 'work', notes: 'Keine Meetings: Konzept fertig schreiben' },
+  { title: 'Brückentag', all_day: true, start: iso(next(5) + 7), end: iso(next(5) + 7) },
+  { title: 'Kino: Dune', start: `${iso(2)}T20:15`, end: `${iso(2)}T23:00`, location: 'Abaton' },
+]) store.own.add(ownFields(body));
+
+console.log('Sample data: two calendars (work from Outlook, private from Google) and four appointments of your own');

@@ -15,7 +15,7 @@ The newer apps share a look and some code through the [design kit](kit/): one se
 | [stammbaum/](apps/stammbaum/) | A pocket who-is-who for family gatherings |
 | [stammtisch/](apps/stammtisch/) | Stammtisch: your friends, what you did together, what you have planned; events from WhatsApp messages, reminders, calendar feed |
 | [stapel/](apps/stapel/) | Tracks a comic collection: owned, read, missing |
-| [termine/](apps/termine/) | Termine: your calendars (Outlook, Google, iCloud, read only) and what the apps have on, private and work apart; list, week and month |
+| [termine/](apps/termine/) | Termine: your calendars (Outlook, Google, iCloud, read only), appointments of your own and what the apps have on, private and work apart; list, week and month; one feed for the phone |
 | [start/](apps/start/) | Start: all your apps in one place, and what is on today in them (tasks, pinned notes, plans, trips, birthdays, new episodes, new posts, what you read and play); a quick field for tasks and notes, a private/work mode, and a layout you arrange |
 | [todo/](apps/todo/) | To-do: tasks as quick as a note, with due dates, repeats, priorities, subtasks, reminders and a calendar feed; works offline |
 | [watchlist/](apps/watchlist/) | Films and series, kept apart: watchlist, what you watched, episodes, what's next |
