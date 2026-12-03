@@ -72,3 +72,14 @@ test('with an area, only To-do and Notizbuch are asked for it', async () => {
     'http://watchlist:3000/api/link/today?user=felix',
   ]);
 });
+
+test('Termine is asked for the mode, not the area', async () => {
+  const targets = todayTargets({ TERMINE_LINK_TOKEN: 't', TODO_LINK_TOKEN: 'a' });
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(url);
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  };
+  await askToday(targets, 'felix', { fetch, area: 'Arbeit', mode: 'work' });
+  assert.deepEqual(asked, ['http://termine:3000/api/link/today?user=felix&mode=work', 'http://todo:3000/api/link/today?user=felix&area=Arbeit']);
+});

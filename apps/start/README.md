@@ -3,16 +3,20 @@
 The home page for the homestack apps: every app you run as a big icon, and under *Heute* what's waiting in them today. For one person: you.
 
 - **Quick capture** at the top: type a line, Enter makes it a task in To-do (read like To-do's own field: "Folien morgen 9 Uhr !! #Büro"), *Notiz* a note in Notizbuch. Shows when either is set up.
-- **Private and work.** A switch at the top picks the mode; each mode has its own layout. Work mode hides films, games and books by default, and To-do and Notizbuch send only your work area (their own *areas*, "Arbeit" unless you set another). In the settings each device follows your work hours (e.g. Mon–Fri 8–17) or is always one mode, and the switch holds until the end of the day.
+- **Private and work.** A switch at the top picks the mode; each mode has its own layout. Work mode hides films, games, books, comics and blogs by default, and To-do and Notizbuch send only your work area (their own *areas*, "Arbeit" unless you set another). In the settings each device follows your work hours (e.g. Mon–Fri 8–17) or is always one mode, and the switch holds until the end of the day.
 - **Customise** (the pencil next to the switch): the order of the app tiles and of the cards, and which show, for the mode you're in. Arrows and the eye work on the phone; on a computer you can drag the rows too. Saved on Start's server, so phone and laptop look the same.
 - **All your apps in one place.** The ones listed in `HOMESTACK_APPS` (in `homestack.env`, like the app switcher in every app), each opening in a new tab. On a phone, put Start on the home screen and it's the one icon you need; each app opens as its own installed app, if you installed it.
 - **Heute**, fetched fresh from the apps each time you open the page (and when you come back to it after a few minutes):
+  - **Termine:** your appointments still to come today and tomorrow's, from your calendars, for the mode (work mode: only work calendars). The row opens the meeting link if there is one.
   - **To-do:** what's overdue and due today, most important first, with how many there are in all. Tick a task off right there (with an undo).
   - **Notizbuch:** your pinned notes, with the start of the text and how much of the checklist is ticked.
   - **Stammtisch:** plans for the next two weeks, and whose birthday is coming up (with the age they turn).
   - **Watchlist:** new episodes of the shows you follow from the last week, and what airs in the next one.
   - **Regal:** the books you're reading and how far you are.
   - **Checkpoint:** the games you're playing, the last one played first.
+  - **Stapel:** what to read next, the next comic you own per series you've started. Tick one read.
+  - **Backlog:** where you left off (the next post of the blog you read last), new posts and read-later. Tick one read; the row opens the post itself.
+  - **Fernweh:** trips that are on or start within 60 days, and places you planned for around now. They open on the map.
   - **Puls:** today's food against the target (kcal, protein, quality), your habits and this week's training. This card also **writes**: log a meal in one line or tap one of your usual ones, tick a habit, enter the weight when it's due (more than a week since the last). It goes straight into Puls.
 
   Each entry opens in its app. Covers load from the app itself, with your login there. An app that isn't set up stays out; one that doesn't answer within a few seconds is named at the bottom, and the rest show anyway.
@@ -32,9 +36,9 @@ token=$(openssl rand -hex 32)
 # Start: TODO_LINK_TOKEN=$token in apps/start/.env
 ```
 
-Both containers must join the network `homestack` in their `docker-compose.override.yml` ([deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Start then reaches the app at `http://todo:3000`; `TODO_URL` changes that. The same goes for Notizbuch, Stammtisch, Watchlist, Regal, Checkpoint and Puls, with their own prefix (`NOTIZBUCH_`, `STAMMTISCH_`, `WATCHLIST_`, `REGAL_`, `CHECKPOINT_`, `PULS_`). Restart both apps after a change. When Start starts, it lists the apps it will ask, and the server log says why an app didn't answer.
+Both containers must join the network `homestack` in their `docker-compose.override.yml` ([deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Start then reaches the app at `http://todo:3000`; `TODO_URL` changes that. The same goes for Termine, Notizbuch, Stammtisch, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog and Puls, with their own prefix (`TERMINE_`, `NOTIZBUCH_`, `STAMMTISCH_`, `FERNWEH_`, `WATCHLIST_`, `REGAL_`, `STAPEL_`, `CHECKPOINT_`, `BACKLOG_`, `PULS_`). With `HOMESTACK_LINK_SECRET` in `homestack.env` none of these tokens are needed: every app listed in `HOMESTACK_APPS` is asked at its container. Restart both apps after a change. When Start starts, it lists the apps it will ask, and the server log says why an app didn't answer.
 
-**Writing:** the page sends `POST /api/today/<app>/<action>` to Start's server, which passes it on as `POST /api/link/<action>` with the same token. Only the actions in `ACTIONS` (`server/today.js`) get through: Puls `meal`, `habit`, `weight`; To-do `task`, `done`, `undo`; Notizbuch `note`. The app checks them like any change from a device and answers with its card again; when it says no ("bad_text"), the page shows why.
+**Writing:** the page sends `POST /api/today/<app>/<action>` to Start's server, which passes it on as `POST /api/link/<action>` with the same token. Only the actions in `ACTIONS` (`server/today.js`) get through: Puls `meal`, `habit`, `weight`; To-do `task`, `done`, `undo`; Notizbuch `note`; Backlog and Stapel `done`, `undo` (read, and unread again). The app checks them like any change from a device and answers with its card again; when it says no ("bad_text"), the page shows why.
 
 **Areas (work mode):** the page says which mode it's in (`GET /api/today?mode=work`, and `mode` in what it writes). Start's server turns that into the area from your settings and asks To-do and Notizbuch with `?area=<name>` (and passes `area` along with a new task or note, so it lands in that area's first list or label). The other apps aren't asked for an area. An area the app doesn't have is named on its card, and everything comes.
 
@@ -56,7 +60,7 @@ The app listens on `127.0.0.1:$PORT`. [deploy/home.fdahle.de.conf](deploy/home.f
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | Your account, created when there is none |
 | `AUTH_PROXY_SECRET` | – | Log in through Authelia instead (see the [design kit](../../kit/README.md#login)) |
 | `AUTH_PROXY_USERS` | – | Who may come in through Authelia: `felix` |
-| `TODO_LINK_TOKEN`, `NOTIZBUCH_LINK_TOKEN`, `STAMMTISCH_LINK_TOKEN`, `WATCHLIST_LINK_TOKEN`, `REGAL_LINK_TOKEN`, `CHECKPOINT_LINK_TOKEN`, `PULS_LINK_TOKEN` | – | One token per app for *Heute*, also in that app's `LINK_TOKEN`. Unset: the app isn't asked |
+| `TERMINE_LINK_TOKEN`, `TODO_LINK_TOKEN`, `NOTIZBUCH_LINK_TOKEN`, `STAMMTISCH_LINK_TOKEN`, `FERNWEH_LINK_TOKEN`, `WATCHLIST_LINK_TOKEN`, `REGAL_LINK_TOKEN`, `STAPEL_LINK_TOKEN`, `CHECKPOINT_LINK_TOKEN`, `BACKLOG_LINK_TOKEN`, `PULS_LINK_TOKEN` | – | One token per app for *Heute*, also in that app's `LINK_TOKEN`. Unset: the app isn't asked |
 | `TODO_URL`, … | `http://<app>:3000` | Where Start reaches the app, if not at its container name |
 | `HOMESTACK_APPS` | – | The apps and their public addresses (from `homestack.env`): the icons, and the links in *Heute* |
 | `PORT` | 3074 | |
@@ -68,7 +72,7 @@ The app listens on `127.0.0.1:$PORT`. [deploy/home.fdahle.de.conf](deploy/home.f
 Needs Node 24 or newer (it uses the built-in `node:sqlite`).
 
 ```sh
-node ../../try.mjs start todo notizbuch stammtisch watchlist regal checkpoint --sample   # with the others' sample data, linked
+node ../../try.mjs all --sample   # every app with its sample data, linked to Start
 npm run dev            # API on :3074, reads .env
 npm run dev:web        # Vue with hot reload on :5174
 npm test               # which apps are asked, how a broken one shows, the prefs, the modes and layouts (web/src/lib/modes.js)

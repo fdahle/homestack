@@ -28,7 +28,8 @@ const areaFor = (mode) => (MODES.includes(mode) ? prefs.load().areas[mode] : '')
 const targets = todayTargets();
 app.get('/api/today', route(async (req, res) => {
   const area = areaFor(req.query.mode);
-  res.set('Cache-Control', 'no-store').json({ sections: await askToday(targets, req.user.username, { area }), area });
+  const mode = MODES.includes(req.query.mode) ? req.query.mode : '';
+  res.set('Cache-Control', 'no-store').json({ sections: await askToday(targets, req.user.username, { area, mode }), area });
 }));
 
 // A card that writes (Puls: a meal, a habit, the weight; To-do: a task, a tick; Notizbuch: a

@@ -6,10 +6,14 @@
 // plus a count for the card's head. Addresses inside the answers are the app's own paths:
 // they get the app's public address from HOMESTACK_APPS in front, or no link without one.
 
-import { t } from './i18n.js';
+import { lang, t } from './i18n.js';
 import { relativeDay } from './kit/util.js';
 
 const link = (base, path) => (base && typeof path === 'string' && path.startsWith('/') ? `${base}${path}` : null);
+// A post's own address (Backlog): only http(s)
+const outside = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null);
+// "5. Dez." (a trip's end)
+const shortDate = (iso) => new Intl.DateTimeFormat(lang.value, { day: 'numeric', month: 'short' }).format(new Date(`${iso}T12:00`));
 const list = (v) => (Array.isArray(v) ? v : []);
 const time = (hhmm) => (typeof hhmm === 'string' ? hhmm.slice(0, 5) : '');
 // "heute", "morgen", "in 3 Tagen" (kit/util.js)
@@ -18,6 +22,25 @@ const day = (iso, today) => (iso ? relativeDay(iso, today) : '');
 const areaNote = (data) => (typeof data.area_missing === 'string' ? t('today.areaMissing', { area: data.area_missing }) : '');
 
 const BUILD = {
+  // Today's appointments still to come, then tomorrow's (Termine's calendars, for the mode)
+  termine(data, base, today) {
+    const time = (stamp) => (stamp.length > 10 ? stamp.slice(11, 16) : '');
+    const rows = list(data.events).map((e) => {
+      const day0 = String(e.start).slice(0, 10);
+      const on = day0 < today ? today : day0;
+      const span = e.all_day ? t('today.allDay') : `${time(e.start)}–${String(e.end).slice(0, 10) === day0 ? time(e.end) : '…'}`;
+      return {
+        key: e.uid,
+        title: e.title,
+        detail: e.location || '',
+        when: on === today ? span : `${day(on, today)}, ${span}`,
+        href: outside(e.meeting) || base,
+        icon: e.meeting ? 'video' : 'calendar',
+      };
+    });
+    return { rows, more: Number(data.more) || 0 };
+  },
+
   todo(data, base, today) {
     const rows = list(data.tasks).map((x) => {
       const overdue = Boolean(x.due_date && x.due_date < today);
@@ -102,6 +125,54 @@ const BUILD = {
         const progress = Number.isFinite(p.percent) ? Math.min(1, Math.max(0, p.percent / 100)) : null;
         return { key: b.id, title: b.title, detail, progress, href: link(base, b.path), image: link(base, b.cover), cover: true };
       }),
+    };
+  },
+
+  fernweh(data, base, today) {
+    const trips = list(data.trips).map((c) => ({
+      key: `c${c.id}`,
+      title: c.name,
+      detail: Number(c.places) ? t('today.places', { n: c.places }) : '',
+      when: c.start_date <= today ? t('today.until', { date: shortDate(c.end_date || c.start_date) }) : day(c.start_date, today),
+      href: link(base, c.path),
+      icon: 'map',
+    }));
+    const planned = list(data.planned).map((m) => ({
+      key: `m${m.id}`,
+      title: m.label || m.address || t('today.untitled'),
+      detail: m.label ? m.address : '',
+      when: day(m.planned_at, today),
+      href: link(base, m.path),
+      icon: 'flag',
+    }));
+    return { rows: [...trips, ...planned] };
+  },
+
+  stapel(data, base) {
+    const rows = list(data.next).map((i) => ({
+      key: i.id,
+      title: i.series,
+      detail: [i.number && `#${i.number}`, i.title].filter(Boolean).join(' · '),
+      href: link(base, i.path),
+      image: link(base, i.cover),
+      cover: true,
+      tick: i.id,
+    }));
+    const unread = Number(data.unread_owned) || 0;
+    return { rows, count: unread ? t('today.unreadOwned', { n: unread }) : '' };
+  },
+
+  backlog(data, base, today) {
+    const row = (p, extra) => ({ key: p.id, title: p.title, detail: p.blog, href: outside(p.url), tick: p.id, ...extra });
+    const next = data.next && typeof data.next === 'object' ? [row(data.next, { detail: [t('today.continue'), data.next.blog].filter(Boolean).join(' · ') })] : [];
+    const fresh = list(data.fresh).map((p) => row(p, { when: p.published ? day(p.published.slice(0, 10), today) : t('today.new') }));
+    const starred = list(data.starred).map((p) => row(p, { when: t('today.later') }));
+    const freshCount = Number(data.fresh_count) || 0;
+    const shown = fresh.length + starred.length;
+    return {
+      rows: [...next, ...fresh, ...starred],
+      more: Math.max(0, freshCount + (Number(data.starred_count) || 0) - shown),
+      count: freshCount ? t('today.newPosts', { n: freshCount }) : '',
     };
   },
 

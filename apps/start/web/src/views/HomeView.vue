@@ -113,31 +113,37 @@ const answers = (app) => (sections.value || []).some((s) => s.app === app && s.d
 const canTask = computed(() => answers('todo'));
 const canNote = computed(() => answers('notizbuch'));
 
-// --- ticking off a task in To-do's card, with an undo ---
+// --- ticking off from a card, with an undo: a task in To-do, a post in Backlog, an issue in Stapel ---
 
-const ticking = ref(new Set());
-async function tick(row) {
-  if (ticking.value.has(row.tick)) return;
-  ticking.value = new Set([...ticking.value, row.tick]);
+const TICK_APPS = { todo: 'To-do', backlog: 'Backlog', stapel: 'Stapel' };
+// "Erledigt" for a task, "Gelesen" for what you read
+const tickText = (app, title) => t(app === 'todo' ? 'today.tick' : 'today.read', { title });
+const tickHint = (app) => t(app === 'todo' ? 'today.done' : 'today.readDone');
+
+const ticking = ref(new Set()); // "<app>:<id>" while it's being sent
+async function tick(app, row) {
+  const key = `${app}:${row.tick}`;
+  if (!TICK_APPS[app] || ticking.value.has(key)) return;
+  ticking.value = new Set([...ticking.value, key]);
   try {
-    const answer = await api('/today/todo/done', { method: 'POST', body: { id: row.tick, mode: mode.value } });
-    replaceSection('todo', answer.data);
+    const answer = await api(`/today/${app}/done`, { method: 'POST', body: { id: row.tick, mode: mode.value } });
+    replaceSection(app, answer.data);
     const undo = answer.data.undo;
-    showToast(t('today.tick', { title: row.title }), {
+    showToast(tickText(app, row.title), {
       label: t('today.undo'),
       run: async () => {
         try {
-          replaceSection('todo', (await api('/today/todo/undo', { method: 'POST', body: { undo, mode: mode.value } })).data);
+          replaceSection(app, (await api(`/today/${app}/undo`, { method: 'POST', body: { undo, mode: mode.value } })).data);
         } catch (err) {
           showToast(errorText(err));
         }
       },
     });
   } catch (err) {
-    showToast(err?.code === 'unreachable' ? t('errors.unreachableApp', { app: 'To-do' }) : errorText(err));
+    showToast(err?.code === 'unreachable' ? t('errors.unreachableApp', { app: TICK_APPS[app] }) : errorText(err));
   } finally {
     const next = new Set(ticking.value);
-    next.delete(row.tick);
+    next.delete(key);
     ticking.value = next;
   }
 }
@@ -197,7 +203,7 @@ async function tick(row) {
               <PulsCard v-if="c.app === 'puls'" :data="c.data" :url="c.url" @update="(data) => replaceSection('puls', data)" />
               <ul v-else class="today-rows">
                 <li v-for="r in c.rows" :key="r.key">
-                  <button v-if="r.tick" type="button" class="tick" :disabled="ticking.has(r.tick)" :aria-label="t('today.tick', { title: r.title })" :title="t('today.done')" @click="tick(r)">
+                  <button v-if="r.tick" type="button" class="tick" :disabled="ticking.has(`${c.app}:${r.tick}`)" :aria-label="tickText(c.app, r.title)" :title="tickHint(c.app)" @click="tick(c.app, r)">
                     <Icon name="check" />
                   </button>
                   <component :is="r.href ? 'a' : 'div'" v-bind="r.href ? { href: r.href, target: '_blank', rel: 'noopener' } : {}" class="today-row" :class="{ overdue: r.overdue }">

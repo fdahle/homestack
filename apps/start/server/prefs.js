@@ -21,13 +21,13 @@ const CARD_IDS = SOURCES.map((s) => s.id);
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const KEY = 'start_prefs';
 
-// Films, games and books aren't for work; the rest stays
+// Films, games, books, comics and blogs aren't for work; the rest stays
 export const DEFAULT_PREFS = {
   layouts: {
     private: { apps: { order: [], hidden: [] }, cards: { order: [], hidden: [] } },
     work: {
       apps: { order: [], hidden: ['watchlist', 'checkpoint', 'regal', 'stapel', 'backlog', 'stammbaum'] },
-      cards: { order: [], hidden: ['watchlist', 'checkpoint', 'regal'] },
+      cards: { order: [], hidden: ['watchlist', 'checkpoint', 'regal', 'stapel', 'backlog'] },
     },
   },
   areas: { private: '', work: 'Arbeit' },

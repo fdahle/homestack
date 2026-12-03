@@ -3,7 +3,7 @@
 //
 //   TODO_LINK_TOKEN=<a token from To-do's LINK_TOKEN>        TODO_URL=http://todo:3000 (the default)
 //   STAMMTISCH_LINK_TOKEN=…   WATCHLIST_LINK_TOKEN=…   REGAL_LINK_TOKEN=…   CHECKPOINT_LINK_TOKEN=…
-//   NOTIZBUCH_LINK_TOKEN=…   PULS_LINK_TOKEN=…
+//   NOTIZBUCH_LINK_TOKEN=…   FERNWEH_LINK_TOKEN=…   STAPEL_LINK_TOKEN=…   BACKLOG_LINK_TOKEN=…   PULS_LINK_TOKEN=…
 //
 // An app without a token isn't asked. Each answers GET /api/link/today?user=<name> with its own
 // shape (its README says which); Start passes the answers on as they are and the page draws them.
@@ -11,7 +11,7 @@
 // Why it failed goes to the log only: the message names internal addresses and the token setup.
 //
 // Some cards also write: Puls's logs a meal, ticks a habit, enters the weight; To-do's takes a
-// new task and a tick, Notizbuch's a new note. Those go the same way as POST /api/link/<action>
+// new task and a tick, Notizbuch's a new note; Backlog's and Stapel's mark a post or an issue read. Those go the same way as POST /api/link/<action>
 // (ACTIONS lists which), and the app answers with its card again.
 //
 // To-do and Notizbuch have areas ("Zuhause", "Arbeit"): in work mode Start asks them with
@@ -21,12 +21,16 @@ import { askLink, linkTarget } from './kit/links.js';
 
 // In the order the page shows them. The container names are the apps' own (their docker-compose.yml).
 export const SOURCES = [
+  { id: 'termine', prefix: 'TERMINE', name: 'Termine' },
   { id: 'todo', prefix: 'TODO', name: 'To-do' },
   { id: 'notizbuch', prefix: 'NOTIZBUCH', name: 'Notizbuch' },
   { id: 'stammtisch', prefix: 'STAMMTISCH', name: 'Stammtisch' },
+  { id: 'fernweh', prefix: 'FERNWEH', name: 'Fernweh' },
   { id: 'watchlist', prefix: 'WATCHLIST', name: 'Watchlist' },
   { id: 'regal', prefix: 'REGAL', name: 'Regal' },
+  { id: 'stapel', prefix: 'STAPEL', name: 'Stapel' },
   { id: 'checkpoint', prefix: 'CHECKPOINT', name: 'Checkpoint' },
+  { id: 'backlog', prefix: 'BACKLOG', name: 'Backlog' },
   { id: 'puls', prefix: 'PULS', name: 'Puls' },
 ];
 
@@ -42,13 +46,16 @@ export function todayTargets(env = process.env) {
 export const AREA_APPS = ['todo', 'notizbuch'];
 
 // → [{ app, data }] or [{ app, error: 'unreachable' }], one per app set up, in SOURCES order.
-// area: the area To-do and Notizbuch are asked for ('' for all).
-export async function askToday(targets, username, { fetch, timeoutMs = 5000, area = '' } = {}) {
+// area: the area To-do and Notizbuch are asked for ('' for all). mode: private or work, for
+// Termine (its calendars of that kind; without it all of them).
+export async function askToday(targets, username, { fetch, timeoutMs = 5000, area = '', mode = '' } = {}) {
   const path = `/api/link/today?user=${encodeURIComponent(username)}`;
   const withArea = area ? `${path}&area=${encodeURIComponent(area)}` : path;
+  const withMode = mode ? `${path}&mode=${encodeURIComponent(mode)}` : path;
+  const pathFor = (id) => (AREA_APPS.includes(id) ? withArea : id === 'termine' ? withMode : path);
   return Promise.all(targets.map(async ({ id, target }) => {
     try {
-      return { app: id, data: await askLink(target, AREA_APPS.includes(id) ? withArea : path, { fetch, timeoutMs }) };
+      return { app: id, data: await askLink(target, pathFor(id), { fetch, timeoutMs }) };
     } catch (err) {
       console.warn(`Heute: ${err.message}`);
       return { app: id, error: 'unreachable' };
@@ -57,7 +64,7 @@ export async function askToday(targets, username, { fetch, timeoutMs = 5000, are
 }
 
 // What the page may do in an app's card: app → its actions (POST /api/link/<action> there)
-export const ACTIONS = { puls: ['meal', 'habit', 'weight'], todo: ['task', 'done', 'undo'], notizbuch: ['note'] };
+export const ACTIONS = { puls: ['meal', 'habit', 'weight'], todo: ['task', 'done', 'undo'], notizbuch: ['note'], backlog: ['done', 'undo'], stapel: ['done', 'undo'] };
 
 export class ActionError extends Error {
   constructor(status, code) {

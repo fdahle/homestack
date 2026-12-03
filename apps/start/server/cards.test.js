@@ -44,3 +44,32 @@ test('To-do rows can be ticked off; an area the app lacks is named on the card',
   assert.equal(card.rows[0].tick, 't1');
   assert.match(card.note, /Arbeit/);
 });
+
+test('Fernweh: a trip on now says until when, one coming says when; places planned', () => {
+  const data = {
+    trips: [{ id: 1, name: 'Läuft', start_date: '2026-11-28', end_date: '2026-12-05', places: 3, path: '/?collection=1' }, { id: 2, name: 'Lissabon', start_date: '2026-12-20', end_date: '2026-12-27', places: 0, path: '/?collection=2' }],
+    planned: [{ id: 7, label: '', address: 'Hauptstr. 1', planned_at: '2026-12-04', path: '/?marker=7' }],
+  };
+  const card = cardFor({ app: 'fernweh', data }, 'https://places.example.org', '2026-12-03');
+  assert.deepEqual(card.rows.map((r) => [r.title, r.detail]), [['Läuft', '3 Orte'], ['Lissabon', ''], ['Hauptstr. 1', '']]);
+  assert.match(card.rows[0].when, /^bis 5\. Dez/);
+  assert.equal(card.rows[2].href, 'https://places.example.org/?marker=7');
+});
+
+test('Stapel and Backlog rows can be ticked; Backlog links to the post, never to javascript:', () => {
+  const stapel = cardFor({ app: 'stapel', data: { next: [{ id: 4, series: 'Asterix', number: '2', title: 'Band 2', cover: '/covers/a.jpg', path: '/issue/4' }], unread_owned: 9 } }, 'https://comics.example.org', '2026-12-03');
+  assert.deepEqual([stapel.rows[0].detail, stapel.rows[0].tick, stapel.rows[0].image, stapel.count], ['#2 · Band 2', 4, 'https://comics.example.org/covers/a.jpg', '9 ungelesen']);
+  const data = {
+    next: { id: 1, title: 'Weiter', blog: 'Alpha', url: 'https://a.example.com/1' },
+    fresh: [{ id: 2, title: 'Neu', blog: 'Beta', published: '2026-12-02T08:00:00Z', url: 'javascript:alert(1)' }],
+    fresh_count: 4,
+    starred: [],
+    starred_count: 0,
+  };
+  const backlog = cardFor({ app: 'backlog', data }, 'https://backlog.example.org', '2026-12-03');
+  assert.deepEqual(backlog.rows.map((r) => [r.title, r.detail, r.tick]), [['Weiter', 'Weiterlesen · Alpha', 1], ['Neu', 'Beta', 2]]);
+  assert.equal(backlog.rows[0].href, 'https://a.example.com/1');
+  assert.equal(backlog.rows[1].href, null);
+  assert.equal(backlog.more, 3);
+  assert.equal(backlog.count, '4 neu');
+});
