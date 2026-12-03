@@ -438,9 +438,11 @@ the person view keep their own component classes in app.css.
 The frame is Vue, like the other homestack apps: tabs at the bottom on a phone (Baum,
 Geburtstage, Zahlen) and a bar across the top on a computer, the bar with search and who is looking
 above the page, and a settings page (`src/app/`). The addresses stay hash routes (`#/p/klaus`),
-so links, QR codes and the offline file keep working without a server. The pages themselves
-(the trees, a person, birthdays, numbers) are still drawn by `src/views/*.ts`, into `<main>`,
-whenever the address or the family changes; they can move into Vue components one at a time.
+so links, QR codes and the offline file keep working without a server. Each page is a Vue
+component in `src/views/`, drawn again from the store whenever the address or the family
+changes. The tree is the exception inside: built once per family and kept alive, so coming
+back lands where one left it, it is drawn and driven by plain TypeScript (`src/tree/`), and
+`TreeView.vue` only puts it on screen, with its chip and switches.
 
 ```
 data/                   your family and its history/ — ignored here
@@ -466,12 +468,15 @@ src/ui/sheet.ts         every other sheet
 src/ui/lightbox.ts      photos full screen, with pinch zoom
 src/ui/qr.ts            a QR code encoder of its own
 src/ui/share.ts         the "share this page" QR sheet
-src/views/overview.ts   the gesture-driven SVG tree
-src/views/person.ts     one person and their first-degree relatives
-src/views/relation.ts   how two people are related, and the path between them
-src/views/dates.ts      the birthdays and anniversaries coming up
-src/views/stats.ts      the numbers as tiles
-src/views/missing.ts    the checklist for whoever keeps the file
+src/tree/overview.ts    the gesture-driven SVG tree; tree-menu.ts, tree-bar.ts: what can be done on it
+src/views/TreeView.vue  puts a tree on screen: the whole family, ancestors, descendants, a path
+src/views/PersonView.vue one person and their first-degree relatives; wires.ts draws the connectors
+src/views/RelationView.vue how two people are related, and the path between them
+src/views/DatesView.vue the birthdays and anniversaries coming up
+src/views/StatsView.vue the numbers as tiles
+src/views/MissingView.vue the checklist for whoever keeps the file
+src/views/SourceView.vue family.md, line by line
+src/views/PersonBubble.vue, PersonTile.vue  a person's bubble, and the tile around it
 src/styles/base.css     the kit palette under daisyUI's old names, buttons, badges, dialogs
 src/styles/app.css      every component rule
 src/styles/shell.css    the tabs and the bar at the top, as in the kit

@@ -1,19 +1,24 @@
 <script setup lang="ts">
 // The frame, as in the other homestack apps: on a phone tabs at the bottom and the bar with the
-// search above the page; on a computer one bar across the top, with the tabs and the search. The pages themselves (the trees, a person,
-// birthdays, …) are still drawn by views/*.ts into <main>, whenever the address or the family
-// changes; only the settings page is Vue's.
+// search above the page; on a computer one bar across the top, with the tabs and the search. The
+// pages are views/*.vue, one for each kind of address; the trees are drawn by tree/overview.ts,
+// which TreeView.vue puts on screen.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { lang, t, warningText } from '../i18n';
 import { loadApps } from '@source';
 import { session } from '../kit/api.js';
 import { lang as kitLang } from '../kit/i18n.js';
-import { readStored, writeStored } from '../ui/storage';
-import type { OverviewView } from '../views/overview';
 import HeaderCorner from '../kit/components/HeaderCorner.vue';
 import AppBar from './AppBar.vue';
 import SearchBox from './SearchBox.vue';
 import SettingsPage from './SettingsPage.vue';
+import DatesView from '../views/DatesView.vue';
+import StatsView from '../views/StatsView.vue';
+import MissingView from '../views/MissingView.vue';
+import SourceView from '../views/SourceView.vue';
+import RelationView from '../views/RelationView.vue';
+import PersonView from '../views/PersonView.vue';
+import TreeView from '../views/TreeView.vue';
 import SIcon from './SIcon.vue';
 import { dismissWarnings, familyTitle, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
 
@@ -51,31 +56,11 @@ function render(): void {
     return;
   }
   const scrolled = same ? page.scrollTop : 0;
-  document.title = show(shown, page, showGestureHint);
+  document.title = show(shown);
   page.scrollTop = scrolled;
 }
 
 watch([() => state.hash, () => state.version], render, { flush: 'post' });
-
-// ---- the one-off gesture hint on the first tree ----
-
-function showGestureHint(overview: OverviewView): void {
-  if (readStored('stammbaum-hint') === 'seen') return;
-  // Not behind the "who are you?" sheet, where it would time out unread.
-  if (document.querySelector('dialog[open]')) return;
-  const touch = matchMedia('(pointer: coarse)').matches;
-  const hint = document.createElement('div');
-  hint.className = 'hint alert border-0 bg-neutral text-neutral-content shadow-lg';
-  hint.textContent = touch ? t().hintTouch : t().hintMouse;
-  overview.element.append(hint);
-  writeStored('stammbaum-hint', 'seen');
-  const dismiss = () => {
-    hint.classList.add('is-leaving');
-    setTimeout(() => hint.remove(), 400);
-  };
-  setTimeout(dismiss, 6000);
-  overview.element.addEventListener('pointerdown', dismiss, { once: true });
-}
 
 // ---- the file's warnings, for whoever can do something about them ----
 
@@ -145,7 +130,15 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
 
     <div class="app-shell">
       <AppBar class="phone-only" :back="!['tree', 'dates', 'stats'].includes(kind)" :settings-open="kind === 'settings'" />
-      <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus"></main>
+      <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus">
+        <DatesView v-if="kind === 'dates'" :key="state.hash" />
+        <StatsView v-else-if="kind === 'stats'" :key="state.hash" />
+        <MissingView v-else-if="kind === 'missing'" :key="state.hash" />
+        <SourceView v-else-if="kind === 'file'" :key="state.hash" />
+        <RelationView v-else-if="route?.kind === 'relation'" :key="state.hash" :a="route.a" :b="route.b" />
+        <PersonView v-else-if="route?.kind === 'person'" :key="state.hash" :person="route.person" />
+        <TreeView v-else-if="route && kind !== 'settings'" :key="state.hash" />
+      </main>
       <main v-if="kind === 'settings'" class="view">
         <SettingsPage />
       </main>
@@ -165,3 +158,4 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
     </section>
   </div>
 </template>
+

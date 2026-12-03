@@ -11,7 +11,7 @@ defineProps<{ name: IconName }>();
       v-for="d in PATHS[name]"
       :key="d"
       :d="d"
-      :class="{ 'icon-solid': name === 'auto' && d.startsWith('M12 3v18') }"
+      v-bind="name === 'auto' && d.startsWith('M12 3v18') ? { class: 'icon-solid' } : {}"
     />
   </svg>
 </template>
