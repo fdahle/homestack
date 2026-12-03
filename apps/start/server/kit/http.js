@@ -185,7 +185,7 @@ export function serveFrontend(app, distDir, { csp = {} } = {}) {
 export function errorHandler(mapError = () => false) {
   return (err, req, res, next) => {
     if (res.headersSent) return next(err);
-    if (err instanceof BadRequest) return res.status(400).json({ error: err.code });
+    if (err instanceof BadRequest) return res.status(400).json(err.detail ? { error: err.code, detail: err.detail } : { error: err.code });
     if (mapError(err, req, res)) return;
     // Body parser errors (bad JSON, too large) carry their own 4xx status
     const status = err.status ?? err.statusCode;

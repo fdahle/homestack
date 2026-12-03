@@ -145,7 +145,65 @@ export function createSync(db, { kinds }) {
     return { answer: { ...changesSince(after), rejected, conflicts, current: currentOf(rejected) }, removed };
   }
 
-  return { sync, nextSeq, currentSeq, transaction, database };
+  // Putting a backup back (POST /api/restore): `items` per kind name, as GET /api/export.json
+  // had them (what devices get, without the trash). Each item is checked like a change from a
+  // device (kind.clean) and written as it was in the backup, out of the trash if it was there;
+  // what is here but not in the backup goes into the trash. Everything gets a new seq, so every
+  // device picks it all up with its next sync, and the trash can still bring back what the
+  // backup didn't have. All or nothing: also() runs in the same transaction (the app's settings
+  // from the backup). Kinds without a list in `items` are left alone.
+  // kind.restore, optional: { clean (instead of kind.clean, for a kind devices can't write),
+  //   id (checks an id that isn't a UUID), keep: true (what isn't in the backup stays) }
+  // → { restored: { <kind>: n }, trashed: { <kind>: n } }
+  function restore(items, { also = () => {} } = {}) {
+    const plan = [];
+    for (const [name, list] of Object.entries(items)) {
+      const kind = Object.hasOwn(kinds, name) ? kinds[name] : null;
+      if (!kind || !Array.isArray(list)) throw new BadRequest('bad_backup', `${name}: not a list`);
+      const seen = new Set();
+      const rows = list.map((item, i) => {
+        const where = `${name} ${i + 1}`;
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw new BadRequest('bad_backup', `${where}: not an object`);
+        const id = String(item.id ?? '');
+        if (!(kind.restore?.id ?? ((v) => UUID.test(v)))(id)) throw new BadRequest('bad_backup', `${where}: id`);
+        if (seen.has(id)) throw new BadRequest('bad_backup', `${where}: id twice`);
+        seen.add(id);
+        const { id: _, seq, purged, deleted_at, ...rest } = item;
+        let patch;
+        try {
+          patch = (kind.restore?.clean ?? kind.clean)(rest);
+        } catch (err) {
+          if (err instanceof BadRequest) throw new BadRequest('bad_backup', `${where}: ${err.code}`);
+          throw err;
+        }
+        return { id, patch };
+      });
+      plan.push({ name, kind, rows, ids: seen });
+    }
+    return transaction(() => {
+      const restored = {};
+      const trashed = {};
+      const now = new Date().toISOString();
+      for (const { name, kind, rows, ids } of plan) {
+        const live = kind.restore?.keep ? [] : db.prepare(`SELECT id FROM ${kind.table} WHERE deleted_at IS NULL AND purged = 0`).all().filter((r) => !ids.has(r.id));
+        for (const { id } of live) {
+          db.prepare(`UPDATE ${kind.table} SET deleted_at = ?, updated_at = ?, seq = ? WHERE id = ?`).run(now, now, nextSeq(), id);
+        }
+        for (const { id, patch } of rows) {
+          const row = db.prepare(`SELECT id FROM ${kind.table} WHERE id = ?`).get(id);
+          const values = toColumns(kind, { ...patch, deleted_at: null });
+          if (row) values.purged = 0;
+          write(kind, id, row, values);
+        }
+        restored[name] = rows.length;
+        trashed[name] = live.length;
+      }
+      also();
+      return { restored, trashed };
+    });
+  }
+
+  return { sync, nextSeq, currentSeq, transaction, database, restore };
 }
 
 // Migrates a table from when the app had per-account rows (`user_id` column) to a single library.
