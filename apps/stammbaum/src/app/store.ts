@@ -7,24 +7,22 @@
 
 import { shallowReactive } from 'vue';
 import { fetchChanges, saveEdits, uploadPhoto, uploadThumb } from '@source';
-import { photosWithoutThumb, photoUrl, readFamily } from '../data';
+import { photosWithoutThumb, readFamily } from '../data';
 import { makeThumb } from '../edit/photos';
-import { confirmMerge, openEditor, openNewPerson, type EditorContext } from '../edit/editor';
+import { openEditor, openNewPerson, type EditorContext } from '../edit/editor';
 import { Family } from '../family';
 import { LANGS, lang, setLang, t, type Lang } from '../i18n';
 import { relation } from '../kinship';
-import { duplicates, gaps } from '../missing';
 import type { Person } from '../parser/types';
 import type { Edit } from '../parser/write';
 import { PhotosFull, SaveConflict, UnsupportedImage, type FamilySource } from '../source/types';
 import { navigate } from '../ui/back';
-import { displayName, nameStandIns, shortName, today } from '../ui/format';
+import { displayName, nameStandIns, shortName } from '../ui/format';
 import { icon } from '../ui/icons';
 import { closeMenu, openMenu } from '../ui/menu';
 import { pickPerson } from '../ui/picker';
 import { setShowsCauses } from '../ui/prefs';
 import { readStored, writeStored } from '../ui/storage';
-import { renderMissing } from '../views/missing';
 import { OverviewView, type TreeTarget } from '../views/overview';
 import { renderPerson } from '../views/person';
 import { renderRelation, route as relationRoute } from '../views/relation';
@@ -310,7 +308,7 @@ function startFamily(): void {
 /**
  * Puts the page `route` names into `view` (the old main.ts show(), nearly unchanged). Returns
  * the title for the browser tab. The pages that are Vue components already (the settings, the
- * dates, the numbers) are not drawn here: App.vue shows them, and `view` is not there for them.
+ * dates, the numbers, what is missing) are not drawn here: App.vue shows them, and `view` is not there for them.
  */
 export function show(route: Route, view: HTMLElement | undefined, gestureHint: (overview: OverviewView) => void): string {
   const title = draw(route, view ?? document.createElement('div'), gestureHint);
@@ -389,14 +387,6 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
     case 'missing':
       // The page lists the file's warnings itself.
       dismissWarnings();
-      view.replaceChildren(
-        renderMissing(
-          gaps(family, (p) => !!photoUrl(p), today()),
-          family.graph.warnings,
-          duplicates(family),
-          source.editable ? (a, b) => confirmMerge(a, b, editorContext()) : undefined,
-        ),
-      );
       return `${t().missing} — ${familyTitle()}`;
     case 'file':
       view.replaceChildren(renderSource(source.markdown, source.editable ? () => void save([{ kind: 'tidy' }], t().msg.tidied) : undefined));
