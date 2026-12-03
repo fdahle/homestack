@@ -25,6 +25,7 @@ const garmin = createGarmin({ users: store.users, puls: store.puls });
 const link = createLink({ puls: store.puls, target: store.target, estimate: (meal) => estimateMeal(meal), aiOn: aiEnabled });
 const linkAs = { id: 'puls' };
 mountLink(app, '/api/link/today', () => link.card(), linkAs);
+mountLink(app, '/api/link/search', (req) => link.search(req.query.q), linkAs);
 mountLinkAction(app, '/api/link/meal', (req) => link.logMeal(req.body), linkAs);
 mountLinkAction(app, '/api/link/habit', (req) => link.tickHabit(req.body), linkAs);
 mountLinkAction(app, '/api/link/weight', (req) => link.logWeight(req.body), linkAs);

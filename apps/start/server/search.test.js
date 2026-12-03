@@ -5,13 +5,14 @@ import { todayTargets } from './today.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-test('all apps at once (not Puls); hits in their order, empty ones and old apps left out, a broken one named', async () => {
+test('all apps at once; hits in their order, empty ones and old apps left out, a broken one named', async () => {
   const targets = todayTargets({ TODO_LINK_TOKEN: 'a', NOTIZBUCH_LINK_TOKEN: 'b', REGAL_LINK_TOKEN: 'c', STAPEL_LINK_TOKEN: 'd', PULS_LINK_TOKEN: 'e', CHECKPOINT_LINK_TOKEN: 'f' });
   const asked = [];
   const fetch = async (url) => {
     asked.push(new URL(url).host);
     if (url.startsWith('http://todo')) return json({ hits: [{ id: 1, title: 'Müll rausbringen', detail: '', path: '/task/1' }], more: 2 });
     if (url.startsWith('http://notizbuch')) return json({ hits: [], more: 0 });
+    if (url.startsWith('http://puls')) return json({ hits: [{ id: 2, title: 'Müsli', detail: '', path: '/food/meal/2', kind: 'meal' }], more: 0 });
     if (url.startsWith('http://regal')) return json({ error: 'not_found' }, 404);
     if (url.startsWith('http://checkpoint')) return new Response('<html>', { status: 404 });
     throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
@@ -20,10 +21,11 @@ test('all apps at once (not Puls); hits in their order, empty ones and old apps 
   console.warn = () => {};
   try {
     const { results } = await searchAll(targets, '  müll ', { fetch });
-    assert.ok(!asked.includes('puls:3000'));
+    assert.ok(asked.includes('puls:3000'));
     assert.deepEqual(results, [
       { app: 'todo', hits: [{ id: 1, title: 'Müll rausbringen', detail: '', path: '/task/1' }], more: 2 },
       { app: 'stapel', error: 'unreachable' },
+      { app: 'puls', hits: [{ id: 2, title: 'Müsli', detail: '', path: '/food/meal/2', kind: 'meal' }], more: 0 },
     ]);
   } finally {
     console.warn = warn;

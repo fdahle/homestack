@@ -43,7 +43,7 @@ The settings show who's connected, the last sync and what it brought, or why it 
 
 ## Start
 
-[Start](../start/), the home page for all the apps, has a Puls card that also writes, server to server with `LINK_TOKEN` (Start's `PULS_LINK_TOKEN`; without it these routes aren't there). Both apps join the shared Docker network, see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other). The routes are in `server/link.js`:
+[Start](../start/), the home page for all the apps, has a Puls card that also writes, and finds things in Puls with its search, server to server with `LINK_TOKEN` (Start's `PULS_LINK_TOKEN`; without it these routes aren't there). Both apps join the shared Docker network, see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other). The routes are in `server/link.js`:
 
 | Route | |
 |---|---|
@@ -51,6 +51,7 @@ The settings show who's connected, the last sync and what it brought, or why it 
 | `POST /api/link/meal` `{ text }` | Logs a meal now. One you had before gets the library's numbers; a new one is sent to Claude, and the answer waits up to 8 seconds for it (later, it's written when it comes; if it fails, Puls asks again when it's next opened) |
 | `POST /api/link/habit` `{ habit_id, done }` | Ticks a habit for today, or unticks it |
 | `POST /api/link/weight` `{ value }` | Today's weight in kg; a second one the same day replaces the first |
+| `GET /api/link/search?q=` | Start's search across the apps (2 to 100 characters; case, accents and umlauts don't count, `server/search.js`): your sports by name, your foods by name or brand, the meals you logged (each text once, the latest), and sessions whose note or gym exercises have the words. `{ hits: [{ id, title, detail, path, kind: 'sport' \| 'food' \| 'meal' \| 'session' }], more }`, at most 6, names before notes; the detail is kcal, a date or minutes. A session's note itself stays here |
 
 Each POST answers with the card again. Writes go through the same checks as a device's sync, and the devices get them with their next sync. The day's numbers come from the same functions as the pages (`web/src/lib/`, copied into the image by the Dockerfile).
 
