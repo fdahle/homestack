@@ -6,6 +6,7 @@ import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serv
 import { isScanning, queueScan, startHarvester, startScheduler } from './scanner.js';
 import { aiEnabled, discoveryRunning, runDiscovery, startDiscoveryScheduler } from './suggest.js';
 import { hostOf, normalizeUrl } from './urls.js';
+import { mountLinkApi } from './link.js';
 
 const PORT = Number(process.env.PORT || 3066);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
@@ -15,6 +16,10 @@ process.env.ADMIN_PASSWORD ||= process.env.APP_PASSWORD || '';
 // A backup to restore may be big: up to 50 MB, read only after the login check
 const app = createApp({ bigBodies: ['/api/import'] });
 const auth = createAuth({ users: store.users, cookie: 'backlog_session' });
+
+// Start (its overview: new posts, read-later, where you left off; marking one read) asks with
+// its own token, server to server, before the login: the token is the key (link.js)
+mountLinkApi(app, { store });
 
 // Login, logout, /api/me; everything under /api after this needs a login
 mountAccount(app, { auth, users: store.users });

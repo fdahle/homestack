@@ -9,6 +9,7 @@ A small self-hosted "Podcast Addict for blogs": it imports the **full** post his
 - Mark posts read straight from the blog: Android share sheet, a bookmarklet, or an iOS Shortcut
 - Read-later stars, a "New posts" section, hiding non-posts, JSON export and import
 - **Discover**: suggests new blogs based on what your blogs link to, Substack recommendations, and (optionally) Claude
+- **On Start**: the homestack home page ([Start](../start/)) shows where you left off, new posts and read-later on its *Heute*, and marks a post read with one tap (see [On Start](#on-start))
 - Rescans every blog every 12 h (configurable)
 - German and English, light or dark, on the phone and with a computer layout: the homestack [design kit](../../kit/README.md)
 
@@ -86,12 +87,17 @@ Before a suggestion is shown, its site is checked once. It needs posts in a feed
 
 The very first suggestions appear once about a quarter of your posts have been visited. With a few thousand posts, that takes about an hour.
 
+## On Start
+
+[Start](../start/) asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `BACKLOG_LINK_TOKEN`). It gets the next unread post of the blog you read in last, up to 4 new posts and up to 2 read-later ones (title, blog, date, the post's address), and the counts. A tick there marks a post read (`POST /api/link/done`), with an undo (`/api/link/undo`). nginx answers `/api/link/` from outside with a 404.
+
 ## Configuration
 
 | Variable | Default | |
 |---|---|---|
 | `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / – | Your account, created when there is none (`APP_PASSWORD`, the old name, still works) |
 | `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Backlog's own account (see the [design kit](../../kit/README.md#login)) |
+| `LINK_TOKEN` | – | Start's token for its *Heute* (with `HOMESTACK_LINK_SECRET` not needed). Unset: `/api/link/` answers 404 |
 | `SCAN_INTERVAL_HOURS` | 12 | How often each blog is rescanned |
 | `REQUEST_DELAY_MS` | 1000 | Pause between requests to the same site |
 | `HARVEST_LINKS` | 1 | Set to `0` to stop visiting posts for links (sitemap titles are still fetched) |

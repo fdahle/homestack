@@ -306,6 +306,21 @@ export function linkStats() {
     WHERE a.ignored = 0 GROUP BY l.host, a.blog_id`).all();
 }
 
+// --- for Start's overview (link.js) ---
+
+// The blog you read in last (where "Weiterlesen" picks up), or null
+export function lastReadBlogId() {
+  return db.prepare('SELECT blog_id FROM articles WHERE read_at IS NOT NULL ORDER BY read_at DESC LIMIT 1').get()?.blog_id ?? null;
+}
+
+// How many new posts (as newArticles counts them) and read-later posts are unread
+export function unreadCounts() {
+  return db.prepare(`SELECT
+      (SELECT COUNT(*) FROM articles a JOIN blogs b ON b.id = a.blog_id
+        WHERE a.ignored = 0 AND a.read_at IS NULL AND b.backfilled_at IS NOT NULL AND a.discovered_at > b.backfilled_at) AS fresh,
+      (SELECT COUNT(*) FROM articles WHERE ignored = 0 AND starred = 1 AND read_at IS NULL) AS starred`).get();
+}
+
 export function recentlyRead(limit) {
   return db.prepare(`SELECT a.title, b.name AS blog_name FROM articles a JOIN blogs b ON b.id = a.blog_id
     WHERE a.read_at IS NOT NULL ORDER BY a.read_at DESC LIMIT ?`).all(limit);
