@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
 import { createSync, dropUserIdColumn, isIso, isoOrNull, UUID } from './kit/sync.js';
-import { areaKind } from './kit/areas.js';
+import { areaKind, areaOut } from './kit/areas.js';
 
 export { UUID };
 const MAX_BODY = 500_000;
@@ -228,7 +228,20 @@ export function createNoteStore(db) {
     }));
   }
 
-  return { sync, checkUpload, addFile, fileFor, emptyOldTrash, notesForExport, getNote };
+  // --- for Start, which shows the pinned notes and adds new ones (link.js) ---
+
+  const liveAreas = () => db.prepare('SELECT * FROM areas WHERE purged = 0 AND deleted_at IS NULL ORDER BY position, name').all().map(areaOut);
+  // Pinned notes on the main list (not archived, not in the trash), the last changed first
+  const pinnedNotes = () => db.prepare('SELECT * FROM notes WHERE purged = 0 AND pinned = 1 AND archived_at IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC').all().map(noteOut);
+
+  // Notes made on the server: the same checks as a device's, and the devices get them with
+  // their next sync. [{ kind, id, patch }]; throws BadRequest if one isn't taken.
+  function write(changes) {
+    const { answer } = engine.sync({ database: engine.database, since: engine.currentSeq(), changes: changes.map((c) => ({ base_seq: 0, ...c })) });
+    if (answer.rejected.length) throw new BadRequest(answer.rejected[0].error);
+  }
+
+  return { sync, checkUpload, addFile, fileFor, emptyOldTrash, notesForExport, getNote, liveAreas, pinnedNotes, write };
 }
 
 // --- checking what devices send ---

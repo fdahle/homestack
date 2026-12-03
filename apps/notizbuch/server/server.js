@@ -11,6 +11,7 @@ import { exportZip } from './export.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
 import { UUID } from './notes.js';
+import { mountLinkApi } from './link.js';
 
 const PORT = Number(process.env.PORT || 3070);
 const MAX_FILE_MB = Number(process.env.MAX_FILE_MB || 25);
@@ -25,6 +26,10 @@ const { users, notes } = openDatabase();
 // it alone too: a .json file would arrive parsed, not as the file.
 const app = createApp({ bigBodies: ['/api/sync', '/api/files/'] });
 const auth = createAuth({ users, cookie: 'notizbuch_session' });
+
+// Start (its overview: the pinned notes, a new note from its field) asks with its own token,
+// server to server, before the login: the token is the key (link.js)
+mountLinkApi(app, { notes });
 
 // Login, logout, /api/me; everything under /api and /files after this needs a login
 mountAccount(app, { auth, users, protect: ['/api', '/files'] });
