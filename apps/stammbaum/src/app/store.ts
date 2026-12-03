@@ -25,7 +25,6 @@ import { setShowsCauses } from '../ui/prefs';
 import { readStored, writeStored } from '../ui/storage';
 import { OverviewView, type TreeTarget } from '../views/overview';
 import { renderPerson } from '../views/person';
-import { renderRelation, route as relationRoute } from '../views/relation';
 import { treeBar } from '../views/tree-bar';
 import { addMenu, treeMenu } from '../views/tree-menu';
 
@@ -165,6 +164,18 @@ async function pickRelative(person: Person): Promise<void> {
     exclude: person.id,
   });
   if (other) navigate(relationRoute(person, other));
+}
+
+/** The page for how `a` and `b` are related. */
+export function relationRoute(a: Person, b: Person): string {
+  return `#/r/${encodeURIComponent(a.id)}/${encodeURIComponent(b.id)}`;
+}
+
+/** Asks for someone else in place of `a` or `b` on the relation page. */
+export async function changeRelation(which: 'a' | 'b', a: Person, b: Person): Promise<void> {
+  const keep = which === 'a' ? b : a;
+  const other = await pickPerson(family, { title: t().pickOther(shortName(keep)), caption, extra: relationWords });
+  if (other) navigate(which === 'a' ? relationRoute(other, b) : relationRoute(a, other));
 }
 
 export async function findRelation(): Promise<void> {
@@ -307,7 +318,7 @@ function startFamily(): void {
 /**
  * Puts the page `route` names into `view` (the old main.ts show(), nearly unchanged). Returns
  * the title for the browser tab. The pages that are Vue components already (the settings, the
- * dates, the numbers, what is missing, the file) are not drawn here: App.vue shows them, and `view` is not there for them.
+ * dates, the numbers, what is missing, the file, how two are related) are not drawn here: App.vue shows them, and `view` is not there for them.
  */
 export function show(route: Route, view: HTMLElement | undefined, gestureHint: (overview: OverviewView) => void): string {
   const title = draw(route, view ?? document.createElement('div'), gestureHint);
@@ -368,15 +379,6 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
     }
     case 'relation': {
       const { a, b } = route;
-      view.replaceChildren(
-        renderRelation(family, a, b, {
-          change: async (which) => {
-            const keep = which === 'a' ? b : a;
-            const other = await pickPerson(family, { title: t().pickOther(shortName(keep)), caption, extra: relationWords });
-            if (other) navigate(which === 'a' ? relationRoute(other, b) : relationRoute(a, other));
-          },
-        }),
-      );
       return `${shortName(a)} & ${shortName(b)} — ${familyTitle()}`;
     }
     case 'dates':
