@@ -8,7 +8,7 @@ A self-hosted tracker for a comic collection: which comics you own, which you've
 - **Barcode scanner.** Scan with the phone camera: from the top of *Hinzufügen*, or on the phone from the scan icon at the top of *Start* and *Sammlung*. Known issues are found directly. For an unknown ISBN, the German National Library (DNB) or Open Library supplies title, volume and cover; you pick the matching GCD series once, and the code is remembered. Continuous mode marks known issues as owned and moves straight on to the next scan.
 - **Variants and reprints** count towards their number. Owning any printing of #5 counts as owning #5. You can show them separately with the "Varianten" switch.
 - **The collection** with chips for gaps, complete and unread series (with counts), and publisher, language and format behind the filter button.
-- Continue reading (the next unread issue you own, per series), wishlist, gaps across all series, ratings, notes, cover photos, CSV/JSON export.
+- Continue reading (the next unread issue you own, per series), wishlist, gaps across all series, ratings, notes, cover photos, CSV/JSON export, and putting the JSON back.
 - **On Start**: the homestack home page ([Start](../start/)) shows what to read next on its *Heute*, and marks an issue read with one tap (see [On Start](#on-start)).
 - German and English interface.
 
@@ -38,6 +38,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 **Update:** `docker compose up -d --build`. The data lives in the `stapel-data` volume (`stapel.db` plus `covers/`).
 
 **Backup:** back up `stapel.db` with `sqlite3 stapel.db ".backup …"`, along with the `covers/` folder from the volume.
+
+**Restore from the app:** the JSON export holds your marks, not the catalogue, and *Sicherung zurückholen* in the settings puts them back (`POST /api/restore`). Your marks (owned, read, wanted, rating, notes) are then **exactly the file's**: every issue loses its marks, and each line finds its issue again by its GCD id, or else by series, number and variant. A series or issue that isn't here is made: a GCD series with just the issues in the file, which the background sync then fills in from GCD (with covers after it, like any series you add); a series made by hand with its numbers. Every series with a line in the file is in the collection afterwards; series, issues and covers already here stay. A file of another app or a damaged one is turned away before anything changes.
 
 ## Using it
 

@@ -244,6 +244,7 @@ const de = {
     credit: 'Buchdaten und Cover von Open Library und Google Books.',
     export: 'Export',
     exportShort: 'Alle Bücher als JSON-Datei.',
+    restoreWhat: 'Darin: {n} Bücher. Bücher aus Calibre bekommen Status, Bewertung, Daten, Seite und Notizen aus der Sicherung, der Rest bleibt, wie Calibre ihn hat. Deine selbst angelegten Bücher werden durch die der Sicherung ersetzt.',
   },
   errors: {
     catalog_failed: 'Open Library und Google Books sind gerade nicht erreichbar.',
@@ -526,6 +527,7 @@ const en = {
     credit: 'Book data and covers from Open Library and Google Books.',
     export: 'Export',
     exportShort: 'All books as a JSON file.',
+    restoreWhat: "In it: {n} books. Books from Calibre get their status, rating, dates, page and notes from the backup; the rest stays as Calibre has it. The books you added yourself are replaced by the backup's.",
   },
   errors: {
     catalog_failed: "Open Library and Google Books can't be reached right now.",

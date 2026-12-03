@@ -7,6 +7,7 @@ import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // The settings as a list; reminders, the calendar and WhatsApp open as a page, beside the list
 // on a computer
@@ -35,6 +36,7 @@ const whatsappNames = computed(() => settings.value?.whatsappMe.join(', ') || nu
 
       <GeneralSettings>
         <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportHint')" href="/api/export.json" download />
+        <RestoreRow app="stammtisch" :what="(b) => t('settings.restoreWhat', { friends: b.friends?.length ?? 0, events: b.events?.length ?? 0 })" />
       </GeneralSettings>
     </main>
   </SplitView>

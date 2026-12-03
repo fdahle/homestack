@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
-import { createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
+import { bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
 import { BadRequest, cleanBookInput, datesForStatusChange, datesInOrder, STATUSES } from './books.js';
 import { bookDetails, CatalogError, fetchImage, GOOGLE_KEY_SET, search, thumbUrl } from './catalog.js';
 import { CALIBRE_LIBRARY, CALIBRE_SYNC_HOURS, CALIBRE_WEB_URL, defaultStatus, lastSync, syncCalibre, syncRunning } from './sync.js';
@@ -17,7 +17,8 @@ import { mountLinkApi } from './link.js';
 const PORT = Number(process.env.PORT || 3072);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
-const app = createApp();
+// A backup to put back may be big: up to 50 MB, read only after the login check
+const app = createApp({ bigBodies: ['/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'regal_session' });
 
 // Start asks for what you're reading and searches the books (link.js); before the login, the token is the key
@@ -82,6 +83,15 @@ app.post('/api/calibre/sync', route(async (req, res) => {
 }));
 
 const runSync = () => syncCalibre({ ignored: new Set(ignoredUuids()) });
+
+// A backup put back (db.js, restoreBooks). With Calibre set up, a sync follows in the background:
+// it links the Calibre books the backup brought back and gives them their covers.
+app.post('/api/restore', bigJson('50mb'), route(async (req, res) => {
+  const { books, removedCovers } = store.restoreBooks(req.body, STATUSES);
+  await Promise.all(removedCovers.map(removeCover));
+  res.json({ books });
+  if (CALIBRE_LIBRARY) runSync().catch((err) => console.warn(`Calibre sync after a restore: ${err.message}`));
+}));
 
 // --- covers ---
 

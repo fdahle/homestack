@@ -15,7 +15,7 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const store = openDatabase();
 const reminders = createReminders(store);
 // A sync after a long time offline may carry many changes: up to 5 MB, read only after the login check
-const app = createApp({ bigBodies: ['/api/sync'] });
+const app = createApp({ bigBodies: ['/api/sync', '/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'todo_session' });
 
 // The calendar feed is opened by calendar apps, which have no login: the secret address is the key
@@ -93,6 +93,9 @@ app.get('/api/export.json', (req, res) => {
   res.attachment(`todo-${new Date().toISOString().slice(0, 10)}.json`)
     .json({ app: 'todo', exportedAt: new Date().toISOString(), ...store.tasks.exportAll() });
 });
+
+// A backup put back (tasks.js, restore): up to 50 MB, read only after the login check
+app.post('/api/restore', bigJson('50mb'), (req, res) => res.json(store.tasks.restore(req.body)));
 
 // A new secret address: the old one stops working
 app.post('/api/settings/ics-token', (req, res) => {

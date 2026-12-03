@@ -219,6 +219,7 @@ const de = {
     myNamesHint: 'Damit deine eigenen Nachrichten beim Einfügen nicht als Freund zählen. Dein Anzeigename gilt immer, weitere mit Komma trennen.',
     export: 'Export',
     exportHint: 'Alles als JSON-Datei: Freunde, Erlebnisse, Geschenke.',
+    restoreWhat: 'Darin: {friends} Freunde und {events} Erlebnisse. Alles, was jetzt hier ist, wird durch die Sicherung ersetzt. Fotos sind nicht in der Sicherung: Wer seins hier nicht hat, kommt ohne zurück.',
   },
   errors: {
     name_required: 'Bitte einen Namen eingeben.',
@@ -448,6 +449,7 @@ const en = {
     myNamesHint: 'So your own messages don’t count as a friend when you paste. Your display name always counts; separate more with commas.',
     export: 'Export',
     exportHint: 'Everything as a JSON file: friends, events, gifts.',
+    restoreWhat: "In it: {friends} friends and {events} events. Everything here now is replaced by the backup. Photos aren't in the backup: anyone whose photo isn't here comes back without one.",
   },
   errors: {
     name_required: 'Please enter a name.',

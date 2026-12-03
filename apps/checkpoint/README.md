@@ -10,7 +10,7 @@ A self-hosted log of the games you play: what you're playing now, what you finis
 - **Stats:** games played and finished, how many you see through, your average rating, games finished per year, by status, platform and genre, your rating distribution, top-rated games and roughly how many hours of story sit in your backlog.
 - **Your Steam library, kept in step** (optional): play time, the platform and *Spiele ich* for what you're playing, and the Steam games that aren't in Checkpoint yet to pick from (details below).
 - **On a computer** the tabs move into a bar across the top and a game opens beside the library, so you can go through your games without losing your place. `/` jumps to the search, `Esc` closes the game.
-- Your own cover photos, German and English interface, JSON export, installable on the phone's home screen.
+- Your own cover photos, German and English interface, JSON export and restore, installable on the phone's home screen.
 
 ## IGDB
 
@@ -53,6 +53,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 **Update:** `docker compose up -d --build`. The data lives in the `checkpoint-data` volume (`checkpoint.db` plus `covers/`). Changes to the data happen once, at the first start of a new version: with several platforms per game, each game's one *Gespielt auf* became a list of one.
 
 **Backup:** back up `checkpoint.db` with `sqlite3 checkpoint.db ".backup …"`, along with the `covers/` folder from the volume.
+
+**Restore from the app:** *Sicherung zurückholen* in the settings takes a file from *Export* (`POST /api/restore`) and **replaces** the games: afterwards they are exactly the file's, with the same ids (Start links to them), and games not in the file are deleted. A game that is still the same one (the same IGDB game, or one entered by hand with the same name) keeps its cover; the others come back without one, and with IGDB set up (`IGDB_CLIENT_ID`), games from IGDB fetch theirs again in the background. Your Steam library (the games waiting on the Steam page) isn't in the export and stays. A file of another app or a damaged one is turned away before anything changes.
 
 ## Configuration
 

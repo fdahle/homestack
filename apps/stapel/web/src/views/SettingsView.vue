@@ -8,6 +8,7 @@ import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // The settings as a list; the data sources open as a page, beside the list on a computer
 onMounted(loadSystem);
@@ -45,6 +46,7 @@ const sources = computed(() => {
           <a class="btn small" href="/api/export.csv" download>CSV</a>
           <a class="btn small" href="/api/export.json" download>JSON</a>
         </SettingsRow>
+        <RestoreRow app="stapel" :hint="t('settings.restoreHint')" :what="(b) => t('settings.restoreWhat', { n: b.items?.length ?? 0 })" />
       </GeneralSettings>
     </main>
   </SplitView>
