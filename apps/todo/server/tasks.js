@@ -5,6 +5,7 @@
 import { BadRequest } from './kit/errors.js';
 import { cleanStamps, createSync, dropUserIdColumn, isoOrNull, text, UUID } from './kit/sync.js';
 import { areaKind } from './kit/areas.js';
+import { checkBackup } from './kit/backup.js';
 
 // An area's member: a list's id
 const listId = (value) => {
@@ -188,7 +189,14 @@ export function createTaskStore(db) {
     return { lists: live(kinds.list), tasks: live(kinds.task), areas: live(kinds.area) };
   }
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, dueBetween, searchable, liveLists, liveAreas, liveTask, write, exportAll };
+  // POST /api/restore: a file from exportAll put back (kit/sync.js, restore): its lists, tasks and
+  // areas as they were, what isn't in it into the trash. Devices get it all with their next sync.
+  function restore(backup) {
+    checkBackup(backup, 'todo');
+    return engine.restore({ list: backup.lists ?? [], task: backup.tasks ?? [], area: backup.areas ?? [] });
+  }
+
+  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, dueBetween, searchable, liveLists, liveAreas, liveTask, write, exportAll, restore };
 }
 
 // --- checking what devices send ---
