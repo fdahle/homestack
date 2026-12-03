@@ -12,7 +12,7 @@ A self-hosted notebook for your friends: who they are, what you did together, wh
 - **On a computer** the tabs move into a bar across the top, the home page puts plans, birthdays and friends to get in touch with side by side, and a friend or an event opens beside the list (friends, timeline, home) so you keep your place. `/` jumps to the search, `Esc` closes what's open beside it. Copied WhatsApp messages can be pasted anywhere with Ctrl+V.
 - **To-do**: with [To-do](../todo/) set up, a friend's page lists the tasks about them (`@Anna` in To-do) and *In To-do* starts a new one (see below).
 - **Fernweh**: with [Fernweh](../fernweh/) set up, your friends appear on its map, and a friend's page links to them there (see below).
-- German and English interface, JSON export.
+- German and English interface, JSON export, and *Sicherung zurückholen* to put such a file back (below).
 
 ## WhatsApp
 
@@ -40,6 +40,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 **Update:** `docker compose up -d --build`. The data lives in the `stammtisch-data` volume (`stammtisch.db` plus `photos/`).
 
 **Backup:** back up `stammtisch.db` with `sqlite3 stammtisch.db ".backup …"`, along with the `photos/` folder from the volume.
+
+**Restore from the app:** *Sicherung zurückholen* in the settings takes a file from *Export* (`POST /api/restore`) and **replaces** everything: friends, circles, facts, events and gifts are then exactly what the file has, with the same ids, so To-do's tasks about a friend and Fernweh's people still find them. Push subscriptions, reminders already sent and the settings stay. Photos are files and not in the export: a friend whose photo is in `photos/` keeps it, the others come back without one, and photos no friend has any more are deleted. A file of another app or a damaged one is turned away before anything changes.
 
 ## Using it
 
