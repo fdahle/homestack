@@ -30,7 +30,12 @@ import { scheduleStammtischSync } from './utils/stammtisch.js'
 import { proxySecret } from './middleware/auth.js'
 import { auth, users } from './accounts.js'
 import { mountAccount } from './kit/http.js'
-import { homestackApps } from './kit/links.js'
+import { homestackApps, mountLink } from './kit/links.js'
+import { calendarBetween, calendarRange, startToday } from './utils/today.js'
+import db from './db.js'
+
+// Today in the server's TZ, as the dates on the map are meant
+const localDay = () => new Intl.DateTimeFormat('sv-SE', { timeZone: process.env.TZ || undefined }).format(new Date())
 
 const app = express()
 const PORT = process.env.PORT || 3063
@@ -92,6 +97,15 @@ const applyWriteLimiter = (req, res, next) =>
 // POST /api/login, POST /api/logout (every device), GET/PATCH /api/me (name, language, password,
 // and the other homestack apps). The kit limits wrong guesses per address, per name and in total.
 // The routers below check the login themselves (middleware/auth.js); share links stay public.
+// Start's "Heute": trips coming up and places planned (utils/today.js), server to server with
+// the link token (LINK_TOKEN or HOMESTACK_LINK_SECRET); nginx answers /api/link/ from outside with a 404
+mountLink(app, '/api/link/today', () => startToday(db, localDay()), { id: 'fernweh' })
+// Termine's calendar: trips and planned places between two days (utils/today.js)
+mountLink(app, '/api/link/calendar', (req) => {
+  const range = calendarRange(req.query)
+  if (!range) throw Object.assign(new Error('bad_range'), { status: 400 })
+  return calendarBetween(db, range.from, range.to)
+}, { id: 'fernweh' })
 mountAccount(app, { auth, users, protect: ['/api/me'] })
 app.use('/api/markers', applyWriteLimiter, markerRoutes)
 app.use('/api/categories', applyWriteLimiter, categoryRoutes)

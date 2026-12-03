@@ -536,6 +536,33 @@ function focusStammtischFriend() {
   openMarkerModal(marker)
 }
 
+// Start links here from its "Heute": /?marker=<id> opens a place planned, /?collection=<id> shows
+// a trip's places (as the filter, fitted on the map). Unknown ids do nothing.
+function focusFromStart() {
+  if (!globalThis.location?.search) return
+  const params = new URLSearchParams(location.search)
+  const markerId = params.get('marker')
+  const collectionId = params.get('collection')
+  if (markerId == null && collectionId == null) return
+  params.delete('marker')
+  params.delete('collection')
+  const query = params.toString()
+  history.replaceState(history.state, '', location.pathname + (query ? `?${query}` : '') + location.hash)
+  if (!map) return
+  if (markerId != null) {
+    const marker = markersStore.items.find((m) => String(m.id) === markerId)
+    if (!marker) return
+    map.setView([marker.lat, marker.lng], Math.max(map.getZoom(), 16))
+    openMarkerModal(marker)
+    return
+  }
+  const collection = collectionsStore.items.find((c) => String(c.id) === collectionId)
+  if (!collection) return
+  markersStore.setGroupFilter({ type: 'collection', id: collection.id })
+  const points = markersStore.items.filter((m) => m.collections?.some((c) => c.id === collection.id)).map((m) => [m.lat, m.lng])
+  if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 14 })
+}
+
 function openSharedText() {
   const shared = takeSharedText()
   if (!shared) return
@@ -653,6 +680,7 @@ async function initializeMap() {
   renderTripRoute()
   openSharedText()
   focusStammtischFriend()
+  focusFromStart()
   } catch (err) {
     mapLoadError.value = err.message
     if (map) { map.remove(); map = null }

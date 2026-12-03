@@ -14,6 +14,7 @@ Built for my own use — but feel free to use it, fork it, or adapt it however y
 - **Trip mode** — order stops, draw walking/cycling/driving routes via OSRM or OpenRouteService, see distance and travel time, export as GPX
 - **Persons** — associate places with people and store their addresses
 - **Friends from Stammtisch** — your friends and where they live, imported from [Stammtisch](#friends-from-stammtisch) and kept up to date
+- **On Start** — trips coming up and places you planned show on [Start](../start/)'s *Heute* ([below](#on-start))
 - **Share links** — share a filtered view (read-only, including trip routes) with optional password and expiry
 - Save places found on the map with their website and Wikipedia image
 - **Add from Google Maps** — paste a place's "Share" link into the search bar (or, on Android, share it straight to the installed app); it opens at that spot with Google's name, matched to the OpenStreetMap place when there is one
@@ -131,6 +132,10 @@ Without `STAMMTISCH_URL` and `STAMMTISCH_LINK_TOKEN` none of this is there. With
 - Nothing is deleted because of Stammtisch: a friend who is gone or archived there stays here, marked as no longer linked (and named in the result). A person you delete here isn't imported again.
 - A linked person has **Open in Stammtisch** (in the person's list on the map, the person editor, and on their address pin). Stammtisch's *Auf der Karte* links to `/?stammtisch=<id>`, which opens Fernweh at that friend's pin (after signing in).
 
+### On Start
+
+[Start](../start/), the homestack home page, asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `FERNWEH_LINK_TOKEN`). The answer: collections with dates that are on now or start within 60 days (name, dates, number of places), and places with a planned date from a week ago to 30 days ahead that you haven't visited (name, date, address). No notes, photos or coordinates. [Termine](../termine/), the calendar, asks `GET /api/link/calendar?from=…&to=…` the same way (at most 120 days) and gets the trips and planned places in that range. Start links to them as `/?collection=<id>` (the trip's places as the filter, fitted on the map) and `/?marker=<id>` (the place opens). nginx answers `/api/link/` from outside with a 404.
+
 ### Data persistence
 
 The SQLite database is stored in `./data/mapper.db` (mounted as a Docker volume). For a live backup, use Settings → Export → Backup (restore it under Settings → Import). JSON backups include markers, categories, collections, persons, and trip routes; they exclude the account, share links, and browser preferences. Restoring revokes existing share links.
@@ -170,6 +175,7 @@ docker compose up -d --build
 | `AUTH_PROXY_USERS` | No | With `AUTH_PROXY_SECRET`: the logins that may use Fernweh, comma-separated, any case (`*`: everyone Authelia lets through; empty: nobody) |
 | `STAMMTISCH_URL` | No | Stammtisch's address server to server, normally `http://stammtisch:3000` over the `homestack` network ([above](#friends-from-stammtisch)) |
 | `STAMMTISCH_LINK_TOKEN` | No | The secret Stammtisch's link API expects (`LINK_TOKEN` there) |
+| `LINK_TOKEN` | No | Start's token for its *Heute* ([On Start](#on-start)); with `HOMESTACK_LINK_SECRET` not needed. Unset: `/api/link/` answers 404 |
 | `STAMMTISCH_PUBLIC_URL` | No | Stammtisch's address in the browser, e.g. `https://friends.fdahle.de`, for "Open in Stammtisch" (default: its address in `HOMESTACK_APPS`) |
 | `STAMMTISCH_SYNC_HOURS` | No | Hours between syncs with Stammtisch (default: `6`) |
 | `HOMESTACK_APPS` | No | The other homestack apps and their addresses, normally in `homestack.env` at the top of the repository ([kit](../../kit/README.md#the-other-apps)) |
