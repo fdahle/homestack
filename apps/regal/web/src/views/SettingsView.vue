@@ -8,6 +8,7 @@ import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // The settings as a list: the small ones change right here, the bigger ones (Calibre, the
 // Lesehilfe, the book data, the account) open as a page, beside the list on a computer.
@@ -69,6 +70,7 @@ const reader = computed(() => {
 
       <GeneralSettings>
         <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
+        <RestoreRow app="regal" :what="(b) => t('settings.restoreWhat', { n: b.books?.length ?? 0 })" />
       </GeneralSettings>
     </main>
   </SplitView>

@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { broken, checkBackup, cleanRow, columnsOf, insertRow, listOf, restoring } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
 import { chapterAt, readLimit } from './passages.js';
 
@@ -358,3 +359,81 @@ export const exportAll = () => ({
   books: db.prepare('SELECT * FROM books ORDER BY title COLLATE NOCASE').all().map(fromRow)
     .map(({ cover_file, cover_source, cover_url, calibre_cover, synced_at, ...b }) => b),
 });
+
+// What a book from Calibre has of yours: the rest is Calibre's, brought by the sync
+const OWN_COLUMNS = ['status', 'rating', 'started_on', 'finished_on', 'current_page', 'notes', 'updated_at'];
+
+// POST /api/restore: a file from exportAll put back. Regal's own part comes back as it was:
+//   - a book from Calibre (calibre_uuid) that is here gets your status, rating, dates, page and
+//     notes from the file; Calibre's part (title, authors, formats, cover) stays as the last sync
+//     brought it. One that isn't here comes back whole and is linked by the next sync.
+//   - books you added yourself are exactly the file's afterwards: the same one (same id and
+//     title) is updated and keeps its cover, the others come back without a cover, and your own
+//     books not in the file are deleted.
+//   - Calibre books that aren't in the file stay as they are: Calibre decides about those.
+// Ids stay as in the file where they are free (Start links to them).
+// statuses: the allowed ones (books.js). → { books, removedCovers }
+export function restoreBooks(data, statuses) {
+  checkBackup(data, 'regal');
+  const columns = columnsOf(db, 'books');
+  const rows = listOf(data, 'books').map((book, i) => {
+    const { cover_file, cover_source, cover_url, calibre_cover, synced_at, ...rest } = book;
+    const row = cleanRow(columns, 'books', rest, i, { json: JSON_COLUMNS });
+    const bad = (column) => broken(`books ${i + 1}: ${column}`);
+    if (!Number.isSafeInteger(row.id) || row.id < 1) throw bad('id');
+    if (row.status !== undefined && !statuses.includes(row.status)) throw bad('status');
+    if (row.rating != null && !(row.rating >= 1 && row.rating <= 10)) throw bad('rating');
+    for (const k of JSON_COLUMNS) {
+      if (row[k] == null) continue;
+      const list = JSON.parse(row[k]);
+      if (!Array.isArray(list) || !list.every((v) => typeof v === 'string')) throw bad(k);
+    }
+    return row;
+  });
+  const ids = new Set();
+  const uuids = new Set();
+  for (const [i, row] of rows.entries()) {
+    if (ids.has(row.id)) throw broken(`books ${i + 1}: id ${row.id} twice`);
+    if (row.calibre_uuid && uuids.has(row.calibre_uuid)) throw broken(`books ${i + 1}: calibre_uuid twice`);
+    ids.add(row.id);
+    if (row.calibre_uuid) uuids.add(row.calibre_uuid);
+  }
+  const removedCovers = [];
+  restoring(db, () => {
+    const here = db.prepare('SELECT id, title, calibre_uuid, cover_file FROM books').all();
+    const byUuid = new Map(here.filter((b) => b.calibre_uuid).map((b) => [b.calibre_uuid, b]));
+    const ownById = new Map(here.filter((b) => !b.calibre_uuid).map((b) => [b.id, b]));
+    const update = (id, values) => {
+      const keys = Object.keys(values);
+      if (keys.length) db.prepare(`UPDATE books SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => values[k]), id);
+    };
+    const kept = new Set();
+    const toInsert = [];
+    for (const row of rows) {
+      const calibre = row.calibre_uuid ? byUuid.get(row.calibre_uuid) : null;
+      const own = !row.calibre_uuid ? ownById.get(row.id) : null;
+      if (calibre) {
+        kept.add(calibre.id);
+        update(calibre.id, Object.fromEntries(OWN_COLUMNS.filter((k) => k in row).map((k) => [k, row[k]])));
+      } else if (own && own.title === row.title) {
+        kept.add(own.id);
+        const { id, ...values } = row;
+        update(own.id, values);
+      } else {
+        toInsert.push(row);
+      }
+    }
+    // Your own books that aren't in the file, before the new ones take their ids
+    for (const book of ownById.values()) {
+      if (kept.has(book.id)) continue;
+      db.prepare('DELETE FROM books WHERE id = ?').run(book.id);
+      if (book.cover_file) removedCovers.push(book.cover_file);
+    }
+    const taken = (id) => Boolean(db.prepare('SELECT 1 FROM books WHERE id = ?').get(id));
+    for (const row of toInsert) {
+      const { id, ...values } = row;
+      insertRow(db, 'books', taken(id) ? values : row);
+    }
+  });
+  return { books: rows.length, removedCovers };
+}
