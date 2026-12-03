@@ -167,3 +167,50 @@ test('Start adds a gift task about a friend, due on a set day, and not twice', (
     assert.equal((await call.post('/api/link/task', { ...body, due_date: '2026-02-31' })).body.error, 'bad_due_date');
     assert.equal((await call.post('/api/link/task', { ...body, people: [{ id: 'x' }] })).body.error, 'bad_people');
   }));
+
+test("Start's search: title starts before a word, before inside, before the note; done ones last", () =>
+  withApp({}, async (call) => {
+    const done = '2026-11-25T10:00:00.000Z';
+    store.tasks.sync({
+      changes: [
+        due('Straßenfest planen', { list_id: home, due_date: '2026-12-04' }),
+        due('Großes Fest', {}),
+        due('Festtag', { done_at: done }),
+        due('Einkaufen', { note: 'für das Fest am Samstag' }),
+        due('Fest im Garten', {}),
+      ],
+    });
+    const res = await call('/api/link/search?q=FEST', auth);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const body = await res.json();
+    assert.deepEqual(body.hits.map((x) => x.title), ['Fest im Garten', 'Großes Fest', 'Straßenfest planen', 'Einkaufen', 'Festtag']);
+    assert.equal(body.more, 0);
+    for (const x of body.hits) {
+      assert.deepEqual(Object.keys(x).sort(), ['detail', 'id', 'path', 'title']);
+      assert.equal(x.path, `/task/${x.id}`);
+    }
+    assert.equal(body.hits[2].detail, 'Haushalt · 2026-12-04');
+    assert.equal(body.hits[4].detail, 'erledigt');
+    assert.ok(!JSON.stringify(body).includes('Samstag') && !JSON.stringify(body).includes('private note'));
+  }));
+
+test("Start's search ignores case, accents and umlauts, shows 6 and counts the rest, and needs 2 to 100 characters", () =>
+  withApp({}, async (call) => {
+    const titles = async (q) => (await (await call(`/api/link/search?q=${encodeURIComponent(q)}`, auth)).json()).hits.map((x) => x.title);
+    assert.deepEqual(await titles('strasse'), ['Straßenfest planen']);
+    assert.ok((await titles('mull')).includes('Müll'));
+    assert.ok((await titles('  MÜLL ')).includes('Müll'));
+    store.tasks.sync({ changes: Array.from({ length: 8 }, (_, i) => due(`Kerze ${i + 1}`, {})) });
+    const body = await (await call('/api/link/search?q=kerze', auth)).json();
+    assert.equal(body.hits.length, 6);
+    assert.equal(body.more, 2);
+    assert.equal(new Set(body.hits.map((x) => x.id)).size, 6);
+    assert.deepEqual((await (await call('/api/link/search?q=zzzz', auth)).json()), { hits: [], more: 0 });
+    for (const q of ['', '?q=', '?q=a', '?q=%20a%20', `?q=${'x'.repeat(101)}`]) {
+      const res = await call(`/api/link/search${q}`, auth);
+      assert.equal(res.status, 400, q);
+      assert.deepEqual(await res.json(), { error: 'bad_query' });
+    }
+    assert.equal((await call('/api/link/search?q=kerze')).status, 401);
+  }));

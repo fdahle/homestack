@@ -71,3 +71,59 @@ test('marking a post read from Start, and taking it back', async () => {
   assert.deepEqual(back.body.fresh.map((p) => p.title), ['b2', 'b1']);
   assert.equal((await post('/api/link/done', { id: 'x' })).body.error, 'bad_post');
 });
+
+// --- Start's search ---
+
+const search = async (q, authorization = `Bearer ${TOKEN}`) => {
+  const res = await fetch(`${base}/api/link/search${q === undefined ? '' : `?q=${encodeURIComponent(q)}`}`, { headers: { authorization } });
+  return { status: res.status, body: await res.json() };
+};
+
+test('search: blogs by name and posts by title, the name starting with it first, then a word, then anywhere; unread before read', async () => {
+  const garten = blog('Gartenzwerg');
+  const read = article(garten, 'Gartenarbeit im Herbst', { published: '2026-01-01', read: '2026-11-02T00:00:00.000Z' });
+  const unread = article(garten, 'Gartenarbeit im Winter', { published: '2026-02-01' });
+  const word = article(a, 'Mein Garten', { published: '2026-03-01' });
+  const inside = article(a, 'Schrebergarten', { published: '2026-04-01' });
+  const ignored = article(a, 'Garten, ignoriert');
+  store.setArticleFlags(ignored, { ignored: true });
+  store.db.prepare("UPDATE articles SET url = 'javascript:alert(1)' WHERE id = ?").run(inside);
+
+  const { status, body } = await search('GARTEN');
+  assert.equal(status, 200);
+  assert.deepEqual(body.hits.map((h) => h.id), [`blog-${garten}`, `post-${unread}`, `post-${read}`, `post-${word}`, `post-${inside}`]);
+  assert.equal(body.more, 0);
+  assert.deepEqual(body.hits[0], { id: `blog-${garten}`, title: 'Gartenzwerg', detail: '1 ungelesen', path: `/blog/${garten}` });
+  assert.deepEqual(body.hits[1], {
+    id: `post-${unread}`, title: 'Gartenarbeit im Winter', detail: 'Gartenzwerg', path: `/blog/${garten}`, url: 'https://x.example.com/Gartenarbeit im Winter',
+  });
+  assert.equal(body.hits[2].detail, 'Gartenzwerg · gelesen');
+  // Only http(s) addresses go out
+  assert.deepEqual(body.hits[4], { id: `post-${inside}`, title: 'Schrebergarten', detail: 'Alpha', path: `/blog/${a}` });
+  // A blog with nothing unread: its host
+  store.setArticleFlags(unread, { read: true });
+  assert.equal((await search('gartenzwerg')).body.hits[0].detail, 'gartenzwerg.example.com');
+});
+
+test('search: case, accents and umlauts don\'t matter, on either side', async () => {
+  const post = article(b, 'Über Müller, Cafés und die Straße');
+  for (const q of ['uber', 'MÜLLER', 'cafes', 'CAFÉ', 'strasse', 'Straße']) {
+    assert.deepEqual((await search(q)).body.hits.map((h) => h.id), [`post-${post}`], q);
+  }
+});
+
+test('search: at most 6, and how many more there are', async () => {
+  for (let i = 1; i <= 8; i++) article(b, `Quoppel ${i}`, { published: `2026-06-0${i}` });
+  const { body } = await search('quoppel');
+  assert.deepEqual(body.hits.map((h) => h.title), [1, 2, 3, 4, 5, 6].map((i) => `Quoppel ${i}`));
+  assert.equal(body.more, 2);
+  assert.deepEqual((await search('nichtsdergleichen')).body, { hits: [], more: 0 });
+});
+
+test('search: no, too short or too long a query is a 400; the token is still the key', async () => {
+  for (const q of [undefined, '', 'a', '  b  ', 'x'.repeat(101)]) {
+    assert.deepEqual(await search(q), { status: 400, body: { error: 'bad_query' } }, `q: ${q}`);
+  }
+  assert.equal((await search('x'.repeat(100))).status, 200);
+  assert.equal((await search('garten', `Bearer ${'b'.repeat(64)}`)).status, 401);
+});

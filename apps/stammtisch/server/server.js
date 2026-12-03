@@ -62,8 +62,8 @@ app.get('/ics/:file', (req, res) => {
   res.type('text/calendar; charset=utf-8').set('Cache-Control', 'private, no-store').send(calendar);
 });
 
-// Fernweh and To-do ask for your friends, Start for the next two weeks, each with its own token (server/link.js)
-mountLinkApi(app, { people: store.linkPeople, today: store.linkToday, calendar: store.linkCalendar });
+// Fernweh and To-do ask for your friends, Start for the next two weeks and its search, each with its own token (server/link.js)
+mountLinkApi(app, { people: store.linkPeople, today: store.linkToday, calendar: store.linkCalendar, search: store.linkSearch });
 
 // Login, logout, /api/me; everything under /api and /photos after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/photos'] });

@@ -8,6 +8,14 @@
 //   soonest first (at most 4). planned: places with a planned date from a week ago to 30 days
 //   ahead, not visited yet (at most 6). path opens it on the map (?collection=<id>, ?marker=<id>).
 //   Only the few fields Start shows: no notes, photos or coordinates.
+//
+//   GET /api/link/search?q=<text>   (Start, its search across the apps; 2 to 100 characters)
+//   → { hits: [{ id, title, detail, path, kind: 'trip' | 'collection' | 'place' }], more }
+//   Collections by name (a trip when it has dates; detail: the dates) and places by name or
+//   address (detail: the address, or the country), no case, accents or umlauts (utils/search.js),
+//   at most 6; more counts the rest. Deleted places are in deleted_markers, so never found.
+
+import { search } from './search.js'
 
 const DAY = 86_400_000
 const shift = (iso, days) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * DAY).toISOString().slice(0, 10)
@@ -47,6 +55,24 @@ export function calendarBetween(db, from, to) {
       ...planned.map((m) => ({ id: `m${m.id}`, title: m.label || m.address || '', date: m.planned_at, time: null, detail: m.label ? m.address || '' : '', kind: 'place', path: `/?marker=${m.id}` })),
     ],
   }
+}
+
+export function startSearch(db, q) {
+  const collections = db.prepare(`SELECT id, name, start_date, end_date FROM collections
+    ORDER BY start_date IS NULL, start_date DESC, name COLLATE NOCASE, id`).all()
+    .map((c) => ({ ...c, kind: c.start_date ? 'trip' : 'collection' }))
+  const places = db.prepare('SELECT id, label, address, country FROM markers ORDER BY label COLLATE NOCASE, id').all()
+    .map((m) => ({ ...m, kind: 'place' }))
+  // A place without a name goes by its address, and its country is the line under it
+  const title = (x) => (x.kind === 'place' ? x.label || x.address || x.country || '' : x.name)
+  const dates = (c) => (!c.start_date ? '' : c.end_date && c.end_date !== c.start_date ? `${c.start_date} – ${c.end_date}` : c.start_date)
+  return search(q, [...collections, ...places], {
+    titles: title,
+    other: (x) => (x.kind === 'place' ? [x.address || ''] : []),
+    hit: (x) => (x.kind === 'place'
+      ? { id: `m${x.id}`, title: title(x), detail: (x.label ? x.address || x.country : x.address && x.country) || '', path: `/?marker=${x.id}`, kind: 'place' }
+      : { id: `c${x.id}`, title: x.name, detail: dates(x), path: `/?collection=${x.id}`, kind: x.kind }),
+  })
 }
 
 // ?from=…&to=…: real days, `to` not before `from`, at most 120 days apart; null if not

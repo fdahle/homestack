@@ -31,7 +31,8 @@ import { proxySecret } from './middleware/auth.js'
 import { auth, users } from './accounts.js'
 import { mountAccount } from './kit/http.js'
 import { homestackApps, mountLink } from './kit/links.js'
-import { calendarBetween, calendarRange, startToday } from './utils/today.js'
+import { calendarBetween, calendarRange, startSearch, startToday } from './utils/today.js'
+import { searchQuery } from './utils/search.js'
 import db from './db.js'
 
 // Today in the server's TZ, as the dates on the map are meant
@@ -105,6 +106,12 @@ mountLink(app, '/api/link/calendar', (req) => {
   const range = calendarRange(req.query)
   if (!range) throw Object.assign(new Error('bad_range'), { status: 400 })
   return calendarBetween(db, range.from, range.to)
+}, { id: 'fernweh' })
+// Start's search: places and collections that have the words (utils/today.js)
+mountLink(app, '/api/link/search', (req) => {
+  const q = searchQuery(req.query.q)
+  if (!q) throw Object.assign(new Error('bad_query'), { status: 400 })
+  return startSearch(db, q)
 }, { id: 'fernweh' })
 mountAccount(app, { auth, users, protect: ['/api/me'] })
 app.use('/api/markers', applyWriteLimiter, markerRoutes)

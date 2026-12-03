@@ -159,6 +159,12 @@ export function createTaskStore(db) {
       WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date >= ? AND due_date <= ?
       ORDER BY due_date, due_time IS NULL, due_time, priority DESC LIMIT 500`).all(from, to);
 
+  // For Start's search (link.js, /api/link/search): the tasks that are there (not in the trash),
+  // the open ones first as To-do lists them (by date), then the done ones, the last done first
+  const searchable = () =>
+    db.prepare(`SELECT id, list_id, title, note, due_date, done_at FROM tasks WHERE deleted_at IS NULL AND purged = 0
+      ORDER BY done_at IS NOT NULL, due_date IS NULL, due_date, due_time, priority DESC, done_at DESC, created_at DESC`).all();
+
   // --- for Start, which adds and ticks off tasks from its overview (link.js) ---
 
   const liveLists = () => db.prepare('SELECT id, name FROM lists WHERE purged = 0 AND deleted_at IS NULL ORDER BY position, name').all();
@@ -182,7 +188,7 @@ export function createTaskStore(db) {
     return { lists: live(kinds.list), tasks: live(kinds.task), areas: live(kinds.area) };
   }
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, dueBetween, liveLists, liveAreas, liveTask, write, exportAll };
+  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, dueBetween, searchable, liveLists, liveAreas, liveTask, write, exportAll };
 }
 
 // --- checking what devices send ---

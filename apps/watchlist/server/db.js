@@ -415,6 +415,57 @@ export function linkToday(today, { days = 7, limit = 8 } = {}) {
   return items.slice(0, limit);
 }
 
+// --- for Start's search (GET /api/link/search) ---
+
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
+// How well `text` matches the folded query q: 0 it starts with it, 1 a word in it does,
+// 2 it's somewhere in it, null not at all
+function matchRank(text, q) {
+  const t = fold(text);
+  const first = t.indexOf(q);
+  if (first < 0) return null;
+  if (first === 0) return 0;
+  for (let at = first; at >= 0; at = t.indexOf(q, at + 1)) if (!/[\p{L}\p{N}]/u.test(t[at - 1])) return 1;
+  return 2;
+}
+
+// The first `limit` rows (in the app's own order) that match `query`, best first: the title
+// starts with it, a word in it does, it's in the title, only another field has it.
+// title(row), also(row) → the other texts, hit(row) → what Start gets. → { hits, more }
+function rankHits(rows, query, { title, also, hit }, limit = 6) {
+  const q = fold(query).trim();
+  if (!q) return { hits: [], more: 0 };
+  const found = [];
+  for (const row of rows) {
+    const rank = matchRank(title(row), q) ?? (also(row).some((s) => fold(s).includes(q)) ? 3 : null);
+    if (rank !== null) found.push({ rank, row });
+  }
+  found.sort((a, b) => a.rank - b.rank); // stable: ties keep the app's order
+  return { hits: found.slice(0, limit).map((f) => hit(f.row)), more: Math.max(0, found.length - limit) };
+}
+
+// Films and series by title and original title, together in the order of their titles.
+// id: 'film-<id>' or 'series-<id>' (the two are numbered apart); detail: the year and which it is.
+export function searchTitles(query, limit = 6) {
+  const rows = db.prepare(`SELECT 'film' AS kind, id, title, original_title, release_date AS date, poster_file FROM films
+    UNION ALL SELECT 'series' AS kind, id, title, original_title, first_air_date AS date, poster_file FROM series
+    ORDER BY title COLLATE NOCASE, kind, id`).all();
+  return rankHits(rows, query, {
+    title: (r) => r.title,
+    also: (r) => [r.original_title],
+    hit: (r) => ({
+      id: `${r.kind}-${r.id}`,
+      title: r.title,
+      detail: [r.date?.slice(0, 4), r.kind === 'film' ? 'Film' : 'Serie'].filter(Boolean).join(' · '),
+      path: r.kind === 'film' ? `/filme/${r.id}` : `/serien/${r.id}`,
+      // App-relative, as in linkToday: the poster behind the login
+      ...(r.poster_file ? { image: `/posters/${r.poster_file}` } : {}),
+    }),
+  }, limit);
+}
+
 // Shows that may still get episodes and whose TMDB data is older than `before`
 export const seriesToRefresh = (before) => db.prepare(`SELECT id, tmdb_id, title FROM series
   WHERE tmdb_id IS NOT NULL AND (tmdb_status IS NULL OR tmdb_status NOT IN ('Ended', 'Canceled'))

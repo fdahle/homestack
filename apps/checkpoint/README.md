@@ -39,6 +39,8 @@ The sync runs at every start, every `STEAM_SYNC_HOURS` hours and from *Jetzt abg
 
 [Start](../start/), the home page for all the apps, shows what you're playing on its *Heute*: it asks `GET /api/link/today` for the games on *Spiele ich*, the last played first (Steam's day if Steam knows it, else the day you last changed the game; at most 8), with name, cover, that day and the link to the game here; covers and links open in Checkpoint itself, with your login there. Nothing else leaves Checkpoint. It needs `LINK_TOKEN` (Start's `CHECKPOINT_LINK_TOKEN`; without it the API isn't there) and both apps on the shared Docker network, see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other).
 
+Start's search asks `GET /api/link/search?q=` (the same token): games whose name has the text in it, ignoring case, accents and umlauts, at most 6 (the name starting with it first) and how many more there are, each with its status, the platforms you played it on, cover and link.
+
 ## Deploy
 
 ```sh

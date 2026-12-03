@@ -16,10 +16,17 @@
 //
 //   GET /api/link/notes?ids=<id>,<id>   (Termine, the notes of its meetings; at most 50)
 //   → { notes: [{ id, title, snippet, checks, archived, path }] }; notes in the trash or gone are left out
+//
+//   GET /api/link/search?q=<text>   (Start, its search across the apps; 2 to 100 characters)
+//   → { hits: [{ id, title, detail, path }], more }: notes whose title, text or labels have the
+//   words (no case, accents or umlauts, search.js), at most 6, archived ones after the others;
+//   more counts the rest. title: the note's, or the start of its text; detail: the start of the
+//   text. Notes in the trash are left out.
 
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
 import { linkTokens, mountLink, mountLinkAction } from './kit/links.js';
+import { search, searchQuery } from './search.js';
 
 const MAX_SHOWN = 6;
 const MAX_TEXT = 20_000;
@@ -85,6 +92,19 @@ export function mountLinkApi(app, { notes, token = process.env.LINK_TOKEN || '' 
     const id = randomUUID();
     notes.write([{ kind: 'note', id, patch: { title, body: text, labels: label ? [label] : [], created_at: at, updated_at: at } }]);
     return { ...card(req.body.area), added: { id, label, path: `/note/${id}` } };
+  }, { tokens });
+
+  mountLink(app, '/api/link/search', (req) => {
+    const q = searchQuery(req.query.q);
+    if (!q) throw new BadRequest('bad_query');
+    // Without a title, the start of the text is the title and there is no line under it
+    const titled = (n) => n.title.trim() || snippet(n.body, 80);
+    return search(q, notes.searchable(), {
+      titles: titled,
+      other: (n) => [n.body, ...n.labels],
+      later: (n) => Boolean(n.archived_at),
+      hit: (n) => ({ id: n.id, title: titled(n), detail: n.title.trim() ? snippet(n.body, 100) : '', path: `/note/${n.id}` }),
+    });
   }, { tokens });
 
   mountLink(app, '/api/link/notes', (req) => {

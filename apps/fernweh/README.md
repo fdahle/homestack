@@ -136,6 +136,8 @@ Without `STAMMTISCH_URL` and `STAMMTISCH_LINK_TOKEN` none of this is there. With
 
 [Start](../start/), the homestack home page, asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `FERNWEH_LINK_TOKEN`). The answer: collections with dates that are on now or start within 60 days (name, dates, number of places), and places with a planned date from a week ago to 30 days ahead that you haven't visited (name, date, address). No notes, photos or coordinates. [Termine](../termine/), the calendar, asks `GET /api/link/calendar?from=…&to=…` the same way (at most 120 days) and gets the trips and planned places in that range. Start links to them as `/?collection=<id>` (the trip's places as the filter, fitted on the map) and `/?marker=<id>` (the place opens). nginx answers `/api/link/` from outside with a 404.
 
+Start's search field asks `GET /api/link/search?q=…` (2 to 100 characters) the same way and gets at most 6 collections and places that have the words, case, accents and umlauts aside: collections by name (with their dates; a trip when it has some) and places by name or address (with the address, or the country), each with the same `/?collection=` or `/?marker=` link, and `more` counts the rest. Deleted places are not found.
+
 ### Data persistence
 
 The SQLite database is stored in `./data/mapper.db` (mounted as a Docker volume). For a live backup, use Settings → Export → Backup (restore it under Settings → Import). JSON backups include markers, categories, collections, persons, and trip routes; they exclude the account, share links, and browser preferences. Restoring revokes existing share links.

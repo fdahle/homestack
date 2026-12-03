@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createUserStore } from './kit/users.js';
 import { addDays, daysBetween, upcomingBirthdays } from './friends.js';
+import { search } from './search.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
 export const PHOTO_DIR = join(DATA_DIR, 'photos');
@@ -401,6 +402,24 @@ export function linkCalendar(from, to) {
   const birthdays = upcomingBirthdays(friends, from, daysBetween(from, to))
     .map((b) => ({ id: `b${b.friend.id}`, title: b.friend.name, date: b.date, time: null, detail: '', age: b.age, kind: 'birthday', path: `/friend/${b.friend.id}` }));
   return { events: [...events, ...birthdays] };
+}
+
+// For Start's search (server/link.js, /api/link/search): friends by name, nickname or city (the
+// archived ones last) and events of any status by title, the latest first. Only what the hit
+// shows: the name and city, the title and day; no phone numbers, e-mail, addresses, birthdays or notes.
+export function linkSearch(q) {
+  const friends = db.prepare('SELECT id, name, nickname, city, archived FROM friends ORDER BY name COLLATE NOCASE, id').all()
+    .map((f) => ({ kind: 'friend', ...f }));
+  const events = db.prepare('SELECT id, title, date, time FROM events ORDER BY date IS NULL, date DESC, time DESC, id DESC').all()
+    .map((e) => ({ kind: 'plan', ...e }));
+  return search(q, [...friends, ...events], {
+    titles: (x) => (x.kind === 'friend' ? [x.name, x.nickname || ''] : x.title),
+    other: (x) => (x.kind === 'friend' ? [x.city || ''] : []),
+    later: (x) => x.kind === 'friend' && Boolean(x.archived),
+    hit: (x) => (x.kind === 'friend'
+      ? { id: `f${x.id}`, title: x.name, detail: x.city || '', path: `/friend/${x.id}`, kind: 'friend' }
+      : { id: `e${x.id}`, title: x.title, detail: [x.date, x.time].filter(Boolean).join(' '), path: `/event/${x.id}`, kind: 'plan' }),
+  });
 }
 
 // Plans on a day, for the reminder the day before

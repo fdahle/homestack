@@ -11,6 +11,14 @@
 //
 //   POST /api/link/done  { id }    marks the post read → the card again, + undo: { id }
 //   POST /api/link/undo  { undo }  unread again
+//
+//   GET /api/link/search?q=<text>
+//   → { hits: [{ id, title, detail, path, url? }], more }
+//   Start's search over all the apps: blogs by name (id 'blog-<id>', detail: how many posts are
+//   unread, else the blog's host) and posts by title, not the ignored ones (id 'post-<id>', detail:
+//   the blog, + "gelesen" once read; url: the post itself), unread before read; path opens the
+//   blog here. Case, accents and umlauts don't matter; at most 6, the name starting with q first;
+//   more: how many further ones match. q from 2 to 100 characters, else a 400 (bad_query).
 
 import { BadRequest } from './kit/errors.js';
 import { linkTokens, mountLink, mountLinkAction } from './kit/links.js';
@@ -36,6 +44,12 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '' 
   }
 
   mountLink(app, '/api/link/today', () => card(), { tokens });
+
+  mountLink(app, '/api/link/search', (req) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (q.length < 2 || q.length > 100) throw new BadRequest('bad_query');
+    return store.searchAll(q);
+  }, { tokens });
 
   const unreadPost = (id) => {
     const article = Number.isInteger(id) && id > 0 ? store.getArticle(id) : null;

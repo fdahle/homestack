@@ -10,7 +10,7 @@ process.env.DATA_DIR = dataDir;
 const store = await import('./db.js');
 const { mountLinkApi } = await import('./link.js');
 const { createAuth } = await import('./kit/auth.js');
-const { createApp, mountAccount } = await import('./kit/http.js');
+const { createApp, errorHandler, mountAccount } = await import('./kit/http.js');
 
 after(() => {
   store.db.close();
@@ -78,9 +78,10 @@ test('at most 8 (or the limit)', () => {
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function start({ token = TOKEN } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, episodes: () => store.linkToday(TODAY, { limit: 3 }) });
+  mountLinkApi(app, { token, episodes: () => store.linkToday(TODAY, { limit: 3 }), search: store.searchTitles });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'watchlist_session' }), users: store.users });
   app.get('/api/series', (req, res) => res.json([]));
+  app.use(errorHandler());
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
@@ -124,4 +125,56 @@ test('the right token gets the episodes, whoever the user is; it opens nothing e
       assert.deepEqual(episodes.map((e) => e.show), ['Tonight', 'Fresh', 'Back']);
     }
     assert.equal((await call('/api/series', { authorization: `Bearer ${TOKEN}` })).status, 401);
+  }));
+
+// --- Start's search ---
+
+const search = async (call, q, authorization = `Bearer ${TOKEN}`) => {
+  const res = await call(`/api/link/search${q === undefined ? '' : `?q=${encodeURIComponent(q)}`}`, { authorization });
+  return { status: res.status, body: await res.json() };
+};
+
+test('search: films and series together, the title starting with it first, then a word, then anywhere, then the original title', async () => {
+  const inside = store.insertFilm({ title: 'Die Nachtwache', release_date: '1990-05-01' });
+  const word = store.insertSeries({ title: 'Die Wache am Rhein', first_air_date: '2019-01-10', poster_file: 'w.jpg' });
+  const start = store.insertFilm({ title: 'Wachet auf', release_date: '2001-03-03', poster_file: 'f.jpg' });
+  const original = store.insertFilm({ title: 'Die Uhr', original_title: 'Wachturm' });
+  await withApp({}, async (call) => {
+    const { status, body } = await search(call, 'wach');
+    assert.equal(status, 200);
+    assert.equal(body.more, 0);
+    assert.deepEqual(body.hits.map((h) => h.id), [`film-${start}`, `series-${word}`, `film-${inside}`, `film-${original}`]);
+    assert.deepEqual(body.hits[0], { id: `film-${start}`, title: 'Wachet auf', detail: '2001 · Film', path: `/filme/${start}`, image: '/posters/f.jpg' });
+    assert.deepEqual(body.hits[1], { id: `series-${word}`, title: 'Die Wache am Rhein', detail: '2019 · Serie', path: `/serien/${word}`, image: '/posters/w.jpg' });
+    assert.deepEqual(body.hits[3], { id: `film-${original}`, title: 'Die Uhr', detail: 'Film', path: `/filme/${original}` });
+  });
+});
+
+test('search: case, accents and umlauts don\'t matter, on either side', async () => {
+  const film = store.insertFilm({ title: 'Der Müllmann aus Café Straße' });
+  await withApp({}, async (call) => {
+    for (const q of ['mullmann', 'MÜLL', 'strasse', 'Straße', 'cafe', 'CAFÉ']) {
+      assert.deepEqual((await search(call, q)).body.hits.map((h) => h.id), [`film-${film}`], q);
+    }
+  });
+});
+
+test('search: at most 6, and how many more there are', async () => {
+  for (let i = 1; i <= 5; i++) store.insertFilm({ title: `Quoppel ${i}` });
+  for (let i = 6; i <= 8; i++) store.insertSeries({ title: `Quoppel ${i}` });
+  await withApp({}, async (call) => {
+    const { body } = await search(call, 'quoppel');
+    assert.deepEqual(body.hits.map((h) => h.title), [1, 2, 3, 4, 5, 6].map((i) => `Quoppel ${i}`));
+    assert.equal(body.more, 2);
+    assert.deepEqual((await search(call, 'nichtsdergleichen')).body, { hits: [], more: 0 });
+  });
+});
+
+test('search: no, too short or too long a query is a 400; the token is still the key', () =>
+  withApp({}, async (call) => {
+    for (const q of [undefined, '', 'a', '  b  ', 'x'.repeat(101)]) {
+      assert.deepEqual(await search(call, q), { status: 400, body: { error: 'bad_query' } }, `q: ${q}`);
+    }
+    assert.equal((await search(call, 'x'.repeat(100))).status, 200);
+    assert.equal((await search(call, 'wach', `Bearer ${'b'.repeat(64)}`)).status, 401);
   }));

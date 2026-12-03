@@ -51,6 +51,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 
 [Start](../start/) asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `STAPEL_LINK_TOKEN`). It gets the first 5 of *Continue reading* (series, number, title, cover, a link to the issue) and how many issues you own and haven't read. A tick there marks the issue read (`POST /api/link/done`), with an undo (`/api/link/undo`). nginx answers `/api/link/` from outside with a 404.
 
+Start's search asks `GET /api/link/search?q=` (the same token): series in your collection by name (with publisher and years) and issues by title (with series and number, and the cover), ignoring case, accents and umlauts; at most 6, the name starting with it first, and how many more there are.
+
 ## Configuration
 
 | Variable | Default | |

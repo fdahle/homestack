@@ -3,6 +3,7 @@ import { COLORS, KINDS, openDatabase, SOURCE_KINDS, SOURCES } from './db.js';
 import { cleanUrl, createFeeds, FeedError, fetchIcs, shownUrl } from './feeds.js';
 import { appTargets, eventsBetween } from './events.js';
 import { createMeetingNotes } from './notes.js';
+import { searchEvents } from './search.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, createApp, errorHandler, mountAccount, route, serveFrontend, toId } from './kit/http.js';
 import { mountLink } from './kit/links.js';
@@ -68,6 +69,14 @@ mountLink(app, '/api/link/today', async (req) => {
     events: upcoming.slice(0, 10).map(({ uid, title, start, end, all_day: allDay, location, meeting }) => ({ uid, title, start, end, all_day: allDay, location, meeting })),
     more: Math.max(0, upcoming.length - 10),
   };
+}, { id: 'termine' });
+
+// Start's search: your appointments by title and place, 30 days back to 120 ahead (search.js)
+mountLink(app, '/api/link/search', async (req) => {
+  const from = isoDay(new Date(Date.now() - 30 * 86_400_000));
+  const to = isoDay(new Date(Date.now() + 119 * 86_400_000));
+  const { events } = await eventsBetween({ store, feeds, targets: {}, from, to, mode: 'all' });
+  return searchEvents(events, req.query.q);
 }, { id: 'termine' });
 
 // Login, logout, /api/me; everything under /api after this needs a login

@@ -86,6 +86,8 @@ Stammtisch asks for the tasks of the To-do account with the same name as yours h
 
 The home page ([Start](../start/)) shows what's coming up with friends on its *Heute*. It asks `GET /api/link/today` with its own token, next to the others in `LINK_TOKEN`, over the same Docker network, and gets the plans and birthdays of the next 14 days, 8 of each: a plan's title, day, time and who comes (first names), a birthday's name, day and the age they turn (not the birth date), and for each a link into Stammtisch. No places, notes or contact details.
 
+Start's search field asks `GET /api/link/search?q=…` (2 to 100 characters) the same way and gets at most 6 friends and plans that have the words, case, accents and umlauts aside: friends by name, nickname or city (their name and city; archived ones last), plans and ideas by title (the title, day and time), each with a link into Stammtisch, and `more` counts the rest. No phone numbers, e-mail, addresses, birthdays or notes.
+
 ## Termine
 
 The calendar ([Termine](../termine/)) asks `GET /api/link/calendar?from=…&to=…` (at most 120 days) the same way and gets the plans and birthdays in those days, with the same few fields as Start: no places, notes, contact details or birth dates.

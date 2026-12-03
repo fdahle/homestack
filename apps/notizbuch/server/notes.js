@@ -236,6 +236,12 @@ export function createNoteStore(db) {
   const notesById = (ids) => ids.map((id) => getNote(String(id))).filter((n) => n && !n.purged).map(noteOut);
   const pinnedNotes = () => db.prepare('SELECT * FROM notes WHERE purged = 0 AND pinned = 1 AND archived_at IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC').all().map(noteOut);
 
+  // For Start's search (link.js, /api/link/search): the notes that aren't in the trash, the
+  // archived ones after the others, each the last changed first
+  const searchable = () =>
+    db.prepare('SELECT id, title, body, labels, archived_at FROM notes WHERE purged = 0 AND deleted_at IS NULL ORDER BY archived_at IS NOT NULL, updated_at DESC').all()
+      .map((n) => ({ ...n, labels: JSON.parse(n.labels) }));
+
   // Notes made on the server: the same checks as a device's, and the devices get them with
   // their next sync. [{ kind, id, patch }]; throws BadRequest if one isn't taken.
   function write(changes) {
@@ -243,7 +249,7 @@ export function createNoteStore(db) {
     if (answer.rejected.length) throw new BadRequest(answer.rejected[0].error);
   }
 
-  return { sync, checkUpload, addFile, fileFor, emptyOldTrash, notesForExport, getNote, liveAreas, pinnedNotes, notesById, write };
+  return { sync, checkUpload, addFile, fileFor, emptyOldTrash, notesForExport, getNote, liveAreas, pinnedNotes, notesById, searchable, write };
 }
 
 // --- checking what devices send ---

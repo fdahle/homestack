@@ -294,6 +294,54 @@ export function readingNow(limit = 8) {
   });
 }
 
+// --- for Start's search (GET /api/link/search) ---
+
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
+// How well `text` matches the folded query q: 0 it starts with it, 1 a word in it does,
+// 2 it's somewhere in it, null not at all
+function matchRank(text, q) {
+  const t = fold(text);
+  const first = t.indexOf(q);
+  if (first < 0) return null;
+  if (first === 0) return 0;
+  for (let at = first; at >= 0; at = t.indexOf(q, at + 1)) if (!/[\p{L}\p{N}]/u.test(t[at - 1])) return 1;
+  return 2;
+}
+
+// The first `limit` rows (in the app's own order) that match `query`, best first: the title
+// starts with it, a word in it does, it's in the title, only another field has it.
+// title(row), also(row) → the other texts, hit(row) → what Start gets. → { hits, more }
+function rankHits(rows, query, { title, also, hit }, limit = 6) {
+  const q = fold(query).trim();
+  if (!q) return { hits: [], more: 0 };
+  const found = [];
+  for (const row of rows) {
+    const rank = matchRank(title(row), q) ?? (also(row).some((s) => fold(s).includes(q)) ? 3 : null);
+    if (rank !== null) found.push({ rank, row });
+  }
+  found.sort((a, b) => a.rank - b.rank); // stable: ties keep the app's order
+  return { hits: found.slice(0, limit).map((f) => hit(f.row)), more: Math.max(0, found.length - limit) };
+}
+
+// Books by title, author and series, in the library's order (by title)
+export function searchBooks(query, limit = 6) {
+  const rows = db.prepare('SELECT id, title, authors, series, series_index, cover_file FROM books ORDER BY title COLLATE NOCASE, id').all()
+    .map((b) => ({ ...b, authors: JSON.parse(b.authors || '[]') }));
+  return rankHits(rows, query, {
+    title: (b) => b.title,
+    also: (b) => [...b.authors, b.series],
+    hit: (b) => ({
+      id: b.id,
+      title: b.title,
+      detail: [b.authors.join(', '), b.series && (b.series_index != null ? `${b.series} ${b.series_index}` : b.series)].filter(Boolean).join(' · '),
+      path: `/book/${b.id}`,
+      ...(b.cover_file ? { image: `/covers/${b.cover_file}` } : {}),
+    }),
+  }, limit);
+}
+
 // --- settings ---
 
 export const getJsonSetting = (key, fallback = null) => {

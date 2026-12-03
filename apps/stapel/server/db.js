@@ -437,6 +437,64 @@ export function missingIssues() {
     ORDER BY s.name COLLATE NOCASE, s.id, p.position`).all();
 }
 
+// --- for Start's search (GET /api/link/search) ---
+
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
+// How well `text` matches the folded query q: 0 it starts with it, 1 a word in it does,
+// 2 it's somewhere in it, null not at all
+function matchRank(text, q) {
+  const t = fold(text);
+  const first = t.indexOf(q);
+  if (first < 0) return null;
+  if (first === 0) return 0;
+  for (let at = first; at >= 0; at = t.indexOf(q, at + 1)) if (!/[\p{L}\p{N}]/u.test(t[at - 1])) return 1;
+  return 2;
+}
+
+// The first `limit` rows (in the app's own order) that match `query`, best first: the name
+// starts with it, a word in it does, it's somewhere in it. name(row), hit(row) → what Start
+// gets. → { hits, more }
+function rankHits(rows, query, { name, hit }, limit = 6) {
+  const q = fold(query).trim();
+  if (!q) return { hits: [], more: 0 };
+  const found = [];
+  for (const row of rows) {
+    const rank = matchRank(name(row), q);
+    if (rank !== null) found.push({ rank, row });
+  }
+  found.sort((a, b) => a.rank - b.rank); // stable: ties keep the app's order
+  return { hits: found.slice(0, limit).map((f) => hit(f.row)), more: Math.max(0, found.length - limit) };
+}
+
+// The series in your collection by name, then issues by title (not by number): those of
+// collected series and the ones you own or want, without the variants you don't own. Each in
+// the collection's order; for the same rank a series comes before an issue.
+// id: 'series-<id>' or 'issue-<id>' (the two are numbered apart).
+export function searchCollection(query, limit = 6) {
+  const series = db.prepare(`SELECT 'series' AS kind, id, name, publisher_name, year_began, year_ended FROM series
+    WHERE collected_at IS NOT NULL ORDER BY name COLLATE NOCASE, year_began, id`).all();
+  const issues = db.prepare(`SELECT 'issue' AS kind, i.id, i.title AS name, i.number, i.cover_file, s.name AS series_name
+    FROM issues i JOIN series s ON s.id = i.series_id
+    WHERE i.title != '' AND (s.collected_at IS NOT NULL OR i.owned_at IS NOT NULL OR i.wanted_at IS NOT NULL)
+      AND (i.is_variant = 0 OR i.owned_at IS NOT NULL)
+    ORDER BY s.name COLLATE NOCASE, s.year_began, s.id, i.position, i.id`).all();
+  const years = (s) => (s.year_began ? `${s.year_began}${s.year_ended && s.year_ended !== s.year_began ? `–${s.year_ended}` : ''}` : '');
+  return rankHits([...series, ...issues], query, {
+    name: (r) => r.name,
+    hit: (r) => (r.kind === 'series'
+      ? { id: `series-${r.id}`, title: r.name, detail: [r.publisher_name, years(r)].filter(Boolean).join(' · '), path: `/series/${r.id}` }
+      : {
+        id: `issue-${r.id}`,
+        title: r.name,
+        detail: r.number ? `${r.series_name} #${r.number}` : r.series_name,
+        path: `/issue/${r.id}`,
+        ...(r.cover_file ? { image: `/covers/${r.cover_file}` } : {}),
+      }),
+  }, limit);
+}
+
 // --- background work ---
 
 // The waiting list of issues that still need details/cover from GCD, most useful

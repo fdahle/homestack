@@ -78,6 +78,8 @@ The ISBN scanner needs HTTPS and camera access for the site (the nginx config in
 
 [Start](../start/), the home page for all the apps, shows what you're reading on its *Heute*: it asks `GET /api/link/today` for the books on *Lese ich*, the last one you changed first (at most 8), with title, authors, cover, how far you are (the percent from the page or the Lesehilfe, and the chapter if the book has a Lesehilfe) and the link to the book here; covers and links open in Regal itself, with your login there. Nothing else leaves Regal. It needs `LINK_TOKEN` (Start's `REGAL_LINK_TOKEN`; without it the API isn't there) and both apps on the shared Docker network, see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other).
 
+Start's search asks `GET /api/link/search?q=` (the same token): books whose title, author or series has the text in it, ignoring case, accents and umlauts, at most 6 (the title starting with it first) and how many more there are, each with its authors and series, cover and link.
+
 ## Deploy
 
 ```sh

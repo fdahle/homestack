@@ -107,3 +107,50 @@ test('Termine: a note with a title, then found by its id; gone or trashed ones a
     assert.deepEqual((await (await call(`/api/link/notes?ids=${id}`)).json()).notes, []);
     assert.equal((await call(`/api/link/notes?ids=${Array.from({ length: 51 }, (_, i) => i).join(',')}`)).status, 400);
   }));
+
+test("Start's search: title starts before a word, before inside, before text and labels; archived last, trash never", () =>
+  withApp({}, async (call) => {
+    const later = (n) => `2026-11-${20 + n}T10:00:00.000Z`;
+    notes.sync({
+      changes: [
+        note({ title: 'Rezepte Kuchen', body: 'Mehl, Zucker und **ganz geheime** Zutaten', updated_at: later(1) }),
+        note({ title: 'Kuchenblech', body: '', updated_at: later(2), archived_at: at }),
+        note({ title: 'Omas Kuchen', body: '', updated_at: later(3) }),
+        note({ title: 'Einkauf Samstag', body: 'Butter für den Kuchen', updated_at: later(4) }),
+        note({ title: 'Backen', body: 'x', labels: ['Kuchen'], updated_at: later(5) }),
+        note({ title: 'Kuchen im Müll', body: '', updated_at: later(6), deleted_at: at }),
+        note({ title: '', body: '# Kuchenteig\nlange ruhen lassen', updated_at: later(7) }),
+      ],
+    });
+    const res = await call('/api/link/search?q=kuchen');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const body = await res.json();
+    assert.deepEqual(body.hits.map((n) => n.title), ['Kuchenteig lange ruhen lassen', 'Omas Kuchen', 'Rezepte Kuchen', 'Backen', 'Einkauf Samstag', 'Kuchenblech']);
+    assert.equal(body.more, 0);
+    for (const n of body.hits) {
+      assert.deepEqual(Object.keys(n).sort(), ['detail', 'id', 'path', 'title']);
+      assert.equal(n.path, `/note/${n.id}`);
+    }
+    assert.equal(body.hits[0].detail, '');
+    assert.equal(body.hits[2].detail, 'Mehl, Zucker und ganz geheime Zutaten');
+  }));
+
+test("Start's search ignores case, accents and umlauts, shows 6 and counts the rest, and needs 2 to 100 characters", () =>
+  withApp({}, async (call) => {
+    notes.sync({ changes: [note({ title: 'Straßenbahn', body: 'Linie 3 nach Müllheim' }), note({ title: 'Café', body: '' })] });
+    const titles = async (q) => (await (await call(`/api/link/search?q=${encodeURIComponent(q)}`)).json()).hits.map((n) => n.title);
+    assert.deepEqual(await titles('STRASSE'), ['Straßenbahn']);
+    assert.deepEqual(await titles('mullheim'), ['Straßenbahn']);
+    assert.deepEqual(await titles('cafe'), ['Café']);
+    notes.sync({ changes: Array.from({ length: 9 }, (_, i) => note({ title: `Liste ${i}` })) });
+    const body = await (await call('/api/link/search?q=liste')).json();
+    assert.equal(body.hits.length, 6);
+    assert.equal(body.more, 3);
+    for (const q of ['', '?q=', '?q=k', '?q=%20k%20', `?q=${'x'.repeat(101)}`]) {
+      const res = await call(`/api/link/search${q}`);
+      assert.equal(res.status, 400, q);
+      assert.deepEqual(await res.json(), { error: 'bad_query' });
+    }
+    assert.equal((await call('/api/link/search?q=liste', { authorization: 'Bearer nope' })).status, 401);
+  }));

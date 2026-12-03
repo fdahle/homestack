@@ -20,9 +20,16 @@
 //   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
 //   → { events: [{ id, title, date, time, detail, kind: 'plan' | 'birthday', age?, path }] }
 //   The plans then (detail: who comes, first names) and the birthdays (age: the one they turn).
+//
+//   GET /api/link/search?q=<text>   (Start, its search across the apps; 2 to 100 characters)
+//   → { hits: [{ id, title, detail, path, kind: 'friend' | 'plan' }], more }: friends whose name,
+//   nickname or city has the words (detail: the city) and events whose title has them (detail:
+//   day and time), no case, accents or umlauts (search.js), at most 6; more counts the rest.
+//   Nothing else of a friend: no phone numbers, e-mail, addresses, birthdays or notes.
 
 import { BadRequest } from './kit/errors.js';
 import { linkTokens, mountLink, sameSecret } from './kit/links.js';
+import { searchQuery } from './search.js';
 
 export { sameSecret };
 
@@ -35,8 +42,9 @@ export function range({ from, to } = {}) {
 }
 
 // people: () => the list (store.linkPeople). today: () => the overview (store.linkToday).
-// calendar: (from, to) => plans and birthdays (store.linkCalendar). token: one or more, separated by spaces.
-export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', people, today, calendar }) {
+// calendar: (from, to) => plans and birthdays (store.linkCalendar). search: (q) => the hits
+// (store.linkSearch). token: one or more, separated by spaces.
+export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', people, today, calendar, search }) {
   const tokens = linkTokens(token, { id: 'stammtisch' });
   mountLink(app, '/api/link/people', () => ({ people: people() }), { tokens });
   mountLink(app, '/api/link/today', () => today(), { tokens });
@@ -44,6 +52,13 @@ export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', people
     mountLink(app, '/api/link/calendar', (req) => {
       const { from, to } = range(req.query);
       return calendar(from, to);
+    }, { tokens });
+  }
+  if (search) {
+    mountLink(app, '/api/link/search', (req) => {
+      const q = searchQuery(req.query.q);
+      if (!q) throw new BadRequest('bad_query');
+      return search(q);
     }, { tokens });
   }
 }

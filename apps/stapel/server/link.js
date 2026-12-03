@@ -10,6 +10,14 @@
 //
 //   POST /api/link/done  { id }    marks the issue read → the card again, + undo: { id }
 //   POST /api/link/undo  { undo }  unread again
+//
+//   GET /api/link/search?q=<text>
+//   → { hits: [{ id, title, detail, path, image? }], more }
+//   Start's search over all the apps: the series in your collection by name (id 'series-<id>',
+//   detail: publisher and years, path /series/<id>) and issues by title (id 'issue-<id>', detail:
+//   "series #number", path /issue/<id>, image: the cover if Stapel has one), ignoring case, accents
+//   and umlauts; at most 6, the name starting with q first; more: how many further ones match.
+//   q from 2 to 100 characters, else a 400 (bad_query).
 
 import { BadRequest } from './kit/errors.js';
 import { linkTokens, mountLink, mountLinkAction } from './kit/links.js';
@@ -25,6 +33,12 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '' 
   });
 
   mountLink(app, '/api/link/today', () => card(), { tokens });
+
+  mountLink(app, '/api/link/search', (req) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (q.length < 2 || q.length > 100) throw new BadRequest('bad_query');
+    return store.searchCollection(q);
+  }, { tokens });
 
   const issue = (id) => {
     const found = Number.isInteger(id) && id > 0 ? store.getIssue(id) : null;

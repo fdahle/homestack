@@ -20,8 +20,8 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const app = createApp();
 const auth = createAuth({ users: store.users, cookie: 'regal_session' });
 
-// Start asks for what you're reading (link.js); before the login, the token is the key
-mountLinkApi(app, { books: store.readingNow });
+// Start asks for what you're reading and searches the books (link.js); before the login, the token is the key
+mountLinkApi(app, { books: store.readingNow, search: store.searchBooks });
 
 // Login, logout, /api/me; everything under /api and /covers after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/covers'] });

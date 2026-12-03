@@ -14,6 +14,12 @@
 //   With an area (Start in work mode: "Arbeit"), only the tasks in its lists, like To-do itself
 //   shows them; an area that isn't there is named in area_missing, and all tasks come.
 //
+//   GET /api/link/search?q=<text>   (Start, its search across the apps; 2 to 100 characters)
+//   → { hits: [{ id, title, detail, path }], more }: tasks whose title or note has the words (no
+//   case, accents or umlauts, search.js), at most 6, the open ones before the done ones; more
+//   counts the rest. detail: the list and the date ("Haushalt · 2026-12-04"), "erledigt" first for
+//   a done one. The note itself stays here.
+//
 //   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
 //   → { events: [{ id, title, date, time, detail, path }] }: the open tasks due then (time: due time
 //     or null; detail: the list). With ?area= only that area's, as above.
@@ -32,6 +38,7 @@ import { BadRequest } from './kit/errors.js';
 import { linkTokens, mountLink, mountLinkAction } from './kit/links.js';
 import { localDate } from './db.js';
 import { isRealDate, UUID } from './tasks.js';
+import { search, searchQuery } from './search.js';
 // The same reading of a line and the same repeats as on the devices (the image copies web/src/lib)
 import { parseQuick } from '../web/src/lib/quick.js';
 import { anchored, nextDue } from '../web/src/lib/repeat.js';
@@ -82,6 +89,23 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
   }
 
   mountLink(app, '/api/link/today', (req) => card(req.query.area), { tokens });
+
+  mountLink(app, '/api/link/search', (req) => {
+    const q = searchQuery(req.query.q);
+    if (!q) throw new BadRequest('bad_query');
+    const lists = tasks.listNames();
+    return search(q, tasks.searchable(), {
+      titles: (x) => x.title,
+      other: (x) => [x.note],
+      later: (x) => Boolean(x.done_at),
+      hit: (x) => ({
+        id: x.id,
+        title: x.title,
+        detail: [x.done_at && 'erledigt', lists.get(x.list_id), x.due_date].filter(Boolean).join(' · '),
+        path: `/task/${x.id}`,
+      }),
+    });
+  }, { tokens });
 
   mountLink(app, '/api/link/calendar', (req) => {
     const { from, to } = range(req.query);

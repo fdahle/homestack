@@ -18,8 +18,8 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const app = createApp();
 const auth = createAuth({ users: store.users, cookie: 'checkpoint_session' });
 
-// Start asks for what you're playing (link.js); before the login, the token is the key
-mountLinkApi(app, { games: store.playingNow });
+// Start asks for what you're playing and searches the games (link.js); before the login, the token is the key
+mountLinkApi(app, { games: store.playingNow, search: store.searchGames });
 
 // Login, logout, /api/me; everything under /api and /covers after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/covers'] });

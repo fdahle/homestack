@@ -15,8 +15,9 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const app = createApp();
 const auth = createAuth({ users: store.users, cookie: 'watchlist_session' });
 
-// Start asks for today's episodes with its own token (LINK_TOKEN, link.js), before the login
-mountLinkApi(app, { episodes: () => store.linkToday(store.localDate()) });
+// Start asks for today's episodes and searches the films and series with its own token
+// (LINK_TOKEN, link.js), before the login
+mountLinkApi(app, { episodes: () => store.linkToday(store.localDate()), search: store.searchTitles });
 
 // Login, logout, /api/me; everything under /api and /posters after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/posters'] });

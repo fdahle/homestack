@@ -53,6 +53,8 @@ Films and series end up on their own sides whichever Watcharr they came from, so
 
 [Start](../start/), the home page, asks Watchlist for its *Heute* (`GET /api/link/today`): for each show you follow (watching, or paused or finished while it's still running), the next episode to watch if it aired in the last seven days, or else the next one airing within the coming seven days; at most eight, new ones first. Each opens the show's page here. Watchlist then needs `LINK_TOKEN` (Start's token) and the shared Docker network (see [deploy/](../../deploy/README.md#apps-that-talk-to-each-other)); without it Start simply leaves Watchlist out.
 
+Start's search asks `GET /api/link/search?q=` (the same token): films and series whose title or original title has the text in it, ignoring case, accents and umlauts, at most 6 (the title starting with it first) and how many more there are, each with its year, film or series, poster and link.
+
 ## Deploy
 
 ```sh

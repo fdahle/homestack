@@ -196,6 +196,55 @@ export function playingNow(limit = 8) {
     }));
 }
 
+// --- for Start's search (GET /api/link/search) ---
+
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
+// How well `text` matches the folded query q: 0 it starts with it, 1 a word in it does,
+// 2 it's somewhere in it, null not at all
+function matchRank(text, q) {
+  const t = fold(text);
+  const first = t.indexOf(q);
+  if (first < 0) return null;
+  if (first === 0) return 0;
+  for (let at = first; at >= 0; at = t.indexOf(q, at + 1)) if (!/[\p{L}\p{N}]/u.test(t[at - 1])) return 1;
+  return 2;
+}
+
+// The first `limit` rows (in the app's own order) that match `query`, best first: the name
+// starts with it, a word in it does, it's somewhere in it. name(row), hit(row) → what Start
+// gets. → { hits, more }
+function rankHits(rows, query, { name, hit }, limit = 6) {
+  const q = fold(query).trim();
+  if (!q) return { hits: [], more: 0 };
+  const found = [];
+  for (const row of rows) {
+    const rank = matchRank(name(row), q);
+    if (rank !== null) found.push({ rank, row });
+  }
+  found.sort((a, b) => a.rank - b.rank); // stable: ties keep the app's order
+  return { hits: found.slice(0, limit).map((f) => hit(f.row)), more: Math.max(0, found.length - limit) };
+}
+
+// The statuses as the app names them (web/src/i18n.js, German)
+const STATUS_NAMES = { wishlist: 'Wunschliste', backlog: 'Backlog', playing: 'Spiele ich', finished: 'Durchgespielt', completed: '100 %', dropped: 'Abgebrochen' };
+
+// Games by name, in the library's order (by name). detail: the status and what you played it on.
+export function searchGames(query, limit = 6) {
+  const rows = db.prepare('SELECT id, name, status, played_on, cover_file FROM games ORDER BY name COLLATE NOCASE, id').all();
+  return rankHits(rows, query, {
+    name: (g) => g.name,
+    hit: (g) => ({
+      id: g.id,
+      title: g.name,
+      detail: [STATUS_NAMES[g.status] || g.status, JSON.parse(g.played_on || '[]').join(', ')].filter(Boolean).join(' · '),
+      path: `/game/${g.id}`,
+      ...(g.cover_file ? { image: `/covers/${g.cover_file}` } : {}),
+    }),
+  }, limit);
+}
+
 // Platforms you have played on, most used first (suggestions for "played on")
 export const usedPlatforms = () => db.prepare(`SELECT p.value AS name, COUNT(*) AS n FROM games, json_each(games.played_on) p
   WHERE json_valid(games.played_on) GROUP BY p.value COLLATE NOCASE ORDER BY n DESC, name`).all().map((r) => r.name);

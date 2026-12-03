@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkBlogSettings } from './discover.js';
 import { createUserStore } from './kit/users.js';
-import { isHttpUrl, normalizeUrl, toIsoDate } from './urls.js';
+import { hostOf, isHttpUrl, normalizeUrl, toIsoDate } from './urls.js';
 
 const DATA_DIR = process.env.DATA_DIR || './data';
 mkdirSync(DATA_DIR, { recursive: true });
@@ -324,6 +324,61 @@ export function unreadCounts() {
 export function recentlyRead(limit) {
   return db.prepare(`SELECT a.title, b.name AS blog_name FROM articles a JOIN blogs b ON b.id = a.blog_id
     WHERE a.read_at IS NOT NULL ORDER BY a.read_at DESC LIMIT ?`).all(limit);
+}
+
+// --- for Start's search (link.js) ---
+
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
+// How well `text` matches the folded query q: 0 it starts with it, 1 a word in it does,
+// 2 it's somewhere in it, null not at all
+function matchRank(text, q) {
+  const t = fold(text);
+  const first = t.indexOf(q);
+  if (first < 0) return null;
+  if (first === 0) return 0;
+  for (let at = first; at >= 0; at = t.indexOf(q, at + 1)) if (!/[\p{L}\p{N}]/u.test(t[at - 1])) return 1;
+  return 2;
+}
+
+// The first `limit` rows (in the app's own order) that match `query`, best first: the name
+// starts with it, a word in it does, it's somewhere in it. name(row), hit(row) → what Start
+// gets. → { hits, more }
+function rankHits(rows, query, { name, hit }, limit = 6) {
+  const q = fold(query).trim();
+  if (!q) return { hits: [], more: 0 };
+  const found = [];
+  for (const row of rows) {
+    const rank = matchRank(name(row), q);
+    if (rank !== null) found.push({ rank, row });
+  }
+  found.sort((a, b) => a.rank - b.rank); // stable: ties keep the app's order
+  return { hits: found.slice(0, limit).map((f) => hit(f.row)), more: Math.max(0, found.length - limit) };
+}
+
+// Blogs by name, then posts by title (not the ignored ones): unread before read, then by blog
+// and in reading order. For the same rank a blog comes before a post.
+// id: 'blog-<id>' or 'post-<id>' (the two are numbered apart).
+export function searchAll(query, limit = 6) {
+  const blogs = db.prepare(`SELECT 'blog' AS kind, b.id, b.name, b.url, COUNT(a.id) AS unread
+    FROM blogs b LEFT JOIN articles a ON a.blog_id = b.id AND a.ignored = 0 AND a.read_at IS NULL
+    GROUP BY b.id ORDER BY b.name COLLATE NOCASE, b.id`).all();
+  const posts = db.prepare(`SELECT 'post' AS kind, a.id, a.title AS name, a.url, a.blog_id, a.read_at, b.name AS blog_name
+    FROM articles a JOIN blogs b ON b.id = a.blog_id WHERE a.ignored = 0
+    ORDER BY a.read_at IS NOT NULL, b.name COLLATE NOCASE, a.blog_id, ${CHRONO.replace(/\b(published|id)\b/g, 'a.$1')}`).all();
+  return rankHits([...blogs, ...posts], query, {
+    name: (r) => r.name,
+    hit: (r) => (r.kind === 'blog'
+      ? { id: `blog-${r.id}`, title: r.name, detail: r.unread ? `${r.unread} ungelesen` : hostOf(r.url) || '', path: `/blog/${r.id}` }
+      : {
+        id: `post-${r.id}`,
+        title: r.name,
+        detail: r.read_at ? `${r.blog_name} · gelesen` : r.blog_name,
+        path: `/blog/${r.blog_id}`,
+        ...(isHttpUrl(r.url) ? { url: r.url } : {}),
+      }),
+  }, limit);
 }
 
 // --- suggestions ---

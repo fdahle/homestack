@@ -91,6 +91,8 @@ The very first suggestions appear once about a quarter of your posts have been v
 
 [Start](../start/) asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `BACKLOG_LINK_TOKEN`). It gets the next unread post of the blog you read in last, up to 4 new posts and up to 2 read-later ones (title, blog, date, the post's address), and the counts. A tick there marks a post read (`POST /api/link/done`), with an undo (`/api/link/undo`). nginx answers `/api/link/` from outside with a 404.
 
+Start's search asks `GET /api/link/search?q=` (the same token): blogs by name (with how many posts are unread) and posts by title (with their blog, whether you read them and the post's address; unread ones first), ignoring case, accents and umlauts and leaving out ignored posts; at most 6, the name starting with it first, and how many more there are.
+
 ## Configuration
 
 | Variable | Default | |

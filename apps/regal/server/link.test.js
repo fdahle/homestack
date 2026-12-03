@@ -10,7 +10,7 @@ process.env.DATA_DIR = dataDir;
 const store = await import('./db.js');
 const { mountLinkApi } = await import('./link.js');
 const { createAuth } = await import('./kit/auth.js');
-const { createApp, mountAccount } = await import('./kit/http.js');
+const { createApp, errorHandler, mountAccount } = await import('./kit/http.js');
 
 after(() => {
   store.db.close();
@@ -39,9 +39,10 @@ for (const status of ['want', 'unread', 'read', 'dropped']) store.insertBook({ t
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function start({ token = TOKEN } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, books: store.readingNow });
+  mountLinkApi(app, { token, books: store.readingNow, search: store.searchBooks });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'regal_session' }), users: store.users, protect: ['/api', '/covers'] });
   app.get('/api/books', (req, res) => res.json(store.listBooks()));
+  app.use(errorHandler());
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
@@ -107,4 +108,55 @@ test('the link API sits before the login, and the token opens nothing else', () 
   withApp({}, async (call) => {
     assert.equal((await call('/api/books', { authorization: `Bearer ${TOKEN}` })).status, 401);
     assert.equal((await call('/covers/9-abc.jpg', { authorization: `Bearer ${TOKEN}` })).status, 401);
+  }));
+
+// --- Start's search ---
+
+const search = async (call, q, authorization = `Bearer ${TOKEN}`) => {
+  const res = await call(`/api/link/search${q === undefined ? '' : `?q=${encodeURIComponent(q)}`}`, { authorization });
+  return { status: res.status, body: await res.json() };
+};
+
+test('search: the title starting with it first, then a word in it, then anywhere in it, then author or series', async () => {
+  const inside = store.insertBook({ title: 'Die Entzauberung', authors: ['Max Weber'], status: 'read' });
+  const word = store.insertBook({ title: 'Der Zauberlehrling', authors: ['Johann Wolfgang Goethe'], status: 'want' });
+  const start = store.insertBook({ title: 'Zauberberg', authors: ['Thomas Mann'], status: 'read', cover_file: 'z-1.jpg' });
+  const series = store.insertBook({ title: 'Gevatter Tod', authors: ['Terry Pratchett'], series: 'Zauberer', series_index: 4, status: 'unread' });
+  store.insertBook({ title: 'Ganz was anderes', status: 'want' });
+  await withApp({}, async (call) => {
+    const { status, body } = await search(call, '  ZAUBER ');
+    assert.equal(status, 200);
+    assert.deepEqual(body.hits.map((h) => h.id), [start, word, inside, series]);
+    assert.equal(body.more, 0);
+    assert.deepEqual(body.hits[0], { id: start, title: 'Zauberberg', detail: 'Thomas Mann', path: `/book/${start}`, image: '/covers/z-1.jpg' });
+    assert.deepEqual(body.hits[3], { id: series, title: 'Gevatter Tod', detail: 'Terry Pratchett · Zauberer 4', path: `/book/${series}` });
+  });
+});
+
+test('search: case, accents and umlauts don\'t matter, on either side', async () => {
+  const book = store.insertBook({ title: 'Straßenkarten im Café', authors: ['Jörg Müller'], status: 'want' });
+  await withApp({}, async (call) => {
+    for (const q of ['muller', 'MÜLLER', 'strassenkarten', 'Straßenk', 'cafe', 'CAFÉ']) {
+      assert.deepEqual((await search(call, q)).body.hits.map((h) => h.id), [book], q);
+    }
+  });
+});
+
+test('search: at most 6, and how many more there are', async () => {
+  for (let i = 1; i <= 9; i++) store.insertBook({ title: `Quoppelband ${i}`, status: 'want' });
+  await withApp({}, async (call) => {
+    const { body } = await search(call, 'quoppel');
+    assert.deepEqual(body.hits.map((h) => h.title), [1, 2, 3, 4, 5, 6].map((i) => `Quoppelband ${i}`));
+    assert.equal(body.more, 3);
+    assert.deepEqual((await search(call, 'nichtsdergleichen')).body, { hits: [], more: 0 });
+  });
+});
+
+test('search: no, too short or too long a query is a 400; the token is still the key', () =>
+  withApp({}, async (call) => {
+    for (const q of [undefined, '', 'a', '  b  ', 'x'.repeat(101)]) {
+      assert.deepEqual(await search(call, q), { status: 400, body: { error: 'bad_query' } }, `q: ${q}`);
+    }
+    assert.equal((await search(call, 'x'.repeat(100))).status, 200);
+    assert.equal((await search(call, 'zauber', `Bearer ${'b'.repeat(64)}`)).status, 401);
   }));

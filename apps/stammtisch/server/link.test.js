@@ -28,7 +28,7 @@ const ben = store.createFriend({ name: 'Ben', archived: 1 });
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function start({ token = TOKEN, proxySecret = '' } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, people: store.linkPeople, today: store.linkToday, calendar: store.linkCalendar });
+  mountLinkApi(app, { token, people: store.linkPeople, today: store.linkToday, calendar: store.linkCalendar, search: store.linkSearch });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'stammtisch_session', proxySecret }), users: store.users });
   app.get('/api/friends', (req, res) => res.json(store.listFriends()));
   app.use(errorHandler());
@@ -175,4 +175,57 @@ test('Termine gets plans and birthdays in a range, without anything private; a b
     assert.ok(!JSON.stringify(body).includes('secret notes'));
     assert.ok(!body.events.some((e) => e.title === 'Ben'));
     assert.equal((await call('/api/link/calendar?from=2026-12-31&to=2026-11-01', auth)).status, 400);
+  }));
+
+test("Start's search: friends and plans, title starts before a word, before the city; archived friends last", () =>
+  withApp({}, async (call) => {
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const juergen = store.createFriend({ name: 'Jürgen Müller', city: 'Köln', phone: '+49 151 999888', email: 'j@example.org' });
+    const paula = store.createFriend({ name: 'Paula', city: 'Müllerthal', address: 'Hauptstraße 5' });
+    store.createFriend({ name: 'Müller Otto', archived: 1 });
+    const party = store.createEvent({ title: 'Müllers Party', date: '2026-12-12', time: '20:00', status: 'planned', place: 'Secret place', notes: 'secret notes' }, [juergen]);
+    const fest = store.createEvent({ title: 'Straßenfest', status: 'idea' }, []);
+
+    const res = await call('/api/link/search?q=muller', auth);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const body = await res.json();
+    assert.deepEqual(body.hits.map((x) => [x.kind, x.title]), [['plan', 'Müllers Party'], ['friend', 'Jürgen Müller'], ['friend', 'Paula'], ['friend', 'Müller Otto']]);
+    assert.equal(body.more, 0);
+    assert.deepEqual(body.hits[0], { id: `e${party}`, title: 'Müllers Party', detail: '2026-12-12 20:00', path: `/event/${party}`, kind: 'plan' });
+    assert.deepEqual(body.hits[1], { id: `f${juergen}`, title: 'Jürgen Müller', detail: 'Köln', path: `/friend/${juergen}`, kind: 'friend' });
+    assert.equal(body.hits[2].path, `/friend/${paula}`);
+
+    const fests = await (await call('/api/link/search?q=STRASSE', auth)).json();
+    assert.deepEqual(fests.hits, [{ id: `e${fest}`, title: 'Straßenfest', detail: '', path: `/event/${fest}`, kind: 'plan' }]);
+  }));
+
+test("Start's search finds a friend by nickname, and nothing private leaves: no phone, e-mail, address or birthday", () =>
+  withApp({}, async (call) => {
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const body = await (await call('/api/link/search?q=anni', auth)).json();
+    assert.deepEqual(body.hits, [{ id: `f${anna}`, title: 'Anna Schmidt', detail: 'Hamburg', path: `/friend/${anna}`, kind: 'friend' }]);
+    for (const q of ['muller', 'hamburg', 'schmidt', 'party']) {
+      const text = await (await call(`/api/link/search?q=${q}`, auth)).text();
+      for (const secret of ['1234567', '999888', 'example.org', 'Musterstraße', 'Hauptstraße', '1990', 'Secret place', 'secret notes', 'Uni']) assert.ok(!text.includes(secret), `${q}: ${secret}`);
+      for (const hit of JSON.parse(text).hits) assert.deepEqual(Object.keys(hit).sort(), ['detail', 'id', 'kind', 'path', 'title']);
+    }
+    // Only names, nicknames, cities and titles are searched
+    for (const q of ['1234567', 'example', 'Musterstr', 'secret']) assert.deepEqual(await (await call(`/api/link/search?q=${q}`, auth)).json(), { hits: [], more: 0 }, q);
+  }));
+
+test("Start's search shows 6 and counts the rest, and needs 2 to 100 characters", () =>
+  withApp({}, async (call) => {
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    for (let i = 0; i < 8; i++) store.createEvent({ title: `Kegeln ${i}`, date: `2026-10-0${i + 1}`, status: 'done' }, []);
+    const body = await (await call('/api/link/search?q=kegeln', auth)).json();
+    assert.equal(body.hits.length, 6);
+    assert.equal(body.more, 2);
+    assert.equal(body.hits[0].title, 'Kegeln 7'); // the latest first
+    for (const q of ['', '?q=', '?q=k', '?q=%20k%20', `?q=${'x'.repeat(101)}`]) {
+      const res = await call(`/api/link/search${q}`, auth);
+      assert.equal(res.status, 400, q);
+      assert.deepEqual(await res.json(), { error: 'bad_query' });
+    }
+    assert.equal((await call('/api/link/search?q=kegeln')).status, 401);
   }));
