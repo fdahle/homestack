@@ -24,7 +24,6 @@ import { pickPerson } from '../ui/picker';
 import { setShowsCauses } from '../ui/prefs';
 import { readStored, writeStored } from '../ui/storage';
 import { OverviewView, type TreeTarget } from '../views/overview';
-import { renderPerson } from '../views/person';
 import { treeBar } from '../views/tree-bar';
 import { addMenu, treeMenu } from '../views/tree-menu';
 
@@ -156,7 +155,7 @@ export function welcome(): void {
 }
 
 /** Asks who to compare `person` with, then shows how the two are related. */
-async function pickRelative(person: Person): Promise<void> {
+export async function pickRelative(person: Person): Promise<void> {
   const other = await pickPerson(family, {
     title: t().pickOther(shortName(person)),
     caption,
@@ -318,7 +317,7 @@ function startFamily(): void {
 /**
  * Puts the page `route` names into `view` (the old main.ts show(), nearly unchanged). Returns
  * the title for the browser tab. The pages that are Vue components already (the settings, the
- * dates, the numbers, what is missing, the file, how two are related) are not drawn here: App.vue shows them, and `view` is not there for them.
+ * dates, the numbers, what is missing, the file, a person, how two are related) are not drawn here: App.vue shows them, and `view` is not there for them.
  */
 export function show(route: Route, view: HTMLElement | undefined, gestureHint: (overview: OverviewView) => void): string {
   const title = draw(route, view ?? document.createElement('div'), gestureHint);
@@ -367,14 +366,6 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
   switch (route.kind) {
     case 'person': {
       const { person } = route;
-      view.replaceChildren(
-        renderPerson(family, person, {
-          viewer: viewer(),
-          pickRelative,
-          edit: source.editable ? (someone) => openEditor(someone, editorContext()) : undefined,
-          add: source.editable ? (someone) => openMenu(undefined, t().addMenu, addMenu(family, someone, editorContext())) : undefined,
-        }),
-      );
       return `${displayName(person)} — ${familyTitle()}`;
     }
     case 'relation': {
@@ -531,6 +522,16 @@ export function editorContext(): EditorContext {
     caption,
     fail: (text) => toast(text),
   };
+}
+
+/** The editor for `person` — for whoever may edit. */
+export function editPerson(person: Person): void {
+  openEditor(person, editorContext());
+}
+
+/** What can be added to `person`: relatives, a photo — the same choices as on the tree. */
+export function addToPerson(person: Person): void {
+  openMenu(undefined, t().addMenu, addMenu(family, person, editorContext()));
 }
 
 /** Puts family.md in order: a section per generation, each household together, aligned. */
