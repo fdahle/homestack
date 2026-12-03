@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
-import { createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
+import { bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
 import { BadRequest, cleanGameInput, datesForStatusChange, datesInOrder, STATUSES } from './games.js';
 import { fetchImage, gameDetails, IGDB_ENABLED, IgdbError, isImageId, search } from './igdb.js';
 import { STEAM_ENABLED, STEAM_SYNC_HOURS } from './steam.js';
@@ -15,7 +15,8 @@ import { mountLinkApi } from './link.js';
 const PORT = Number(process.env.PORT || 3069);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
-const app = createApp();
+// A backup to put back may be big: up to 50 MB, read only after the login check
+const app = createApp({ bigBodies: ['/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'checkpoint_session' });
 
 // Start asks for what you're playing and searches the games (link.js); before the login, the token is the key
@@ -208,6 +209,28 @@ app.get('/api/export.json', (req, res) => {
   res.attachment(`checkpoint-${store.localDate()}.json`)
     .json({ app: 'checkpoint', exportedAt: store.now(), ...store.exportAll() });
 });
+
+// A backup put back (db.js, restoreGames). Games from IGDB that came back without a cover get
+// theirs again in the background, one after the other.
+app.post('/api/restore', bigJson('50mb'), route(async (req, res) => {
+  const { games, removedCovers, withoutCover } = store.restoreGames(req.body, STATUSES);
+  await Promise.all(removedCovers.map(removeCover));
+  res.json({ games });
+  if (!IGDB_ENABLED) return;
+  (async () => {
+    for (const gameId of withoutCover) {
+      const game = store.getGame(gameId);
+      if (!game?.igdb_id || game.cover_file) continue;
+      try {
+        const { igdb_cover_id } = await gameDetails(game.igdb_id);
+        store.updateGame(gameId, { igdb_cover_id }, { touch: false });
+        await fetchIgdbCover(gameId);
+      } catch (err) {
+        console.warn(`Cover for game ${gameId} after a restore: ${err.message}`);
+      }
+    }
+  })();
+}));
 
 // --- static files ---
 
