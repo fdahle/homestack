@@ -29,6 +29,7 @@ const APPS = {
   backlog: LAYOUT,
   fernweh: LAYOUT,
   start: LAYOUT,
+  termine: LAYOUT,
   puls: LAYOUT,
   // Stammbaum keeps its own layout (src/, a TypeScript server): it takes the kit's web part only
   stammbaum: { web: 'src/kit', scripts: 'scripts/kit' },

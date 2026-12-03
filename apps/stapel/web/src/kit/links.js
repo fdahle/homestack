@@ -26,6 +26,7 @@ export const APPS = {
   stammtisch: { name: 'Stammtisch', color: '#b2482a' },
   stapel: { name: 'Stapel', color: '#2f5fa8' },
   start: { name: 'Start', color: '#41464f' },
+  termine: { name: 'Termine', color: '#1b5e8a' },
   todo: { name: 'To-do', color: '#b02058' },
   watchlist: { name: 'Watchlist', color: '#14787a' },
 };
