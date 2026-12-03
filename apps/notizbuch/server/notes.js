@@ -232,6 +232,8 @@ export function createNoteStore(db) {
 
   const liveAreas = () => db.prepare('SELECT * FROM areas WHERE purged = 0 AND deleted_at IS NULL ORDER BY position, name').all().map(areaOut);
   // Pinned notes on the main list (not archived, not in the trash), the last changed first
+  // Notes by id, as devices get them (Termine asks for the notes of its meetings); missing ones left out
+  const notesById = (ids) => ids.map((id) => getNote(String(id))).filter((n) => n && !n.purged).map(noteOut);
   const pinnedNotes = () => db.prepare('SELECT * FROM notes WHERE purged = 0 AND pinned = 1 AND archived_at IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC').all().map(noteOut);
 
   // Notes made on the server: the same checks as a device's, and the devices get them with
@@ -241,7 +243,7 @@ export function createNoteStore(db) {
     if (answer.rejected.length) throw new BadRequest(answer.rejected[0].error);
   }
 
-  return { sync, checkUpload, addFile, fileFor, emptyOldTrash, notesForExport, getNote, liveAreas, pinnedNotes, write };
+  return { sync, checkUpload, addFile, fileFor, emptyOldTrash, notesForExport, getNote, liveAreas, pinnedNotes, notesById, write };
 }
 
 // --- checking what devices send ---

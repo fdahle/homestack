@@ -11,6 +11,7 @@ Self-hosted notes that work offline. Write on the phone in the train, on the lap
 - **Offline first.** The app itself and all notes are on the device. Changes made offline wait and are sent when the device is back online; the cloud in the top bar shows how many are waiting.
 - **Als Aufgabe**: with [To-do](../todo/) on the same server (`HOMESTACK_APPS`, see [kit](../../kit/README.md#the-other-apps)), a note becomes a task, its checklist the subtasks, and goes to the archive. A task from To-do comes the other way as a note.
 - **On Start**: the home page ([Start](../start/)) shows your pinned notes on its *Heute* and has a field for a new note. It asks `GET /api/link/today` server to server with its own token (`LINK_TOKEN`, or the one from `HOMESTACK_LINK_SECRET`) and gets at most 6 pinned notes: title, the start of the text, the checklist's ticks, the colour and a link to the note; no pictures or files. In Start's work mode it asks with `?area=Arbeit` (whichever area you set there) and gets only the notes with that area's labels. A note from Start's field (`POST /api/link/note`) gets the area's first label and reaches your devices with their next sync.
+- **Notes on meetings**: [Termine](../termine/), the calendar, makes a note for a meeting the same way (`POST /api/link/note` with a title; the answer has the new note's id) and later asks `GET /api/link/notes?ids=…` for the titles, the start of the text and whether they're still there (not in the trash).
 - **Share into Notizbuch** from other apps on the phone (once it's installed to the home screen), and **export** everything as Markdown files in a ZIP.
 - **Import from Google Keep:** pick the ZIP from Google Takeout in the settings. Text, checklists, labels, colours, pinned, archive and pictures come along (Keep's trash doesn't). It runs on the device, offline too; each Keep note always gets the same id, so importing again only adds what's new.
 - On a computer a sidebar like Keep's: the area switch, notes, archive and trash, the labels, and a note opens on top of the list. On the phone the area switch and the labels sit above the notes. German and English interface.
@@ -47,7 +48,7 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `AUTH_PROXY_USERS` | – | Behind Authelia: who may come in (e.g. `felix`; or `HOMESTACK_AUTH_PROXY_USERS` in `homestack.env`) |
 | `MAX_FILE_MB` | 25 | The largest file you can attach (nginx's `client_max_body_size` must allow it) |
 | `MAX_USER_MB` | 2048 | Storage limit for all attached files together |
-| `LINK_TOKEN` | – | Start's token for its overview (with `HOMESTACK_LINK_SECRET` in `homestack.env`: not needed). Unset: the link routes answer 404 |
+| `LINK_TOKEN` | – | Start's and Termine's tokens (separated by spaces) for the overview and meeting notes (with `HOMESTACK_LINK_SECRET` in `homestack.env`: not needed). Unset: the link routes answer 404 |
 | `TRASH_DAYS` | 30 | Days before a note in the trash is deleted for good (0: never) |
 | `PORT` | 3070 | |
 | `DATA_DIR` | `/data` | Where `notizbuch.db` and `files/` live |

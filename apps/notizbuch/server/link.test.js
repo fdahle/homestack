@@ -80,9 +80,10 @@ test('Start adds a note, with the area\'s first label', () =>
   withApp({}, async (call) => {
     const a = await call.post('/api/link/note', { text: 'Idee für die Retro', area: 'Arbeit' });
     assert.equal(a.status, 200);
-    assert.deepEqual(a.body.added, { label: 'Projekt' });
+    assert.equal(a.body.added.label, 'Projekt');
+    assert.equal(a.body.added.path, `/note/${a.body.added.id}`);
     const b = await call.post('/api/link/note', { text: 'Ohne Bereich' });
-    assert.deepEqual(b.body.added, { label: null });
+    assert.equal(b.body.added.label, null);
     const all = notes.notesForExport();
     assert.deepEqual(all.find((n) => n.body === 'Idee für die Retro').labels, ['Projekt']);
     for (const text of ['', '  ', 7]) assert.equal((await call.post('/api/link/note', { text })).body.error, 'bad_text');
@@ -95,3 +96,14 @@ test('snippet and checks', () => {
   assert.equal(checks('kein\ntext'), null);
   assert.deepEqual(checks('* [X] a\n  - [ ] b'), { done: 1, total: 2 });
 });
+
+test('Termine: a note with a title, then found by its id; gone or trashed ones are left out', () =>
+  withApp({}, async (call) => {
+    const made = await call.post('/api/link/note', { text: '## Agenda\n- [ ] Punkt', title: 'Team-Meeting · 3. Dez.', area: 'Arbeit' });
+    const id = made.body.added.id;
+    const found = await (await call(`/api/link/notes?ids=${id},nope`)).json();
+    assert.deepEqual(found.notes.map((n) => [n.title, n.snippet, n.checks.total, n.path]), [['Team-Meeting · 3. Dez.', 'Agenda Punkt', 1, `/note/${id}`]]);
+    notes.sync({ changes: [{ kind: 'note', id, base_seq: 0, patch: { deleted_at: new Date().toISOString() } }] });
+    assert.deepEqual((await (await call(`/api/link/notes?ids=${id}`)).json()).notes, []);
+    assert.equal((await call(`/api/link/notes?ids=${Array.from({ length: 51 }, (_, i) => i).join(',')}`)).status, 400);
+  }));

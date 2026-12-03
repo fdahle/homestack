@@ -11,8 +11,11 @@
 //   one of its labels, as Notizbuch shows them with that area picked; an area that isn't there
 //   is named in area_missing, and all pinned notes come. Pictures and files stay here.
 //
-//   POST /api/link/note  { text, area? }  a new note with that text, and the area's first label
-//   → the card above again, + added: { label }
+//   POST /api/link/note  { text, title?, area? }  a new note with that text (and title), and the
+//   area's first label → the card above again, + added: { id, label, path }
+//
+//   GET /api/link/notes?ids=<id>,<id>   (Termine, the notes of its meetings; at most 50)
+//   → { notes: [{ id, title, snippet, checks, archived, path }] }; notes in the trash or gone are left out
 
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
@@ -76,9 +79,21 @@ export function mountLinkApi(app, { notes, token = process.env.LINK_TOKEN || '' 
     const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
     if (!text || text.length > MAX_TEXT) throw new BadRequest('bad_text');
     // With an area, its first label, like a new note on a device with that area shown
+    const title = typeof req.body.title === 'string' ? req.body.title.trim().slice(0, 300) : '';
     const label = areaNamed(req.body.area)?.members[0] ?? null;
     const at = new Date().toISOString();
-    notes.write([{ kind: 'note', id: randomUUID(), patch: { title: '', body: text, labels: label ? [label] : [], created_at: at, updated_at: at } }]);
-    return { ...card(req.body.area), added: { label } };
+    const id = randomUUID();
+    notes.write([{ kind: 'note', id, patch: { title, body: text, labels: label ? [label] : [], created_at: at, updated_at: at } }]);
+    return { ...card(req.body.area), added: { id, label, path: `/note/${id}` } };
+  }, { tokens });
+
+  mountLink(app, '/api/link/notes', (req) => {
+    const ids = String(req.query.ids || '').split(',').map((id) => id.trim()).filter(Boolean);
+    if (ids.length > 50) throw new BadRequest('too_many');
+    return {
+      notes: notes.notesById(ids).filter((n) => !n.deleted_at).map((n) => ({
+        id: n.id, title: n.title, snippet: snippet(n.body), checks: checks(n.body), archived: Boolean(n.archived_at), path: `/note/${n.id}`,
+      })),
+    };
   }, { tokens });
 }
