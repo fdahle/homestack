@@ -22,7 +22,8 @@ const day = (iso, today) => (iso ? relativeDay(iso, today) : '');
 const areaNote = (data) => (typeof data.area_missing === 'string' ? t('today.areaMissing', { area: data.area_missing }) : '');
 
 const BUILD = {
-  // Today's appointments still to come, then tomorrow's (Termine's calendars, for the mode)
+  // Today's appointments still to come, then tomorrow's (Termine's calendars, for the mode).
+  // A meeting opens its call; the rest open in Termine on that day (path; older Termines send none)
   termine(data, base, today) {
     const time = (stamp) => (stamp.length > 10 ? stamp.slice(11, 16) : '');
     const rows = list(data.events).map((e) => {
@@ -34,7 +35,7 @@ const BUILD = {
         title: e.title,
         detail: e.location || '',
         when: on === today ? span : `${day(on, today)}, ${span}`,
-        href: outside(e.meeting) || base,
+        href: outside(e.meeting) || link(base, e.path) || base,
         icon: e.meeting ? 'video' : 'calendar',
       };
     });

@@ -7,7 +7,7 @@ The home page for the homestack apps: every app you run as a big icon, and under
 - **Customise** (the pencil next to the switch): the order of the app tiles and of the cards, and which show, for the mode you're in. Arrows and the eye work on the phone; on a computer you can drag the rows too. Saved on Start's server, so phone and laptop look the same.
 - **All your apps in one place.** The ones listed in `HOMESTACK_APPS` (in `homestack.env`, like the app switcher in every app), each opening in a new tab. On a phone, put Start on the home screen and it's the one icon you need; each app opens as its own installed app, if you installed it.
 - **Heute**, fetched fresh from the apps each time you open the page (and when you come back to it after a few minutes):
-  - **Termine:** your appointments still to come today and tomorrow's, from your calendars, for the mode (work mode: only work calendars). The row opens the meeting link if there is one.
+  - **Termine:** your appointments still to come today and tomorrow's, from your calendars and your own, for the mode (work mode: only the work side). The row opens the meeting link if there is one, otherwise the appointment in Termine.
   - **To-do:** what's overdue and due today, most important first, with how many there are in all. Tick a task off right there (with an undo).
   - **Notizbuch:** your pinned notes, with the start of the text and how much of the checklist is ticked.
   - **Stammtisch:** plans for the next two weeks, and whose birthday is coming up (with the age they turn). The gift next to a birthday puts "Geschenk für Anna" into To-do, due three days before and about her (so it shows on her page in Stammtisch too); a second tap doesn't add it again.
