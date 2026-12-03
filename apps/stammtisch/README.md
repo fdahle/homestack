@@ -86,6 +86,10 @@ Stammtisch asks for the tasks of the To-do account with the same name as yours h
 
 The home page ([Start](../start/)) shows what's coming up with friends on its *Heute*. It asks `GET /api/link/today` with its own token, next to the others in `LINK_TOKEN`, over the same Docker network, and gets the plans and birthdays of the next 14 days, 8 of each: a plan's title, day, time and who comes (first names), a birthday's name, day and the age they turn (not the birth date), and for each a link into Stammtisch. No places, notes or contact details.
 
+## Termine
+
+The calendar ([Termine](../termine/)) asks `GET /api/link/calendar?from=…&to=…` (at most 120 days) the same way and gets the plans and birthdays in those days, with the same few fields as Start: no places, notes, contact details or birth dates.
+
 ## Configuration
 
 | Variable | Default | |
@@ -98,7 +102,7 @@ The home page ([Start](../start/)) shows what's coming up with friends on its *H
 | `TZ` | `Europe/Berlin` | Decides what "today" is |
 | `AUTH_PROXY_SECRET` | – | Log in through Authelia instead of Stammtisch's own account (see the [design kit](../../kit/README.md#login)) |
 | `AUTH_PROXY_USERS` | – | Behind Authelia: the logins that may come in, comma-separated (`felix`); nobody else, even if a rule there is too wide |
-| `LINK_TOKEN` | – | The secrets of the apps that may ask Stammtisch (Fernweh, To-do: `STAMMTISCH_LINK_TOKEN` there; Start), separated by spaces; unset = no API |
+| `LINK_TOKEN` | – | The secrets of the apps that may ask Stammtisch (Fernweh, To-do: `STAMMTISCH_LINK_TOKEN` there; Start, Termine), separated by spaces; unset = no API |
 | `TODO_URL` / `TODO_LINK_TOKEN` / `TODO_USER` | – | To-do on the Docker network and a token in its `LINK_TOKEN`, for a friend's tasks; the To-do account (default: your name here) |
 | `FERNWEH_URL` | – | Fernweh's address, for the *Auf der Karte* link on a friend's page; unset = its address in `HOMESTACK_APPS`, or no link |
 

@@ -10,7 +10,7 @@ process.env.DATA_DIR = dataDir;
 const store = await import('./db.js');
 const { mountLinkApi } = await import('./link.js');
 const { createAuth } = await import('./kit/auth.js');
-const { createApp, mountAccount } = await import('./kit/http.js');
+const { createApp, errorHandler, mountAccount } = await import('./kit/http.js');
 
 after(() => {
   store.db.close();
@@ -28,9 +28,10 @@ const ben = store.createFriend({ name: 'Ben', archived: 1 });
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function start({ token = TOKEN, proxySecret = '' } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, people: store.linkPeople, today: store.linkToday });
+  mountLinkApi(app, { token, people: store.linkPeople, today: store.linkToday, calendar: store.linkCalendar });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'stammtisch_session', proxySecret }), users: store.users });
   app.get('/api/friends', (req, res) => res.json(store.listFriends()));
+  app.use(errorHandler());
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
@@ -161,4 +162,17 @@ test('the overview over HTTP: the right token, only the fields Start shows', () 
 test('without LINK_TOKEN the overview is not there either', () =>
   withApp({ token: '' }, async (call) => {
     assert.equal((await call('/api/link/today', { authorization: `Bearer ${TOKEN}` })).status, 404);
+  }));
+
+test('Termine gets plans and birthdays in a range, without anything private; a bad range is refused', () =>
+  withApp({}, async (call) => {
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const body = await (await call('/api/link/calendar?from=2026-11-01&to=2026-12-31', auth)).json();
+    const birthday = body.events.find((e) => e.kind === 'birthday' && e.title === 'Anna Schmidt');
+    assert.equal(birthday.date, '2026-11-20');
+    assert.equal(birthday.age, 36);
+    assert.ok(body.events.every((e) => e.date >= '2026-11-01' && e.date <= '2026-12-31'));
+    assert.ok(!JSON.stringify(body).includes('secret notes'));
+    assert.ok(!body.events.some((e) => e.title === 'Ben'));
+    assert.equal((await call('/api/link/calendar?from=2026-12-31&to=2026-11-01', auth)).status, 400);
   }));

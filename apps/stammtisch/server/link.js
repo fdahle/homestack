@@ -16,15 +16,34 @@
 // Plans and birthdays of the next 14 days, 8 of each (store.linkToday). For a birthday only
 // the day and the age they turn leave Stammtisch, not the birth date; people are first names.
 // path opens the event or the friend in Stammtisch.
+//
+//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
+//   → { events: [{ id, title, date, time, detail, kind: 'plan' | 'birthday', age?, path }] }
+//   The plans then (detail: who comes, first names) and the birthdays (age: the one they turn).
 
+import { BadRequest } from './kit/errors.js';
 import { linkTokens, mountLink, sameSecret } from './kit/links.js';
 
 export { sameSecret };
 
+// ?from=…&to=… for the calendar: real days, `to` not before `from`, at most 120 days apart
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function range({ from, to } = {}) {
+  const ok = (d) => typeof d === 'string' && DAY_RE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+  if (!ok(from) || !ok(to) || to < from || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 120 * 86_400_000) throw new BadRequest('bad_range');
+  return { from, to };
+}
+
 // people: () => the list (store.linkPeople). today: () => the overview (store.linkToday).
-// token: one or more, separated by spaces.
-export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', people, today }) {
+// calendar: (from, to) => plans and birthdays (store.linkCalendar). token: one or more, separated by spaces.
+export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', people, today, calendar }) {
   const tokens = linkTokens(token, { id: 'stammtisch' });
   mountLink(app, '/api/link/people', () => ({ people: people() }), { tokens });
   mountLink(app, '/api/link/today', () => today(), { tokens });
+  if (calendar) {
+    mountLink(app, '/api/link/calendar', (req) => {
+      const { from, to } = range(req.query);
+      return calendar(from, to);
+    }, { tokens });
+  }
 }

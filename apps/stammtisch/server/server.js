@@ -63,7 +63,7 @@ app.get('/ics/:file', (req, res) => {
 });
 
 // Fernweh and To-do ask for your friends, Start for the next two weeks, each with its own token (server/link.js)
-mountLinkApi(app, { people: store.linkPeople, today: store.linkToday });
+mountLinkApi(app, { people: store.linkPeople, today: store.linkToday, calendar: store.linkCalendar });
 
 // Login, logout, /api/me; everything under /api and /photos after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/photos'] });

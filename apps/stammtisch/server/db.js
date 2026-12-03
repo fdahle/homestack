@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createUserStore } from './kit/users.js';
-import { addDays, upcomingBirthdays } from './friends.js';
+import { addDays, daysBetween, upcomingBirthdays } from './friends.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
 export const PHOTO_DIR = join(DATA_DIR, 'photos');
@@ -390,6 +390,17 @@ export function linkToday(today = localDate(), days = 14) {
   const birthdays = upcomingBirthdays(friends, today, days).slice(0, 8)
     .map((b) => ({ id: b.friend.id, name: b.friend.name, date: b.date, age: b.age, path: `/friend/${b.friend.id}` }));
   return { events, birthdays };
+}
+
+// For Termine (server/link.js, /api/link/calendar): plans and birthdays between `from` and `to`,
+// with the same few fields as linkToday (no places, notes or birth dates)
+export function linkCalendar(from, to) {
+  const events = withFriends(db.prepare("SELECT id, title, date, time FROM events WHERE status = 'planned' AND date >= ? AND date <= ? ORDER BY date, time IS NOT NULL, time, id LIMIT 300").all(from, to))
+    .map((e) => ({ id: `e${e.id}`, title: e.title, date: e.date, time: e.time || null, detail: e.friends.map(firstName).join(', '), kind: 'plan', path: `/event/${e.id}` }));
+  const friends = db.prepare('SELECT id, name, birthday, archived FROM friends WHERE birthday IS NOT NULL').all();
+  const birthdays = upcomingBirthdays(friends, from, daysBetween(from, to))
+    .map((b) => ({ id: `b${b.friend.id}`, title: b.friend.name, date: b.date, time: null, detail: '', age: b.age, kind: 'birthday', path: `/friend/${b.friend.id}` }));
+  return { events: [...events, ...birthdays] };
 }
 
 // Plans on a day, for the reminder the day before
