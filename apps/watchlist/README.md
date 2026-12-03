@@ -10,7 +10,7 @@ A self-hosted log of the films and series you watch: what's on your watchlist, w
 - **What's still unwatched at a glance** (optional, in the settings, per device): under *Alle* the films you haven't seen and the series you aren't up to date with are grey and pale until you point at them.
 - **Stats** per side: films seen and how often, hours watched, per year, genres, countries, decades, directors, your ratings and top-rated; for series also episodes per year and where the hours went.
 - **Where to stream it** (subscription, free, rent, buy) for the country you pick in the settings, from JustWatch through TMDB.
-- A one-time import from Watcharr (on the server), your own poster photos, German and English interface, JSON export, installable on the phone's home screen.
+- A one-time import from Watcharr (on the server), your own poster photos, German and English interface, JSON export and restore, installable on the phone's home screen.
 
 ## TMDB
 
@@ -67,6 +67,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 **Update:** `docker compose up -d --build`. The data lives in the `watchlist-data` volume (`watchlist.db` plus `posters/`).
 
 **Backup:** back up `watchlist.db` with `sqlite3 watchlist.db ".backup …"`, along with the `posters/` folder from the volume.
+
+**Restore from the app:** *Sicherung zurückholen* in the settings takes a file from *Export* (`POST /api/restore`) and **replaces** the films and series: afterwards they are exactly the file's, with the same ids (Start links to them), with how often you watched each film and which episodes you saw; titles not in the file are deleted. A title that is still the same one (the same TMDB title, or one entered by hand with the same name) keeps its poster and episode list. The others come back with only the episodes you saw, and with TMDB set up (`TMDB_TOKEN` or `TMDB_API_KEY`) they fetch their poster and episodes again in the background. A file of another app or a damaged one is turned away before anything changes.
 
 ## Configuration
 

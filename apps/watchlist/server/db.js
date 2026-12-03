@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { broken, checkBackup, cleanRow, columnsOf, listOf, replaceRows, restoring } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
 import { byEpisode, isEnded, nextEpisode, shuffleSeed, summary } from './progress.js';
 
@@ -197,10 +198,11 @@ function table(name, columns, jsonColumns) {
 
 // --- films ---
 
+const FILM_JSON = ['genres', 'cast_names', 'countries', 'providers'];
 const films = table('films', [
   'tmdb_id', 'title', 'original_title', 'tagline', 'overview', 'release_date', 'runtime', 'genres', 'director', 'cast_names',
   'countries', 'tmdb_poster', 'poster_file', 'poster_source', 'providers', 'providers_at', 'status', 'rating', 'notes',
-], ['genres', 'cast_names', 'countries', 'providers']);
+], FILM_JSON);
 
 export const insertFilm = films.insert;
 export const updateFilm = films.update;
@@ -240,11 +242,12 @@ export const touchFilm = (id) => db.prepare('UPDATE films SET updated_at = ? WHE
 
 // --- series ---
 
+const SERIES_JSON = ['genres', 'networks', 'cast_names', 'countries', 'seasons', 'providers'];
 const seriesTable = table('series', [
   'tmdb_id', 'title', 'original_title', 'tagline', 'overview', 'first_air_date', 'last_air_date', 'tmdb_status', 'genres', 'creators',
   'networks', 'cast_names', 'countries', 'episode_runtime', 'seasons', 'next_air_date', 'tmdb_poster', 'poster_file', 'poster_source',
   'providers', 'providers_at', 'status', 'rating', 'notes', 'refreshed_at', 'overviews_at', 'shuffle', 'spoilers',
-], ['genres', 'networks', 'cast_names', 'countries', 'seasons', 'providers']);
+], SERIES_JSON);
 
 export const insertSeries = seriesTable.insert;
 export const updateSeries = seriesTable.update;
@@ -497,3 +500,63 @@ export const exportAll = () => ({
       watched: episodesOf(s.id).filter((e) => e.watched).sort(byEpisode).map((e) => ({ season: e.season, episode: e.number, on: e.watched_on })),
     })),
 });
+
+// POST /api/restore: a file from exportAll put back. Afterwards the films and series are exactly
+// the file's, with its ids (Start links to them), how often you watched each film and which
+// episodes you saw. A title that is still the same one here (the same TMDB title, or by hand
+// with the same name) keeps its poster and its episode list; the others come back without, for
+// the server to fetch from TMDB. statuses: { films, series } (titles.js), partialDate: its check.
+// → { films, series, removedPosters, fetch: [{ mode, id }] (from TMDB, without a poster or episodes) }
+export function restoreAll(data, { statuses, isPartialDate }) {
+  checkBackup(data, 'watchlist');
+  const same = (old, row) => (old.tmdb_id ?? null) === (row.tmdb_id ?? null) && (old.tmdb_id != null || old.title === row.title);
+  const date = (v) => v === null || (typeof v === 'string' && isPartialDate(v));
+  const rowsOf = (key, jsonColumns, allowed) => {
+    const columns = columnsOf(db, key);
+    return listOf(data, key).map((item, i) => {
+      const { poster_file, poster_source, tmdb_poster, ...rest } = item;
+      const row = cleanRow(columns, key, rest, i, { json: jsonColumns });
+      const bad = (what) => broken(`${key} ${i + 1}: ${what}`);
+      if (row.status !== undefined && !allowed.includes(row.status)) throw bad('status');
+      if (row.rating != null && !(row.rating >= 1 && row.rating <= 10)) throw bad('rating');
+      return row;
+    });
+  };
+  const films = rowsOf('films', FILM_JSON, statuses.films);
+  const series = rowsOf('series', SERIES_JSON, statuses.series);
+  // How often each film was watched, and which episodes were seen
+  const watches = listOf(data, 'films').map((f, i) => {
+    const list = f.watches ?? [];
+    if (!Array.isArray(list) || !list.every(date)) throw broken(`films ${i + 1}: watches`);
+    return list;
+  });
+  const seen = listOf(data, 'series').map((s, i) => {
+    const list = s.watched ?? [];
+    const episode = (e) => e && Number.isSafeInteger(e.season) && e.season >= 0 && Number.isSafeInteger(e.episode) && e.episode >= 0 && (e.on == null || date(e.on));
+    if (!Array.isArray(list) || !list.every(episode)) throw broken(`series ${i + 1}: watched`);
+    return list;
+  });
+  const result = restoring(db, () => {
+    const f = replaceRows(db, 'films', films, { same });
+    const s = replaceRows(db, 'series', series, { same });
+    const addWatch = db.prepare('INSERT INTO film_watches (film_id, watched_on, created_at) VALUES (?, ?, ?)');
+    films.forEach((film, i) => {
+      db.prepare('DELETE FROM film_watches WHERE film_id = ?').run(film.id);
+      for (const on of watches[i]) addWatch.run(film.id, on, now());
+    });
+    const tick = db.prepare(`INSERT INTO episodes (series_id, season, number, watched, watched_on) VALUES (?, ?, ?, 1, ?)
+      ON CONFLICT (series_id, season, number) DO UPDATE SET watched = 1, watched_on = excluded.watched_on`);
+    series.forEach((show, i) => {
+      db.prepare('UPDATE episodes SET watched = 0, watched_on = NULL WHERE series_id = ?').run(show.id);
+      for (const e of seen[i]) tick.run(show.id, e.season, e.episode, e.on ?? null);
+    });
+    return { f, s };
+  });
+  const fromTmdb = (mode, rows, added) => rows.filter((r) => r.tmdb_id != null && added.has(r.id)).map((r) => ({ mode, id: r.id }));
+  return {
+    films: films.length,
+    series: series.length,
+    removedPosters: [...result.f.removed, ...result.s.removed].map((r) => r.poster_file).filter(Boolean),
+    fetch: [...fromTmdb('films', films, result.f.added), ...fromTmdb('series', series, result.s.added)],
+  };
+}
