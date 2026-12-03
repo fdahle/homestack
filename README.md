@@ -53,7 +53,7 @@ So that every app runs, deploys and gets maintained the same way:
 - **Server:** `GET /healthz` answers without a login (Docker's health check); `node:24-alpine`, the server runs as the user `node`, data in the volume `/data`, the port only on `127.0.0.1`.
 - **Offline apps** (Notizbuch, To-do) keep everything on the device and sync through the kit (`offline.js`, `sync.js`).
 
-Exceptions, on purpose: **Fernweh** (its own full-screen map instead of the kit's pages, `shared/` for what server and frontend both use, and its database in `./data` rather than a Docker volume), **Stammbaum** (TypeScript; the kit's colours and a Vue frame like the others, its pages still drawn by its own code; no login of its own: it sits behind Authelia).
+Exceptions, on purpose: **Fernweh** (its own full-screen map instead of the kit's pages, `shared/` for what server and frontend both use, and its database in `./data` rather than a Docker volume), **Stammbaum** (TypeScript, Vue pages on the kit's colours, the tree itself drawn by its own code; a small Node server of its own instead of Express; no login of its own: it sits behind Authelia).
 
 ## Trying them on your computer
 
