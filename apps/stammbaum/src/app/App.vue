@@ -15,6 +15,7 @@ import AppBar from './AppBar.vue';
 import SearchBox from './SearchBox.vue';
 import SettingsPage from './SettingsPage.vue';
 import DatesView from '../views/DatesView.vue';
+import StatsView from '../views/StatsView.vue';
 import SIcon from './SIcon.vue';
 import { dismissWarnings, familyTitle, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
 
@@ -37,7 +38,7 @@ const view = ref<HTMLElement>();
 /** Where the pages not yet in Vue are drawn. */
 const legacy = ref<HTMLElement>();
 /** The pages that are Vue components: App draws them itself. */
-const VUE_PAGES = ['dates', 'settings'];
+const VUE_PAGES = ['dates', 'stats', 'settings'];
 /** The address last put on screen, to tell a new page from the same one again. */
 let rendered: string | undefined;
 
@@ -152,6 +153,7 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
       <AppBar class="phone-only" :back="!['tree', 'dates', 'stats'].includes(kind)" :settings-open="kind === 'settings'" />
       <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus">
         <DatesView v-if="kind === 'dates'" :key="state.hash" />
+        <StatsView v-else-if="kind === 'stats'" :key="state.hash" />
         <div v-else ref="legacy" class="legacy-page"></div>
       </main>
       <main v-if="kind === 'settings'" class="view">

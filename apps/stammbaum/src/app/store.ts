@@ -17,7 +17,6 @@ import { duplicates, gaps } from '../missing';
 import type { Person } from '../parser/types';
 import type { Edit } from '../parser/write';
 import { PhotosFull, SaveConflict, UnsupportedImage, type FamilySource } from '../source/types';
-import { familyStats } from '../stats';
 import { navigate } from '../ui/back';
 import { displayName, nameStandIns, shortName, today } from '../ui/format';
 import { icon } from '../ui/icons';
@@ -30,7 +29,6 @@ import { OverviewView, type TreeTarget } from '../views/overview';
 import { renderPerson } from '../views/person';
 import { renderRelation, route as relationRoute } from '../views/relation';
 import { renderSource } from '../views/source';
-import { renderStats } from '../views/stats';
 import { treeBar } from '../views/tree-bar';
 import { addMenu, treeMenu } from '../views/tree-menu';
 
@@ -312,7 +310,7 @@ function startFamily(): void {
 /**
  * Puts the page `route` names into `view` (the old main.ts show(), nearly unchanged). Returns
  * the title for the browser tab. The pages that are Vue components already (the settings, the
- * dates) are not drawn here: App.vue shows them, and `view` is not there for them.
+ * dates, the numbers) are not drawn here: App.vue shows them, and `view` is not there for them.
  */
 export function show(route: Route, view: HTMLElement | undefined, gestureHint: (overview: OverviewView) => void): string {
   const title = draw(route, view ?? document.createElement('div'), gestureHint);
@@ -387,7 +385,6 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
     case 'dates':
       return `${t().datesTitle} — ${familyTitle()}`;
     case 'stats':
-      view.replaceChildren(renderStats(familyStats(family, today())));
       return `${t().stats} — ${familyTitle()}`;
     case 'missing':
       // The page lists the file's warnings itself.
