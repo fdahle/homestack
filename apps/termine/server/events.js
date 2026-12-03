@@ -1,9 +1,11 @@
-// The events of a range, from your calendars and from the homestack apps, for a mode:
-//   'all' everything, 'private' / 'work' the calendars of that kind and the apps set to it (or both).
+// The events of a range, from your calendars, your own appointments and the homestack apps,
+// for a mode: 'all' everything, 'private' / 'work' the calendars and own appointments of that
+// kind and the apps set to it (or both).
 //
-//   → { events: [event], sources: [{ type: 'feed' | 'app', id, name, color?, kind, error? }] }
+//   → { events: [event], sources: [{ type: 'feed' | 'own' | 'app', id, name, color?, kind, error? }] }
 //   event: { uid, title, start, end, all_day, location, description, url, meeting,
-//            source: { type, id }, kind?, detail?, path? }
+//            source: { type, id }, kind?, detail?, path?, repeat? }
+//   An own appointment: source { type: 'own', id: its id }, uid 'own-<id>#<start>'; repeat: how it repeats.
 //   An app's entry: path is the app's own (the page puts its address in front); kind says what it
 //   is (task, plan, birthday, anniversary, trip, place), detail a line under the title.
 //
@@ -11,7 +13,8 @@
 // one that doesn't answer is named with error: 'unreachable', the rest still come.
 
 import { askLink, linkTarget } from './kit/links.js';
-import { SOURCES } from './db.js';
+import { KINDS, SOURCES } from './db.js';
+import { ownId } from './own.js';
 
 const NAMES = { todo: 'To-do', stammtisch: 'Stammtisch', stammbaum: 'Stammbaum', fernweh: 'Fernweh' };
 
@@ -58,8 +61,9 @@ function fromApp(app, e) {
   };
 }
 
-// from, to: 'YYYY-MM-DD', both included
-export async function eventsBetween({ store, feeds, targets, from, to, mode = 'all', fetch, timeoutMs = 5000 }) {
+// from, to: 'YYYY-MM-DD', both included. own: own.js's createOwn() (without it, no own
+// appointments). appFrom / appTo: a shorter range for the apps (they answer 120 days at most).
+export async function eventsBetween({ store, feeds, own, targets, from, to, appFrom = from, appTo = to, mode = 'all', fetch, timeoutMs = 5000 }) {
   const start = localMidnight(from);
   const end = localMidnight(dayAfter(to));
   const events = [];
@@ -74,6 +78,18 @@ export async function eventsBetween({ store, feeds, targets, from, to, mode = 'a
     for (const e of cal.between(start, end)) events.push({ ...e, source: { type: 'feed', id: feed.id } });
   }
 
+  if (own) {
+    sources.push({ type: 'own', id: 'own', name: '', color: store.own.color(), kind: 'both', on: true, error: null });
+    const repeats = new Map(store.own.list().map((r) => [r.id, r.repeat]));
+    for (const kind of KINDS) {
+      if (!wanted(kind, mode)) continue;
+      for (const e of own.calendar(kind)?.between(start, end) ?? []) {
+        const id = ownId(e.uid);
+        if (id) events.push({ ...e, url: null, ...(repeats.get(id) && { repeat: repeats.get(id) }), side: kind, source: { type: 'own', id } });
+      }
+    }
+  }
+
   const kinds = store.sources.get();
   await Promise.all(Object.entries(targets).map(async ([app, target]) => {
     if (!target.enabled) return;
@@ -85,10 +101,10 @@ export async function eventsBetween({ store, feeds, targets, from, to, mode = 'a
     try {
       // At work, To-do's tasks of its work area only (as Start asks it)
       const area = app === 'todo' && mode === 'work' ? store.sources.workArea() : '';
-      const query = `from=${from}&to=${to}${area ? `&area=${encodeURIComponent(area)}` : ''}`;
+      const query = `from=${appFrom}&to=${appTo}${area ? `&area=${encodeURIComponent(area)}` : ''}`;
       const answer = await askLink(target, `/api/link/calendar?${query}`, { fetch, timeoutMs });
       for (const e of Array.isArray(answer.events) ? answer.events : []) {
-        if (typeof e?.date === 'string' && e.date <= to && (e.end_date || e.date) >= from) events.push(fromApp(app, e));
+        if (typeof e?.date === 'string' && e.date <= appTo && (e.end_date || e.date) >= appFrom) events.push(fromApp(app, e));
       }
     } catch (err) {
       console.warn(`Termine: ${err.message}`);
@@ -97,7 +113,7 @@ export async function eventsBetween({ store, feeds, targets, from, to, mode = 'a
   }));
 
   events.sort((a, b) => a.start.slice(0, 10).localeCompare(b.start.slice(0, 10)) || Number(b.all_day) - Number(a.all_day) || a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
-  const order = { feed: 0, app: 1 };
+  const order = { feed: 0, own: 1, app: 2 };
   sources.sort((a, b) => order[a.type] - order[b.type] || (a.type === 'app' ? SOURCES.indexOf(a.id) - SOURCES.indexOf(b.id) : 0));
   return { events, sources };
 }

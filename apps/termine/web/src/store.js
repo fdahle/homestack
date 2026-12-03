@@ -51,6 +51,8 @@ watch([range, mode], () => load());
 
 export const FEED_COLORS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'gray'];
 export function sourceOf(e) {
+  // Your own appointments share one entry (their colour)
+  if (e.source.type === 'own') return state.sources.find((s) => s.type === 'own') || null;
   return state.sources.find((s) => s.type === e.source.type && s.id === e.source.id) || null;
 }
 // A CSS colour for the event: the feed's (a variable in style.css) or the app's own
@@ -62,7 +64,7 @@ export function colorOf(e) {
 export const appUrl = (id) => otherApps.value.find((a) => a.id === id)?.url ?? null;
 // Where an app's entry opens: the app's address and its path
 export const hrefOf = (e) => (e.source.type === 'app' && e.path && appUrl(e.source.id) ? `${appUrl(e.source.id)}${e.path}` : null);
-export const sourceName = (e) => (e.source.type === 'app' ? APPS[e.source.id]?.name || e.source.id : sourceOf(e)?.name || '');
+export const sourceName = (e) => (e.source.type === 'app' ? APPS[e.source.id]?.name || e.source.id : e.source.type === 'own' ? t('own.name') : sourceOf(e)?.name || '');
 
 // --- words for days and times ---
 

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../kit/api.js';
 import { errorText, relativeDay, showToast } from '../kit/util.js';
 import { t } from '../i18n.js';
@@ -12,12 +12,15 @@ import GeneralSettings from '../kit/components/GeneralSettings.vue';
 import Icon from '../kit/components/Icon.vue';
 
 // Your calendars (ICS links: add, rename, private or work, colour, fetch now, remove), the
-// homestack apps in the calendar (in which mode), then light or dark and the account.
+// colour of your own appointments, the homestack apps in the calendar (in which mode), the
+// addresses to subscribe to on the phone, then light or dark and the account.
 
 const feeds = ref(null);
 const sources = ref([]);
 const colors = ref([]);
 const workArea = ref('');
+const ownColor = ref('');
+const subscriptions = ref(null);
 
 async function refreshList() {
   const answer = await api('/feeds');
@@ -25,8 +28,52 @@ async function refreshList() {
   sources.value = answer.sources;
   colors.value = answer.colors;
   workArea.value = answer.todo_work_area;
+  ownColor.value = answer.own_color;
 }
-onMounted(() => refreshList().catch((err) => showToast(errorText(err))));
+onMounted(() => {
+  refreshList().catch((err) => showToast(errorText(err)));
+  api('/subscriptions').then((s) => (subscriptions.value = s), () => {});
+});
+
+// --- your own appointments' colour ---
+
+async function setOwnColor(c) {
+  try {
+    ownColor.value = (await api('/sources', { method: 'PUT', body: { own_color: c } })).own_color;
+    load();
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+
+// --- the addresses for the phone's calendar: one per mode ---
+
+const subscriptionRows = computed(() => ['all', 'private', 'work'].map((m) => ({ mode: m, url: subscriptions.value?.[m] ? `${location.origin}${subscriptions.value[m]}` : '' })));
+async function makeAddress(m, again = false) {
+  if (again && !confirm(t('subscribe.newConfirm'))) return;
+  try {
+    subscriptions.value = await api(`/subscriptions/${m}`, { method: 'POST' });
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+async function dropAddress(m) {
+  if (!confirm(t('subscribe.offConfirm'))) return;
+  try {
+    subscriptions.value = await api(`/subscriptions/${m}`, { method: 'DELETE' });
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+async function copy(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast(t('subscribe.copied'));
+  } catch {
+    showToast(errorText());
+  }
+}
+const webcal = (url) => url.replace(/^https?:/, 'webcal:');
 
 // --- adding one ---
 
@@ -153,6 +200,14 @@ async function setSource(id, kind) {
         </details>
       </SettingsGroup>
 
+      <SettingsGroup v-if="ownColor" :title="t('own.name')" :note="t('own.settingsNote')">
+        <SettingsRow :label="t('settings.color')">
+          <span class="swatches" role="radiogroup" :aria-label="t('settings.color')">
+            <button v-for="c in colors" :key="c" type="button" role="radio" class="swatch" :class="{ active: ownColor === c }" :aria-checked="ownColor === c" :aria-label="c" :style="{ background: `var(--cal-${c})` }" @click="setOwnColor(c)"></button>
+          </span>
+        </SettingsRow>
+      </SettingsGroup>
+
       <SettingsGroup v-if="sources.length" :title="t('settings.apps')" :note="t('settings.appsNote')">
         <SettingsRow v-for="s in sources" :key="s.id" :label="t(`settings.appNames.${s.id}`)" :hint="s.available ? t(`settings.appHints.${s.id}`) : t('settings.notLinked')" stack>
           <span class="segmented" role="radiogroup" :aria-label="t(`settings.appNames.${s.id}`)">
@@ -162,6 +217,27 @@ async function setSource(id, kind) {
         <SettingsRow v-if="sources.some((s) => s.id === 'todo' && s.available)" :label="t('settings.workArea')" :hint="t('settings.workAreaHint')">
           <input class="feed-area" type="text" maxlength="40" :value="workArea" :placeholder="t('settings.workAreaAll')" :aria-label="t('settings.workArea')" @change="(e) => setWorkArea(e.target.value)" />
         </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup v-if="subscriptions" :title="t('subscribe.title')" :note="t('subscribe.note')">
+        <div v-for="r in subscriptionRows" :key="r.mode" class="set-row stack sub-row">
+          <span class="set-label">
+            {{ t(`subscribe.modes.${r.mode}`) }}
+            <small class="set-hint">{{ t(`subscribe.hints.${r.mode}`) }}</small>
+          </span>
+          <span v-if="r.url" class="set-control sub-control">
+            <input class="sub-url" :value="r.url" readonly :aria-label="t('subscribe.address')" @focus="$event.target.select()" />
+            <span class="row-buttons">
+              <button type="button" class="btn small" @click="copy(r.url)"><Icon name="copy" />{{ t('subscribe.copy') }}</button>
+              <a class="btn small subtle" :href="webcal(r.url)"><Icon name="calendar" />{{ t('subscribe.open') }}</a>
+              <button type="button" class="btn small subtle" @click="makeAddress(r.mode, true)"><Icon name="refresh" />{{ t('subscribe.renew') }}</button>
+              <button type="button" class="btn small subtle danger" @click="dropAddress(r.mode)">{{ t('subscribe.off') }}</button>
+            </span>
+          </span>
+          <span v-else class="set-control">
+            <button type="button" class="btn small" @click="makeAddress(r.mode)"><Icon name="plus" />{{ t('subscribe.make') }}</button>
+          </span>
+        </div>
       </SettingsGroup>
 
       <GeneralSettings />

@@ -15,7 +15,7 @@ const now = new Date('2026-12-03T12:00:00');
 
 test('a repeating meeting once: the next time it is on; the day opens in the list', () => {
   const { hits } = searchEvents(events, 'team', now);
-  assert.deepEqual(hits.map((h) => [h.title, h.path]), [['Team-Meeting', '/?day=2026-12-03']]);
+  assert.deepEqual(hits.map((h) => [h.title, h.path]), [['Team-Meeting', '/?day=2026-12-03&event=team%232026-12-03T10%3A00']]);
 });
 
 test('umlauts and ß either way; the title before the place', () => {

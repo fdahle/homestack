@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
 import { AGENDA_DAYS, step } from '../lib/calendar.js';
@@ -10,10 +10,29 @@ import AgendaList from '../components/AgendaList.vue';
 import WeekGrid from '../components/WeekGrid.vue';
 import MonthGrid from '../components/MonthGrid.vue';
 import EventSheet from '../components/EventSheet.vue';
+import EventForm from '../components/EventForm.vue';
 
 // The calendar: the list, the week or the month, around a day; all calendars, or only the
-// private or the work ones. A tap on an event opens it (EventSheet).
+// private or the work ones. A tap on an event opens it (EventSheet); "Neu" (or a tap on a free
+// time in the week) makes an appointment of your own (EventForm), and your own open there again.
 const open = ref(null);
+// The form: { id } for one of yours, { preset } for a new one
+const form = ref(null);
+
+const pad = (n) => String(n).padStart(2, '0');
+// A new one: on the day shown (today: the next full hour), on the side you're looking at
+function newEvent(at = {}) {
+  const { from, to } = range.value;
+  const day = at.day || (view.value === 'agenda' ? anchor.value : today.value >= from && today.value <= to ? today.value : from);
+  const time = at.time || (day === today.value ? `${pad(Math.min(23, new Date().getHours() + 1))}:00` : '09:00');
+  form.value = { id: null, preset: { day, time, kind: mode.value } };
+}
+// A tap on a free time in the week: from that half hour
+const newAt = ({ day, minutes }) => newEvent({ day, time: `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}` });
+function editEvent(e) {
+  open.value = null;
+  form.value = { id: e.source.id, preset: {} };
+}
 
 const title = computed(() => {
   const { from, to } = range.value;
@@ -55,23 +74,38 @@ function onVisible() {
   if (document.visibilityState === 'hidden') left = Date.now();
   else if (Date.now() - left > 5 * 60_000) load();
 }
-// ← → and t on a computer
+// ← → and t on a computer, n for a new appointment
 function onKey(e) {
-  if (open.value || e.target.closest?.('input, textarea, select')) return;
+  if (open.value || form.value || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
   if (e.key === 'ArrowLeft') go(-1);
   else if (e.key === 'ArrowRight') go(1);
   else if (e.key === 't') goToday();
+  else if (e.key === 'n') newEvent();
 }
-// /?day=YYYY-MM-DD (a meeting note's link back): the list from that day
+// /?day=YYYY-MM-DD (a meeting note's link back, Start, the search): the list from that day;
+// &event=<uid> opens that event once it's loaded
 const route = useRoute();
 const router = useRouter();
+const wanted = ref('');
 function openDayFromLink() {
   const day = String(route.query.day || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
   anchor.value = day;
   view.value = 'agenda';
+  wanted.value = String(route.query.event || '').slice(0, 600);
   router.replace({ query: {} });
 }
+watch(() => state.events, (events) => {
+  if (!wanted.value || !state.loadedKey.startsWith(`${anchor.value}|`)) return;
+  const found = events.find((e) => e.uid === wanted.value);
+  if (found) open.value = found;
+  // Not on this side (the page was left on Arbeit, the link is private): once more with all
+  else if (mode.value !== 'all') {
+    mode.value = 'all';
+    return;
+  }
+  wanted.value = '';
+});
 onMounted(() => {
   openDayFromLink();
   load();
@@ -95,6 +129,7 @@ onBeforeUnmount(() => {
         <h1 class="cal-title">{{ title }}</h1>
       </div>
       <div class="cal-switches">
+        <button type="button" class="btn small primary cal-new" :title="t('own.newHint')" @click="newEvent()"><Icon name="plus" />{{ t('own.newShort') }}</button>
         <div class="segmented" role="radiogroup" :aria-label="t('modes.label')">
           <button v-for="m in ['all', 'private', 'work']" :key="m" type="button" role="radio" :class="{ active: mode === m }" :aria-checked="mode === m" @click="mode = m">{{ t(`modes.${m}`) }}</button>
         </div>
@@ -114,10 +149,11 @@ onBeforeUnmount(() => {
 
     <div class="cal-body" :class="{ loading: state.loading }">
       <AgendaList v-if="view === 'agenda'" @open="open = $event" />
-      <WeekGrid v-else-if="view === 'week'" @open="open = $event" @day="showDay" />
+      <WeekGrid v-else-if="view === 'week'" @open="open = $event" @day="showDay" @new="newAt" />
       <MonthGrid v-else @open="open = $event" @day="showDay" />
     </div>
 
-    <EventSheet v-if="open" :event="open" @close="open = null" />
+    <EventSheet v-if="open" :event="open" @close="open = null" @edit="editEvent" />
+    <EventForm v-if="form" :id="form.id" :preset="form.preset" @close="form = null" @saved="form = null" />
   </main>
 </template>
