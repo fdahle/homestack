@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { BadRequest } from './kit/errors.js';
+import { checkBackup } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
 import { createPulsStore } from './puls.js';
 
@@ -49,7 +50,21 @@ export function openDatabase(path = join(DATA_DIR, 'puls.db')) {
     return target();
   }
 
-  return { db, users, puls, target, setTarget };
+  // POST /api/restore: a file from GET /api/export.json put back, the target with it
+  function restore(backup) {
+    checkBackup(backup, 'puls');
+    const { target: saved } = backup;
+    if (saved !== undefined && (!saved || typeof saved !== 'object' || Array.isArray(saved))) throw new BadRequest('bad_backup', 'target');
+    return puls.restore(backup, () => {
+      try {
+        if (saved) setTarget(Object.fromEntries(Object.entries(saved).filter(([k]) => Object.hasOwn(DEFAULTS, k))));
+      } catch (err) {
+        throw err instanceof BadRequest ? new BadRequest('bad_backup', `target: ${err.code}`) : err;
+      }
+    });
+  }
+
+  return { db, users, puls, target, setTarget, restore };
 }
 
 // 'YYYY-MM-DD' in the server's time zone (TZ)

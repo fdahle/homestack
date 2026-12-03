@@ -2,13 +2,14 @@
 import { computed, onMounted } from 'vue';
 import { t } from '../i18n.js';
 import { online, relativeDay } from '../api.js';
-import { habits, liveFoods, loadSettings, sports, store, target } from '../store/puls.js';
+import { habits, liveFoods, loadSettings, sports, store, sync, target } from '../store/puls.js';
 import TopBar from '../kit/components/TopBar.vue';
 import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
 import DeviceRow from '../kit/components/DeviceRow.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // The settings as a list; each part opens as a page, beside the list on a computer
 onMounted(loadSettings);
@@ -24,6 +25,13 @@ const garmin = computed(() => {
   return { state: 'off', value: t('settings.garminNotConnected') };
 });
 const ai = computed(() => (store.settings.ai ? { state: 'ok', value: t('settings.aiOn') } : { state: 'off', value: t('settings.off') }));
+// What the question before a restore says (kit/components/RestoreRow.vue)
+const restoreWhat = (backup) => t('settings.restoreWhat', { meals: backup.meals?.length ?? 0, sessions: backup.sessions?.length ?? 0 });
+// Then the target from the backup, and everything else with the sync
+const restored = () => {
+  loadSettings();
+  sync();
+};
 </script>
 
 <template>
@@ -46,6 +54,7 @@ const ai = computed(() => (store.settings.ai ? { state: 'ok', value: t('settings
         <DeviceRow :store="store" />
         <SettingsRow v-if="online" icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
         <SettingsRow v-else icon="download" :label="t('settings.export')" :hint="t('settings.offlineOnly')" />
+        <RestoreRow v-if="online" app="puls" :what="restoreWhat" @restored="restored" />
       </GeneralSettings>
     </main>
   </SplitView>

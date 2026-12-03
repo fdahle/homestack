@@ -8,7 +8,7 @@
 // as you type and copies their numbers, without asking Claude again.
 
 import { BadRequest } from './kit/errors.js';
-import { cleanStamps, createSync, text, UUID } from './kit/sync.js';
+import { cleanStamps, createSync, isoOrNull, text, UUID } from './kit/sync.js';
 
 export { UUID };
 export const SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -193,7 +193,7 @@ export function createPulsStore(db) {
     habit: { table: 'habits', clean: cleanHabitPatch, out: outOf() },
     tick: { table: 'ticks', clean: cleanTickPatch, out: outOf() },
     // Garmin's days: written by the server only (putDay), so a device can't change them
-    day: { table: 'days', clean: () => { throw new BadRequest('read_only'); }, out: dayOut },
+    day: { table: 'days', clean: () => { throw new BadRequest('read_only'); }, out: dayOut, restore: { clean: cleanDayBackup, id: isRealDate, keep: true } },
   };
   const engine = createSync(db, { kinds });
 
@@ -258,7 +258,30 @@ export function createPulsStore(db) {
   // The names of your foods, deleted ones too (until gone for good): one you deleted isn't learned again
   const foodNames = () => db.prepare('SELECT name FROM foods WHERE purged = 0').all().map((r) => r.name);
 
-  return { sync, emptyOldTrash, mealsOn, live, write, putDay, dayOn, garminIds, foodNames, kinds: Object.keys(kinds) };
+  // POST /api/restore (kit/sync.js, restore): the kinds from a backup, each `${kind}s` as GET
+  // /api/export.json has it, and also() for what isn't synced (the target). Garmin's days come back
+  // too, but the ones here that the backup doesn't have stay: they are Garmin's, not yours.
+  const restore = (backup, also) => engine.restore(Object.fromEntries(Object.keys(kinds).map((k) => [k, backup[`${k}s`] ?? []])), { also });
+
+  return { sync, emptyOldTrash, mealsOn, live, write, putDay, dayOn, garminIds, foodNames, restore, kinds: Object.keys(kinds) };
+}
+
+// A Garmin day from a backup (devices can't write days, so only a restore does): the numbers as
+// putDay keeps them; the day is its id
+function cleanDayBackup(patch) {
+  const out = {};
+  for (const key of ['steps', 'active_kcal', 'resting_kcal', 'sleep_min', 'sleep_score', 'hrv', 'rhr', 'bb_high', 'bb_low', 'stress']) {
+    if (!(key in patch)) continue;
+    if (patch[key] !== null && !Number.isSafeInteger(patch[key])) throw new BadRequest(`bad_${key}`);
+    out[key] = patch[key];
+  }
+  if ('hrv_status' in patch) out.hrv_status = patch.hrv_status === null ? null : text(patch.hrv_status, 'hrv_status', 40);
+  if ('as_of' in patch) out.as_of = isoOrNull(patch.as_of, 'as_of');
+  if ('date' in patch) {
+    if (!isRealDate(patch.date)) throw new BadRequest('bad_date');
+    out.date = patch.date;
+  }
+  return cleanStamps(patch, out);
 }
 
 // A Garmin day as devices get it: without Garmin's raw answers
