@@ -154,3 +154,16 @@ test('Termine gets the open tasks due in a range; a bad range is refused', () =>
       assert.equal((await call(`/api/link/calendar${q}`, auth)).status, 400, q);
     }
   }));
+
+test('Start adds a gift task about a friend, due on a set day, and not twice', () =>
+  withApp({}, async (call) => {
+    const body = { text: 'Geschenk für Anna', due_date: '2026-12-17', people: [{ id: 7, name: 'Anna Schmidt' }] };
+    const a = await call.post('/api/link/task', body);
+    assert.deepEqual(a.body.added, { title: 'Geschenk für Anna', due_date: '2026-12-17', due_time: null, list: null });
+    assert.deepEqual(store.tasks.tasksAbout(7).map((x) => x.title), ['Geschenk für Anna']);
+    const again = await call.post('/api/link/task', body);
+    assert.equal(again.body.added.existing, true);
+    assert.equal(store.tasks.tasksAbout(7).length, 1);
+    assert.equal((await call.post('/api/link/task', { ...body, due_date: '2026-02-31' })).body.error, 'bad_due_date');
+    assert.equal((await call.post('/api/link/task', { ...body, people: [{ id: 'x' }] })).body.error, 'bad_people');
+  }));

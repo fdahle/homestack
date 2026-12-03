@@ -19,8 +19,11 @@
 //     or null; detail: the list). With ?area= only that area's, as above.
 //
 // Start also writes, each answering with the card above again (same `area` in the body):
-//   POST /api/link/task  { text, area? }  a task from one line, read like To-do's own field
-//        ("Zahnarzt Fr 14:30 !! #Arbeit"); without a list, the area's first one. → + added: { title, due_date, due_time, list }
+//   POST /api/link/task  { text, area?, due_date?, people? }  a task from one line, read like To-do's
+//        own field ("Zahnarzt Fr 14:30 !! #Arbeit"); without a list, the area's first one. due_date
+//        sets the day outright; people: friends from Stammtisch ([{ id, name }], "Geschenk für Anna").
+//        With people, an open task of the same title about the same friend is not made twice.
+//        → + added: { title, due_date, due_time, list, existing? }
 //   POST /api/link/done  { id, area? }    ticks it off (a repeating one moves on, as in To-do) → + undo: {…}
 //   POST /api/link/undo  { undo, area? }  takes that back: `undo` as /done sent it
 
@@ -28,7 +31,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
 import { linkTokens, mountLink, mountLinkAction } from './kit/links.js';
 import { localDate } from './db.js';
-import { UUID } from './tasks.js';
+import { isRealDate, UUID } from './tasks.js';
 // The same reading of a line and the same repeats as on the devices (the image copies web/src/lib)
 import { parseQuick } from '../web/src/lib/quick.js';
 import { anchored, nextDue } from '../web/src/lib/repeat.js';
@@ -106,6 +109,21 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
     const area = areaNamed(req.body.area);
     const areaList = area?.members.find((id) => lists.some((l) => l.id === id)) ?? null;
     const patch = { title: title.trim(), ...(areaList && { list_id: areaList }), ...fields, ...stamp() };
+    if (req.body.due_date !== undefined) {
+      if (!isRealDate(req.body.due_date)) throw new BadRequest('bad_due_date');
+      patch.due_date = req.body.due_date;
+    }
+    if (req.body.people !== undefined) {
+      if (!Array.isArray(req.body.people) || req.body.people.length > 5) throw new BadRequest('bad_people');
+      patch.people = req.body.people; // checked like a device's change (cleanTaskPatch)
+      // The same task about the same friend, still open: that one (a second tap on Start's gift)
+      const same = patch.people.length && tasks.tasksAbout(patch.people[0].id)
+        .find((x) => !x.done_at && x.title.toLowerCase() === patch.title.toLowerCase());
+      if (same) {
+        const list = lists.find((l) => l.id === same.list_id)?.name ?? null;
+        return { ...card(req.body.area), added: { title: same.title, due_date: same.due_date, due_time: same.due_time, list, existing: true } };
+      }
+    }
     if (patch.repeat) patch.repeat = anchored(patch.repeat, patch.due_date);
     tasks.write([{ kind: 'task', id: randomUUID(), patch }]);
     const list = lists.find((l) => l.id === patch.list_id)?.name ?? null;
