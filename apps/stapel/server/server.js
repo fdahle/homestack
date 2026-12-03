@@ -11,6 +11,7 @@ import { GcdBusyError, GcdNotFoundError, usage } from './gcd.js';
 import { ComicVineBusyError, comicVineUsage, getVolume } from './comicvine.js';
 import { linkVolume, seriesCvStatus, startCoverWorker, volumeCandidates, wakeCovers } from './covers.js';
 import { lookupIsbn, parseCode } from './isbn.js';
+import { mountLinkApi } from './link.js';
 
 const PORT = Number(process.env.PORT || 3067);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
@@ -18,6 +19,10 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const app = createApp({ jsonLimit: '2mb' });
 // The same cookie as before Stapel used the kit, so nobody has to log in again
 const auth = createAuth({ users: store.users, cookie: 'stapel_session' });
+
+// Start (its overview: what to read next; marking one read) asks with its own token, server to
+// server, before the login: the token is the key (link.js)
+mountLinkApi(app, { store });
 
 // --- login (kit): POST /api/login, /api/logout, GET/PATCH /api/me; everything after needs a login ---
 

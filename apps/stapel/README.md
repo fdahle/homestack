@@ -9,6 +9,7 @@ A self-hosted tracker for a comic collection: which comics you own, which you've
 - **Variants and reprints** count towards their number. Owning any printing of #5 counts as owning #5. You can show them separately with the "Varianten" switch.
 - **The collection** with chips for gaps, complete and unread series (with counts), and publisher, language and format behind the filter button.
 - Continue reading (the next unread issue you own, per series), wishlist, gaps across all series, ratings, notes, cover photos, CSV/JSON export.
+- **On Start**: the homestack home page ([Start](../start/)) shows what to read next on its *Heute*, and marks an issue read with one tap (see [On Start](#on-start)).
 - German and English interface.
 
 ## Where the data comes from
@@ -46,6 +47,10 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 
 **Covers:** come from [Comic Vine](https://comicvine.gamespot.com/api/) (free API key as `COMICVINE_API_KEY`). Each series is linked to a Comic Vine series: automatically when one clearly fits (same start year, similar number of issues, same publisher), otherwise pick it on the series page ("Auswählen", or "Comic-Vine-Serie für Cover" in the ⋯ menu). Covers are matched by number and downloaded in the background, about one every 2 seconds, so Lustiges Taschenbuch's 616 covers take about 20 minutes. Reprints and variants keep a placeholder. Issues without a Comic Vine cover but with an ISBN get one from the DNB or Open Library. "Foto" on an issue page takes your own, and it is never replaced.
 
+## On Start
+
+[Start](../start/) asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `STAPEL_LINK_TOKEN`). It gets the first 5 of *Continue reading* (series, number, title, cover, a link to the issue) and how many issues you own and haven't read. A tick there marks the issue read (`POST /api/link/done`), with an undo (`/api/link/undo`). nginx answers `/api/link/` from outside with a 404.
+
 ## Configuration
 
 | Variable | Default | |
@@ -57,6 +62,7 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `COMICVINE_API_KEY` | – | Comic Vine API key for covers (recommended) |
 | `GCD_PER_MINUTE` / `_HOUR` / `_DAY` | 20 / 200 / 2000 (without account: 10 / 40 / 400) | GCD limits Stapel stays under |
 | `GCD_BACKGROUND_PER_HOUR` | 100 (without account: 25) | Requests per hour for covers and refreshes in the background, your searches included |
+| `LINK_TOKEN` | – | Start's token for its *Heute* (with `HOMESTACK_LINK_SECRET` not needed). Unset: `/api/link/` answers 404 |
 | `RESYNC_DAYS` | 7 | How often collected series are checked for new issues |
 | `PORT` | 3067 | |
 | `DATA_DIR` | `/data` | Where `stapel.db` and `covers/` live |
