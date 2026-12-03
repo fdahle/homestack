@@ -26,7 +26,6 @@ import { readStored, writeStored } from '../ui/storage';
 import { OverviewView, type TreeTarget } from '../views/overview';
 import { renderPerson } from '../views/person';
 import { renderRelation, route as relationRoute } from '../views/relation';
-import { renderSource } from '../views/source';
 import { treeBar } from '../views/tree-bar';
 import { addMenu, treeMenu } from '../views/tree-menu';
 
@@ -308,7 +307,7 @@ function startFamily(): void {
 /**
  * Puts the page `route` names into `view` (the old main.ts show(), nearly unchanged). Returns
  * the title for the browser tab. The pages that are Vue components already (the settings, the
- * dates, the numbers, what is missing) are not drawn here: App.vue shows them, and `view` is not there for them.
+ * dates, the numbers, what is missing, the file) are not drawn here: App.vue shows them, and `view` is not there for them.
  */
 export function show(route: Route, view: HTMLElement | undefined, gestureHint: (overview: OverviewView) => void): string {
   const title = draw(route, view ?? document.createElement('div'), gestureHint);
@@ -389,7 +388,6 @@ function draw(route: Route, view: HTMLElement, gestureHint: (overview: OverviewV
       dismissWarnings();
       return `${t().missing} — ${familyTitle()}`;
     case 'file':
-      view.replaceChildren(renderSource(source.markdown, source.editable ? () => void save([{ kind: 'tidy' }], t().msg.tidied) : undefined));
       return `family.md — ${familyTitle()}`;
     case 'settings':
       view.replaceChildren();
@@ -531,6 +529,11 @@ export function editorContext(): EditorContext {
     caption,
     fail: (text) => toast(text),
   };
+}
+
+/** Puts family.md in order: a section per generation, each household together, aligned. */
+export function tidyFile(): void {
+  void save([{ kind: 'tidy' }], t().msg.tidied);
 }
 
 export function addPerson(): void {

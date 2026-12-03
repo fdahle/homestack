@@ -17,6 +17,7 @@ import SettingsPage from './SettingsPage.vue';
 import DatesView from '../views/DatesView.vue';
 import StatsView from '../views/StatsView.vue';
 import MissingView from '../views/MissingView.vue';
+import SourceView from '../views/SourceView.vue';
 import SIcon from './SIcon.vue';
 import { dismissWarnings, familyTitle, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
 
@@ -39,7 +40,7 @@ const view = ref<HTMLElement>();
 /** Where the pages not yet in Vue are drawn. */
 const legacy = ref<HTMLElement>();
 /** The pages that are Vue components: App draws them itself. */
-const VUE_PAGES = ['dates', 'stats', 'missing', 'settings'];
+const VUE_PAGES = ['dates', 'stats', 'missing', 'file', 'settings'];
 /** The address last put on screen, to tell a new page from the same one again. */
 let rendered: string | undefined;
 
@@ -156,6 +157,7 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
         <DatesView v-if="kind === 'dates'" :key="state.hash" />
         <StatsView v-else-if="kind === 'stats'" :key="state.hash" />
         <MissingView v-else-if="kind === 'missing'" :key="state.hash" />
+        <SourceView v-else-if="kind === 'file'" :key="state.hash" />
         <div v-else ref="legacy" class="legacy-page"></div>
       </main>
       <main v-if="kind === 'settings'" class="view">
