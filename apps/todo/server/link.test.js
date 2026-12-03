@@ -142,3 +142,15 @@ test('Start ticks a task off and takes it back; a repeating one moves on and lea
     assert.equal(store.tasks.liveTask(moved.body.undo.copy), null);
     assert.equal((await call.post('/api/link/done', { id: 'nope' })).body.error, 'bad_task');
   }));
+
+test('Termine gets the open tasks due in a range; a bad range is refused', () =>
+  withApp({}, async (call) => {
+    const body = await (await call('/api/link/calendar?from=2026-11-28&to=2026-11-30', auth)).json();
+    assert.ok(body.events.some((e) => e.title === 'Müll' && e.time === '07:00' && e.date === '2026-11-30'));
+    assert.ok(body.events.every((e) => e.date >= '2026-11-28' && e.date <= '2026-11-30' && e.path === `/task/${e.id}`));
+    const work = await (await call('/api/link/calendar?from=2026-11-01&to=2026-12-31&area=Arbeit', auth)).json();
+    assert.ok(work.events.length && work.events.every((e) => e.detail === 'Büro'));
+    for (const q of ['', '?from=2026-11-30&to=2026-11-01', '?from=2026-01-01&to=2026-12-31', '?from=x&to=y']) {
+      assert.equal((await call(`/api/link/calendar${q}`, auth)).status, 400, q);
+    }
+  }));

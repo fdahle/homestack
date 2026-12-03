@@ -153,6 +153,12 @@ export function createTaskStore(db) {
     };
   }
 
+  // For Termine (link.js, /api/link/calendar): open tasks due between `from` and `to`, by date and time
+  const dueBetween = (from, to) =>
+    db.prepare(`SELECT id, list_id, title, due_date, due_time, priority FROM tasks
+      WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date >= ? AND due_date <= ?
+      ORDER BY due_date, due_time IS NULL, due_time, priority DESC LIMIT 500`).all(from, to);
+
   // --- for Start, which adds and ticks off tasks from its overview (link.js) ---
 
   const liveLists = () => db.prepare('SELECT id, name FROM lists WHERE purged = 0 AND deleted_at IS NULL ORDER BY position, name').all();
@@ -176,7 +182,7 @@ export function createTaskStore(db) {
     return { lists: live(kinds.list), tasks: live(kinds.task), areas: live(kinds.area) };
   }
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, liveLists, liveAreas, liveTask, write, exportAll };
+  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, dueBetween, liveLists, liveAreas, liveTask, write, exportAll };
 }
 
 // --- checking what devices send ---

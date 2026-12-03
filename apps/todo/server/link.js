@@ -14,6 +14,10 @@
 //   With an area (Start in work mode: "Arbeit"), only the tasks in its lists, like To-do itself
 //   shows them; an area that isn't there is named in area_missing, and all tasks come.
 //
+//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
+//   → { events: [{ id, title, date, time, detail, path }] }: the open tasks due then (time: due time
+//     or null; detail: the list). With ?area= only that area's, as above.
+//
 // Start also writes, each answering with the card above again (same `area` in the body):
 //   POST /api/link/task  { text, area? }  a task from one line, read like To-do's own field
 //        ("Zahnarzt Fr 14:30 !! #Arbeit"); without a list, the area's first one. → + added: { title, due_date, due_time, list }
@@ -28,6 +32,14 @@ import { UUID } from './tasks.js';
 // The same reading of a line and the same repeats as on the devices (the image copies web/src/lib)
 import { parseQuick } from '../web/src/lib/quick.js';
 import { anchored, nextDue } from '../web/src/lib/repeat.js';
+
+// ?from=…&to=… for the calendar: real days, `to` not before `from`, at most 120 days apart
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function range({ from, to } = {}) {
+  const ok = (d) => typeof d === 'string' && DAY_RE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+  if (!ok(from) || !ok(to) || to < from || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 120 * 86_400_000) throw new BadRequest('bad_range');
+  return { from, to };
+}
 
 // store: from openDatabase(). token: one or more, separated by spaces.
 export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '', today = localDate }) {
@@ -67,6 +79,17 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
   }
 
   mountLink(app, '/api/link/today', (req) => card(req.query.area), { tokens });
+
+  mountLink(app, '/api/link/calendar', (req) => {
+    const { from, to } = range(req.query);
+    const area = areaNamed(req.query.area);
+    const lists = tasks.listNames();
+    return {
+      events: tasks.dueBetween(from, to).filter((x) => !area || area.members.includes(x.list_id)).map((x) => ({
+        id: x.id, title: x.title, date: x.due_date, time: x.due_time, detail: lists.get(x.list_id) || '', path: `/task/${x.id}`,
+      })),
+    };
+  }, { tokens });
 
   const stamp = () => {
     const at = new Date().toISOString();
