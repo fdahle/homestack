@@ -14,7 +14,7 @@ import SettingsRow from './SettingsRow.vue';
 //         it, "What is here now will be replaced by the backup."
 //   hint: under the label, instead of the kit's
 const props = defineProps({
-  app: { type: String, required: true },
+  app: { type: [String, Array], required: true },
   what: Function,
   hint: String,
   path: { type: String, default: '/restore' },
@@ -38,7 +38,8 @@ async function picked(event) {
   } catch {
     backup = null;
   }
-  if (!backup || backup.app !== props.app) return showToast(t('backup.not_a_backup'));
+  const expected = Array.isArray(props.app) ? props.app : [props.app];
+  if (!backup || !expected.includes(backup.app)) return showToast(t('backup.not_a_backup'));
   if (!window.confirm(t('backup.confirm', { date: stamp(backup), what: props.what?.(backup) || t('backup.replaces') }))) return;
   busy.value = true;
   try {

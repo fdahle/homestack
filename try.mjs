@@ -18,8 +18,8 @@
 // its login and its service worker apart from your own local data. Same account as without it.
 // The apps started together know of each other (HOMESTACK_APPS), so the app switcher and the
 // links between them (Notizbuch ↔ To-do) work here too, unless an app's .env sets its own list.
-// Apps that read each other's data (To-do ↔ Stammtisch: "@Anna", a friend's tasks; Fernweh's map of
-// friends; Start's "Heute") get their
+// Apps that read each other's data (To-do ↔ People: "@Anna", someone's tasks; Fernweh's map of
+// contacts; Start's "Heute") get their
 // addresses and fresh tokens for this run.
 // Ctrl+C stops everything.
 
@@ -47,7 +47,7 @@ const APPS = {
   checkpoint: KIT(3069),
   fernweh: KIT(3063),
   todo: KIT(3073),
-  stammtisch: KIT(3068),
+  people: KIT(3068),
   // The sample's own small Calibre library (never the one in .env: the sample script rewrites it)
   regal: { ...KIT(3072), dataEnv: (data) => ({ DATA_DIR: data, CALIBRE_LIBRARY: join(data, 'calibre') }) },
   stammbaum: {
@@ -121,10 +121,11 @@ const portOf = (n) => APPS[n].port + (sample ? 1000 : 0);
 const together = chosen.map((n) => `${n}=http://localhost:${portOf(n)}`).join(' ');
 
 // Server-to-server links (kit/server/links.js): who asks whom, and the asked app's prefix
-// Start asks every app it shows in "Heute"; Fernweh asks Stammtisch for the friends' places;
-// Termine asks To-do, Stammtisch, Stammbaum and Fernweh for what's on in its calendar, Notizbuch for meeting notes
-const ASKS = { todo: ['stammtisch'], stammtisch: ['todo'], fernweh: ['stammtisch'], termine: ['todo', 'stammtisch', 'stammbaum', 'fernweh', 'notizbuch'], start: ['termine', 'todo', 'notizbuch', 'stammtisch', 'stammbaum', 'fernweh', 'watchlist', 'regal', 'stapel', 'checkpoint', 'backlog', 'puls'] };
-const PREFIX = { termine: 'TERMINE', todo: 'TODO', notizbuch: 'NOTIZBUCH', fernweh: 'FERNWEH', stapel: 'STAPEL', backlog: 'BACKLOG', stammtisch: 'STAMMTISCH', stammbaum: 'STAMMBAUM', watchlist: 'WATCHLIST', regal: 'REGAL', checkpoint: 'CHECKPOINT', puls: 'PULS' };
+// Start asks every app it shows in "Heute"; Fernweh, Stammbaum, Regal, Watchlist and Checkpoint ask People for
+// your contacts (Fernweh also Stammbaum for the family's places); Termine asks To-do, People, Stammbaum, Fernweh, Watchlist and Checkpoint for what's
+// on in its calendar, Notizbuch for meeting notes
+const ASKS = { todo: ['people'], people: ['todo'], fernweh: ['people', 'stammbaum'], stammbaum: ['people'], regal: ['people'], watchlist: ['people'], checkpoint: ['people'], termine: ['todo', 'people', 'stammbaum', 'fernweh', 'watchlist', 'checkpoint', 'notizbuch'], start: ['termine', 'todo', 'notizbuch', 'people', 'stammbaum', 'fernweh', 'watchlist', 'regal', 'stapel', 'checkpoint', 'backlog', 'puls'] };
+const PREFIX = { termine: 'TERMINE', todo: 'TODO', notizbuch: 'NOTIZBUCH', fernweh: 'FERNWEH', stapel: 'STAPEL', backlog: 'BACKLOG', people: 'PEOPLE', stammbaum: 'STAMMBAUM', watchlist: 'WATCHLIST', regal: 'REGAL', checkpoint: 'CHECKPOINT', puls: 'PULS' };
 const runTokens = Object.fromEntries(chosen.map((n) => [n, randomBytes(24).toString('hex')]));
 function linkEnv(name) {
   const env = {};

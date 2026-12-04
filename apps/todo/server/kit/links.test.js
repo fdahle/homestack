@@ -111,7 +111,7 @@ test("the app's own tokens and address win over the shared secret", () => {
 
 test('the shared secret asks only apps listed in HOMESTACK_APPS, and needs to know who is asked', () => {
   const env = { HOMESTACK_LINK_SECRET: SECRET, HOMESTACK_APPS: APPS };
-  assert.equal(linkTarget('STAMMTISCH', 'Stammtisch', env).enabled, false);
+  assert.equal(linkTarget('PEOPLE', 'People', env).enabled, false);
   assert.equal(linkTarget('PULS', 'Puls', { HOMESTACK_APPS: APPS }).enabled, false);
   assert.deepEqual(linkTokens('', { env }), []);
   assert.deepEqual(linkTokens('', { id: 'puls', env: { HOMESTACK_APPS: APPS } }), []);
