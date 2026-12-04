@@ -1,13 +1,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
 import { addDays } from '../lib/dates.js';
 import { dayHeading } from '../lib/labels.js';
 import { areaOpenTasks, areas, byUrgency, inArea, store, today } from '../store/tasks.js';
-import { wide } from '../util.js';
+import { useShortcut, wide } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import AreaSwitch from '../kit/components/AreaSwitch.vue';
+import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
 import QuickAdd from '../components/QuickAdd.vue';
 import TaskRow from '../components/TaskRow.vue';
@@ -17,6 +18,8 @@ import SyncState from '../components/SyncState.vue';
 // What's coming: day by day, or a month to look ahead. In the month, the day you pick is
 // where a new task goes. In the area shown.
 const route = useRoute();
+const router = useRouter();
+useShortcut('/', () => router.push({ name: 'lists', query: { search: '' } }));
 
 const stored = (() => {
   try {
@@ -60,6 +63,7 @@ const link = (task) => ({ name: 'upcoming-task', params: { id: task.id } });
   <SplitView>
     <TopBar :title="t('upcoming.title')">
       <SyncState />
+      <button class="icon-btn" :aria-label="t('lists.search')" :title="`${t('lists.search')} (/)`" @click="router.push({ name: 'lists', query: { search: '' } })"><Icon name="search" /></button>
     </TopBar>
     <main>
       <AreaSwitch v-if="!wide" class="page-areas" :areas="areas" />

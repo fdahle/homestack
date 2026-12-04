@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { ownerLang, push, users } from './db.js';
 import { createAuth } from './kit/auth.js';
-import { BadRequest, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
-import { ActionError, AREA_APPS, actToday, askToday, todayTargets } from './today.js';
+import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
+import { ActionError, AREA_APPS, actToday, askToday, MODE_APPS, todayTargets } from './today.js';
 import { createPrefs, MODES } from './prefs.js';
 import { searchAll } from './search.js';
 import { createMorning, isValidPushEndpoint } from './morning.js';
@@ -10,7 +10,7 @@ import { createMorning, isValidPushEndpoint } from './morning.js';
 const PORT = Number(process.env.PORT || 3074);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
-const app = createApp();
+const app = createApp({ bigBodies: ['/api/restore'] });
 const auth = createAuth({ users, cookie: 'start_session' });
 
 // Login, logout, /api/me (with the apps from HOMESTACK_APPS for the tiles); everything under /api after this needs a login
@@ -20,12 +20,17 @@ mountAccount(app, { auth, users, protect: ['/api'] });
 const prefs = createPrefs(users);
 app.get('/api/prefs', (req, res) => res.set('Cache-Control', 'no-store').json(prefs.load()));
 app.put('/api/prefs', route(async (req, res) => res.json(prefs.save(req.body))));
+app.get('/api/export.json', (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.attachment(`start-${new Date().toISOString().slice(0, 10)}.json`).json(prefs.export());
+});
+app.post('/api/restore', bigJson('1mb'), (req, res) => res.json(prefs.restore(req.body)));
 
 // The area To-do and Notizbuch are asked for in a mode (the page says which mode it's in)
 const areaFor = (mode) => (MODES.includes(mode) ? prefs.load().areas[mode] : '');
 
 // "Heute" from the other apps (today.js). The account's name picks whose tasks To-do sends;
-// the apps with one library (Stammtisch, Watchlist, Regal, Checkpoint) send theirs to anyone
+// the apps with one library (People, Watchlist, Regal, Checkpoint) send theirs to anyone
 // who gets in here, so Start is for you alone (AUTH_PROXY_USERS, README).
 const targets = todayTargets();
 app.get('/api/today', route(async (req, res) => {
@@ -64,9 +69,14 @@ app.post('/api/push/test', route(async (req, res) => {
   res.json({ delivered: await morning.send(message), message });
 }));
 
-// Search across the apps (search.js): GET /api/search?q=…
+// Search across the apps (search.js): GET /api/search?q=…[&mode=private|work][&apps=id,id]
 app.get('/api/search', route(async (req, res) => {
-  res.set('Cache-Control', 'no-store').json(await searchAll(targets, req.query.q));
+  const mode = MODES.includes(req.query.mode) ? req.query.mode : '';
+  const exclude = mode ? prefs.load().layouts[mode]?.apps?.hidden || [] : [];
+  const apps = typeof req.query.apps === 'string' && req.query.apps.trim()
+    ? req.query.apps.split(',').map((s) => s.trim()).filter(Boolean)
+    : null;
+  res.set('Cache-Control', 'no-store').json(await searchAll(targets, req.query.q, { exclude, apps, mode, area: areaFor(mode) }));
 }));
 
 // A card that writes (Puls: a meal, a habit, the weight; To-do: a task, a tick; Notizbuch: a
@@ -74,6 +84,8 @@ app.get('/api/search', route(async (req, res) => {
 app.post('/api/today/:app/:action', route(async (req, res) => {
   const { mode, area: _, ...body } = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
   if (AREA_APPS.includes(req.params.app) && areaFor(mode)) body.area = areaFor(mode);
+  // Termine: a quick appointment lands on the side Start is on
+  if (MODE_APPS.includes(req.params.app) && MODES.includes(mode)) body.mode = mode;
   res.set('Cache-Control', 'no-store').json(await actToday(targets, req.params.app, req.params.action, body, req.user.username));
 }));
 

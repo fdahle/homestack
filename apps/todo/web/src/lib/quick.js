@@ -6,7 +6,7 @@
 //   "Zahnarzt Fr 14:30 !!"        → Friday 14:30, medium priority (! low, !! medium, !!! high)
 //   "Müll rausbringen jeden Montag #Haushalt" → repeats weekly on Monday, in the list Haushalt
 //   "Report 24.12. um 9"          → 24 December 09:00
-//   "Geschenk für @Anna"          → about Anna (a friend from Stammtisch); the title keeps "Anna"
+//   "Geschenk für @Anna"          → about Anna (a friend from People); the title keeps "Anna"
 //
 // Everything else is the title.
 
@@ -149,7 +149,7 @@ function time(h, min) {
 }
 
 // text → { title, fields: { due_date?, due_time?, priority?, list_id?, repeat?, people? }, chips: [{ kind, text, ...value }] }
-// skip: kinds to leave as text (chips the person tapped away). people: friends from Stammtisch.
+// skip: kinds to leave as text (chips the person tapped away). people: friends from People.
 export function parseQuick(text, { today, lists = [], skip = [], people = [] } = {}) {
   const ctx = { today, lists };
   const taken = []; // [start, end] of the words used
@@ -181,7 +181,7 @@ export function parseQuick(text, { today, lists = [], skip = [], people = [] } =
     for (const m of mentions(text)) {
       if (overlaps(m.index, m.index + m.length)) continue;
       const person = findPerson(m.word, people);
-      if (!person) continue;
+      if (!person || skip.includes(`person:${person.id}`)) continue;
       named.set(m.index, m.word);
       if (chips.some((c) => c.kind === 'person' && c.person.id === person.id)) continue;
       chips.push({ kind: 'person', text: `@${m.word}`, person: { id: person.id, name: person.name } });

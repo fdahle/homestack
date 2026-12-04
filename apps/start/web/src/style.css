@@ -34,6 +34,9 @@
 .hello { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; margin: 8px 0 18px; }
 .hello-tools { display: flex; align-items: center; gap: 6px; }
 .hello-tools .icon-btn.active { background: var(--accent-soft); color: var(--accent); }
+@keyframes start-spin { to { transform: rotate(360deg); } }
+.icon-btn.spinning .icon { animation: start-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .icon-btn.spinning .icon { animation: none; } }
 /* Work mode: a quiet mark, so a glance says which one is on */
 .mode-work .mode-switch .active { color: var(--accent); font-weight: 700; }
 
@@ -88,6 +91,7 @@
 
 .today-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; }
 .today-head h2 { margin: 0; font-size: 1.15rem; }
+.today-cached { margin-left: auto; font-variant-numeric: tabular-nums; }
 .today-cards { columns: 2 380px; column-gap: 14px; }
 .today-card { break-inside: avoid; margin: 0 0 14px; padding: 12px 14px 8px; }
 .today-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; color: var(--text); }
@@ -156,6 +160,9 @@ a.today-row:hover { background: color-mix(in srgb, var(--line) 55%, transparent)
 .puls-weight:focus-within { border-color: var(--accent); }
 .puls-training { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-top: 6px; border-top: 1px solid var(--line); }
 .puls-session { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 0.9rem; font-weight: 550; }
+.puls-warn { display: block; padding: 6px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-weight: 550; text-decoration: none; }
+.puls-summary { display: block; margin: 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.86rem; line-height: 1.4; text-decoration: none; }
+.puls-summary:hover { color: var(--text); }
 
 /* --- Anpassen: the order and what shows, per mode --- */
 

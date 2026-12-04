@@ -7,6 +7,7 @@ import { showToast } from '../util.js';
 import { createOffline } from '../kit/offline.js';
 import { createAreas } from '../kit/areas.js';
 import { isoDate } from '../lib/dates.js';
+import { moveSubtaskList, reorderedPositions } from '../lib/order.js';
 import { anchored, nextDue } from '../lib/repeat.js';
 
 const off = createOffline({ name: 'todo', kinds: { task: 'tasks', list: 'lists', area: 'areas' } });
@@ -90,6 +91,26 @@ export function deleteTask(id) {
   return () => updateTask(id, { deleted_at: null });
 }
 
+export function restoreTask(id) {
+  const task = store.tasks.get(id);
+  if (!task || !task.deleted_at) return;
+  const list = task.list_id ? store.lists.get(task.list_id) : null;
+  const patch = { deleted_at: null };
+  // If its list was deleted too, bring the task back into the inbox so it stays reachable
+  if (task.list_id && (!list || list.deleted_at)) patch.list_id = null;
+  updateTask(id, patch);
+}
+
+export function purgeTask(id) {
+  store.tasks.delete(id);
+  off.removeLocal('task', id);
+  off.queue('task', null, { purge: true }, id);
+}
+
+export function emptyTrash() {
+  for (const task of trashedTasks.value) purgeTask(task.id);
+}
+
 // --- subtasks (one level, inside the task) ---
 
 const newSubId = () => crypto.randomUUID().slice(0, 8);
@@ -116,6 +137,13 @@ export function removeSubtask(taskId, subId) {
   if (task) updateTask(taskId, { subtasks: task.subtasks.filter((s) => s.id !== subId) });
 }
 
+export function moveSubtask(taskId, subId, delta) {
+  const task = store.tasks.get(taskId);
+  if (!task) return;
+  const next = moveSubtaskList(task.subtasks, subId, delta);
+  if (next) updateTask(taskId, { subtasks: next });
+}
+
 // --- lists ---
 
 export function addList(name, color = null) {
@@ -136,6 +164,12 @@ export function updateList(id, changes) {
   off.queue('list', list, patch);
 }
 
+export function moveList(id, delta, visible = lists.value) {
+  for (const { id: listId, position } of reorderedPositions(lists.value, id, delta, visible)) {
+    updateList(listId, { position });
+  }
+}
+
 // A list goes with its tasks, and out of the areas it was in
 export function deleteList(id) {
   updateList(id, { deleted_at: now() });
@@ -147,6 +181,8 @@ export function deleteList(id) {
 
 export const liveTasks = computed(() => [...store.tasks.values()].filter((x) => !x.deleted_at));
 export const openTasks = computed(() => liveTasks.value.filter((x) => !x.done_at));
+export const trashedTasks = computed(() =>
+  [...store.tasks.values()].filter((x) => x.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)));
 
 export const lists = computed(() =>
   [...store.lists.values()].filter((l) => !l.deleted_at).sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.name.localeCompare(b.name)));

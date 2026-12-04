@@ -9,18 +9,18 @@ process.env.TZ = 'Europe/Berlin';
 const events = [
   { uid: 'standup#2026-12-03T09:30', title: 'Stand-up', start: '2026-12-03T09:30', end: '2026-12-03T09:45', all_day: false, location: 'Teams', description: 'Join: https://teams.microsoft.com/l/meetup-join/abc', meeting: 'https://teams.microsoft.com/l/meetup-join/abc', url: null, source: { type: 'feed', id: 1 } },
   { uid: 'own-4#2026-12-05', title: 'Urlaub; Lissabon, Portugal', start: '2026-12-05', end: '2026-12-07', all_day: true, location: '', description: '', meeting: null, url: null, source: { type: 'own', id: 4 } },
-  { uid: 'stammtisch:b7', title: 'Anna', start: '2026-12-04', end: '2026-12-04', all_day: true, location: '', description: '', meeting: null, url: null, kind: 'birthday', detail: '', path: '/people/7', source: { type: 'app', id: 'stammtisch' } },
+  { uid: 'people:b7', title: 'Anna', start: '2026-12-04', end: '2026-12-04', all_day: true, location: '', description: '', meeting: null, url: null, kind: 'birthday', detail: '', path: '/people/7', source: { type: 'app', id: 'people' } },
 ];
 
 test('the feed: times in UTC, all-day ones as days (to the day after), links into the apps, readable again', () => {
-  const text = buildFeed({ events, mode: 'work', lang: 'de', appUrl: (id) => (id === 'stammtisch' ? 'https://friends.example' : null), termineUrl: 'https://cal.example' });
+  const text = buildFeed({ events, mode: 'work', lang: 'de', appUrl: (id) => (id === 'people' ? 'https://people.example' : null), termineUrl: 'https://cal.example' });
   assert.match(text, /X-WR-CALNAME:Termine · Arbeit\r\n/);
   // 09:30 in Berlin in winter is 08:30 UTC
   assert.match(text, /DTSTART:20261203T083000Z\r\nDTEND:20261203T084500Z/);
   assert.match(text, /DTSTART;VALUE=DATE:20261205\r\nDTEND;VALUE=DATE:20261208/);
   assert.match(text, /SUMMARY:Urlaub\\; Lissabon\\, Portugal/);
   assert.match(text, /URL:https:\/\/cal\.example\/\?day=2026-12-05&event=own-4%232026-12-05/);
-  assert.match(text, /URL:https:\/\/friends\.example\/people\/7\r\nTRANSP:TRANSPARENT/);
+  assert.match(text, /URL:https:\/\/people\.example\/people\/7\r\nTRANSP:TRANSPARENT/);
   assert.match(text, /DESCRIPTION:Geburtstag/);
   // The meeting link is in the text already: not twice
   assert.equal(text.match(/meetup-join/g).length, 1);

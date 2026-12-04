@@ -1,5 +1,5 @@
 // The calendar feed: your open tasks with a due date as an iCalendar file that a phone
-// calendar subscribes to, next to Stammtisch's plans and birthdays. A task with a time is a
+// calendar subscribes to, next to People's plans and birthdays. A task with a time is a
 // 30-minute appointment, one without a whole-day entry. Repeating tasks show their next
 // date. Times are "floating", so they show as written in any time zone.
 
@@ -41,14 +41,15 @@ const plus30 = (date, time) => {
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
 const PRIORITY = { 3: 1, 2: 5, 1: 9 }; // iCalendar: 1 highest, 9 lowest
 
-export function buildCalendar({ tasks, lists = new Map(), origin = '' }) {
+// name: the calendar's name in the phone (with the area, when the feed has one area)
+export function buildCalendar({ tasks, lists = new Map(), origin = '', name = 'To-do' }) {
   const now = stamp();
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//homestack//To-do//DE',
     'CALSCALE:GREGORIAN',
-    'X-WR-CALNAME:To-do',
+    `X-WR-CALNAME:${escape(name)}`,
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
     'X-PUBLISHED-TTL:PT1H',
   ];

@@ -1,10 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { lang, t } from '../i18n.js';
 import { isoDate, toDate } from '../lib/dates.js';
 import { areaOpenTasks, areas, areaTasks, byDone, byUrgency, inArea, store, today, updateTask } from '../store/tasks.js';
-import { wide } from '../util.js';
+import { showToast, useShortcut, wide } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import AreaSwitch from '../kit/components/AreaSwitch.vue';
 import Icon from '../kit/components/Icon.vue';
@@ -16,6 +16,8 @@ import SyncState from '../components/SyncState.vue';
 // Today: what's overdue, what's due today (most important first), and what you did today.
 // In the area shown.
 const route = useRoute();
+const router = useRouter();
+useShortcut('/', () => router.push({ name: 'lists', query: { search: '' } }));
 
 const overdue = computed(() => areaOpenTasks.value.filter((x) => x.due_date && x.due_date < today.value).sort(byUrgency));
 const todays = computed(() => areaOpenTasks.value.filter((x) => x.due_date === today.value).sort(byUrgency));
@@ -27,7 +29,18 @@ const link = (task) => ({ name: 'today-task', params: { id: task.id } });
 const visible = (task) => task.due_date && task.due_date <= today.value && inArea(task);
 
 function allToToday() {
-  for (const task of overdue.value) updateTask(task.id, { due_date: today.value });
+  const moved = overdue.value.map((task) => ({ id: task.id, due_date: task.due_date }));
+  if (!moved.length) return;
+  for (const { id } of moved) updateTask(id, { due_date: today.value });
+  showToast(
+    moved.length === 1 ? t('today.movedOne') : t('today.movedMany', { n: moved.length }),
+    {
+      label: t('undo'),
+      run: () => {
+        for (const { id, due_date } of moved) updateTask(id, { due_date });
+      },
+    },
+  );
 }
 </script>
 
@@ -35,6 +48,7 @@ function allToToday() {
   <SplitView>
     <TopBar :title="t('today.title')">
       <SyncState />
+      <button class="icon-btn" :aria-label="t('lists.search')" :title="`${t('lists.search')} (/)`" @click="router.push({ name: 'lists', query: { search: '' } })"><Icon name="search" /></button>
     </TopBar>
     <main>
       <AreaSwitch v-if="!wide" class="page-areas" :areas="areas" />

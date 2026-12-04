@@ -72,19 +72,27 @@ export function openDatabase(path = join(DATA_DIR, 'todo.db')) {
     pruneSent: (beforeIso) => db.prepare('DELETE FROM sent_reminders WHERE sent_at < ?').run(beforeIso),
   };
 
-  // The secret address of the calendar feed
+  // The secret address of the calendar feed. 'off': switched off in the settings (no address
+  // works); a new address switches it on again.
   const newToken = () => randomBytes(24).toString('base64url');
-  const icsToken = () => users.getSetting('ics', newToken);
+  const icsToken = () => {
+    const token = users.getSetting('ics', newToken);
+    return token === 'off' ? null : token;
+  };
   const resetIcsToken = () => users.setSetting('ics', newToken());
+  const icsOff = () => users.setSetting('ics', 'off');
   const isIcsToken = (token) => {
-    const stored = users.getSetting('ics');
+    const stored = icsToken();
     return Boolean(stored && token && sameToken(stored, token));
   };
+  // Which area's tasks the feed has (an area id), or null for all
+  const icsArea = () => users.getSetting('ics_area') || null;
+  const setIcsArea = (id) => users.setSetting('ics_area', id || '');
 
   // Language for background push notifications: the latest account's language, else German
   const ownerLang = () => db.prepare('SELECT lang FROM users ORDER BY id DESC LIMIT 1').get()?.lang || 'de';
 
-  return { db, users, tasks, push, icsToken, resetIcsToken, isIcsToken, ownerLang };
+  return { db, users, tasks, push, icsToken, resetIcsToken, icsOff, isIcsToken, icsArea, setIcsArea, ownerLang };
 }
 
 // 'YYYY-MM-DD' and 'HH:MM' in the server's time zone (TZ)

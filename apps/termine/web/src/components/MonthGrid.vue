@@ -2,12 +2,12 @@
 import { computed } from 'vue';
 import { t } from '../i18n.js';
 import { byDay, timeOf } from '../lib/calendar.js';
-import { anchor, colorOf, range, state, today, weekdayShort } from '../store.js';
+import { anchor, colorOf, range, today, visibleEvents, weekdayShort } from '../store.js';
 
 // The month: six weeks, up to three events a day (dots on the phone). A day opens in the list.
 defineEmits(['open', 'day']);
 const SHOWN = 3;
-const map = computed(() => byDay(state.events, range.value.days));
+const map = computed(() => byDay(visibleEvents.value, range.value.days));
 const weeks = computed(() => Array.from({ length: 6 }, (_, w) => range.value.days.slice(w * 7, w * 7 + 7)));
 const inMonth = (d) => d.slice(0, 7) === anchor.value.slice(0, 7);
 </script>

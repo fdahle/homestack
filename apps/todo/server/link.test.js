@@ -15,9 +15,9 @@ const due = (title, fields) => ({ kind: 'task', id: randomUUID(), patch: { title
 store.tasks.sync({ changes: [due('Steuer', { due_date: '2026-11-28', priority: 2 }), due('Müll', { due_date: '2026-11-30', due_time: '07:00' }), due('Später', { due_date: '2026-12-03' })] });
 
 // The app as server.js puts it together: the link API first, then the login for the rest
-async function withApp({ token = TOKEN } = {}, fn) {
+async function withApp({ token = TOKEN, people } = {}, fn) {
   const app = createApp();
-  mountLinkApi(app, { store, token, today: () => '2026-11-30' });
+  mountLinkApi(app, { store, token, today: () => '2026-11-30', ...(people && { people }) });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'todo_session' }), users: store.users, protect: ['/api'] });
   app.get('/api/settings', (req, res) => res.json({}));
   app.use(errorHandler());
@@ -71,7 +71,7 @@ test("Start gets the day's tasks with a path and nothing private (?user= is igno
     }
   }));
 
-test("Stammtisch's link answers, and the token opens nothing else", () =>
+test("People's link answers, and the token opens nothing else", () =>
   withApp({}, async (call) => {
     assert.deepEqual(await (await call('/api/link/tasks?person=1', auth)).json(), { tasks: [] });
     assert.equal((await call('/api/link/tasks?person=x', auth)).status, 400);
@@ -166,6 +166,40 @@ test('Start adds a gift task about a friend, due on a set day, and not twice', (
     assert.equal(store.tasks.tasksAbout(7).length, 1);
     assert.equal((await call.post('/api/link/task', { ...body, due_date: '2026-02-31' })).body.error, 'bad_due_date');
     assert.equal((await call.post('/api/link/task', { ...body, people: [{ id: 'x' }] })).body.error, 'bad_people');
+  }));
+
+test('"@Anna" in a line from Start links her from People; nobody asked without an @', async () => {
+  let asked = 0;
+  const people = async () => {
+    asked++;
+    return [{ id: 7, name: 'Anna Schmidt', nickname: null, archived: false }, { id: 8, name: 'Ben', archived: true }];
+  };
+  await withApp({ people }, async (call) => {
+    const a = await call.post('/api/link/task', { text: 'Buch zurück an @Anna' });
+    assert.equal(a.body.added.title, 'Buch zurück an Anna');
+    assert.ok(store.tasks.tasksAbout(7).some((x) => x.title === 'Buch zurück an Anna'));
+    const b = await call.post('/api/link/task', { text: 'Fragen @Ben' });
+    assert.equal(b.body.added.title, 'Fragen @Ben');
+    await call.post('/api/link/task', { text: 'Ohne jemanden' });
+    assert.equal(asked, 2);
+  });
+});
+
+test('a gift without anyone to link (Stammbaum) is made once per day too', () =>
+  withApp({}, async (call) => {
+    const body = { text: 'Geschenk für Oma', due_date: '2026-12-20' };
+    assert.equal((await call.post('/api/link/task', body)).body.added.existing, undefined);
+    assert.equal((await call.post('/api/link/task', body)).body.added.existing, true);
+    assert.equal((await call.post('/api/link/task', { ...body, due_date: '2027-12-20' })).body.added.existing, undefined);
+  }));
+
+test("Start's search in work mode: only the area's tasks", () =>
+  withApp({}, async (call) => {
+    store.tasks.sync({ changes: [due('Quartalsbericht Büro', { list_id: work }), due('Quartalsbericht privat', {})] });
+    const all = await (await call('/api/link/search?q=quartalsbericht', auth)).json();
+    assert.equal(all.hits.length, 2);
+    const atWork = await (await call('/api/link/search?q=quartalsbericht&area=Arbeit', auth)).json();
+    assert.deepEqual(atWork.hits.map((h) => h.title), ['Quartalsbericht Büro']);
   }));
 
 test("Start's search: title starts before a word, before inside, before the note; done ones last", () =>

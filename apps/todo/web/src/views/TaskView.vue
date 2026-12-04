@@ -6,7 +6,7 @@ import { relativeDay, showToast } from '../util.js';
 import { addDays, nextWeekday } from '../lib/dates.js';
 import { firstDue } from '../lib/repeat.js';
 import {
-  addSubtask, deleteTask, lists, remove, removeSubtask, reopenTask, store, tick, today, updateSubtask, updateTask,
+  addSubtask, deleteTask, lists, moveSubtask, remove, removeSubtask, reopenTask, store, tick, today, updateSubtask, updateTask,
 } from '../store/tasks.js';
 import { APPS, appOf, handOff, hasApp } from '../kit/links.js';
 import { linksIn, taskToHandoff } from '../lib/handoff.js';
@@ -36,19 +36,24 @@ function changed() {
   clearTimeout(timer);
   timer = setTimeout(flush, 350);
 }
-function flush() {
+function flush(id = props.id) {
   clearTimeout(timer);
   timer = null;
-  const x = task.value;
+  const x = store.tasks.get(id);
   if (!x) return;
   const patch = {};
   if (draft.title !== x.title) patch.title = draft.title;
   if (draft.note !== x.note) patch.note = draft.note;
   if (Object.keys(patch).length) updateTask(x.id, patch);
 }
+watch(() => props.id, (id, prev) => {
+  if (prev && timer) flush(prev);
+  draft.title = task.value?.title ?? '';
+  draft.note = task.value?.note ?? '';
+});
 watch(() => task.value?.title, (v) => v !== undefined && !timer && (draft.title = v));
 watch(() => task.value?.note, (v) => v !== undefined && !timer && (draft.note = v));
-onBeforeUnmount(flush);
+onBeforeUnmount(() => flush());
 
 // --- subtasks ---
 
@@ -82,7 +87,7 @@ function onSubKey(event, sub, index) {
   }
 }
 
-// --- friends from Stammtisch on the task ---
+// --- friends from People on the task ---
 
 const taskPeople = computed(() => (task.value?.people || []).map((p) => ({ ...p, name: friendList.value.find((f) => f.id === p.id)?.name || p.name })));
 const showPeople = computed(() => friendList.value.length > 0 || taskPeople.value.length > 0);
@@ -113,12 +118,22 @@ function onPersonKey(event) {
   }
 }
 
-// A task from another app without a title (Stammtisch's "Aufgabe hinzufügen") starts in its title
+// A task from another app without a title (People's "Aufgabe hinzufügen") starts in its title.
+// Auto-size the title textarea on mount and whenever the loaded task or its title changes so
+// multi-line titles never clip to 1 row.
 const titleInput = ref(null);
+function resizeTitle() {
+  const el = titleInput.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
+watch([() => props.id, () => draft.title, titleInput], () => nextTick(resizeTitle), { immediate: true });
 onMounted(async () => {
+  await nextTick();
+  resizeTitle();
   if (route.query.new === undefined) return;
   router.replace({ query: {} });
-  await nextTick();
   if (!task.value?.title) titleInput.value?.focus();
 });
 
@@ -168,23 +183,39 @@ function del() {
   close();
 }
 
-// With Notizbuch there (HOMESTACK_APPS): the task becomes a note (the date as a line, the
-// subtasks as a checklist, the list as a label) and goes from here, with an undo.
-const canNote = computed(() => hasApp('notizbuch'));
-function toNote() {
-  flush();
-  const x = task.value;
+// With Notizbuch or Termine there (HOMESTACK_APPS): hand the task over.
+// Notizbuch turns it into a note (and removes it here, with an undo); Termine opens a new
+// appointment on its due day (and time) with the task's text, the task stays here.
+function handoffDueText(x) {
   let dueText = '';
   if (x.due_date) {
     const day = new Date(`${x.due_date}T12:00`).toLocaleDateString(lang.value, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
     dueText = t('task.due', { when: x.due_time ? `${day}, ${x.due_time}` : day });
   }
-  const listName = x.list_id ? store.lists.get(x.list_id)?.name || '' : '';
   if (taskPeople.value.length) dueText = [dueText, t('people.with', { names: taskPeople.value.map((p) => p.name).join(', ') })].filter(Boolean).join('\n');
-  if (!handOff('notizbuch', '/new', taskToHandoff(x, { listName, dueText, appNames: Object.values(APPS).map((a) => a.name) }))) return;
+  return dueText;
+}
+
+const canNote = computed(() => hasApp('notizbuch'));
+function toNote() {
+  flush();
+  const x = task.value;
+  const listName = x.list_id ? store.lists.get(x.list_id)?.name || '' : '';
+  if (!handOff('notizbuch', '/new', taskToHandoff(x, { listName, dueText: handoffDueText(x), appNames: Object.values(APPS).map((a) => a.name) }))) return;
   const undo = deleteTask(x.id);
   showToast(t('task.toNoteDone'), { label: t('undo'), run: undo });
   close();
+}
+
+const canTermine = computed(() => hasApp('termine'));
+function toTermine() {
+  flush();
+  const x = task.value;
+  const listName = x.list_id ? store.lists.get(x.list_id)?.name || '' : '';
+  // Termine opens a new appointment of its own with this (CalendarView: day, time, the text)
+  const path = x.due_date ? `/?day=${x.due_date}${x.due_time ? `&time=${x.due_time}` : ''}` : '/';
+  const url = `${window.location.origin}/task/${x.id}`;
+  handOff('termine', path, taskToHandoff(x, { listName, dueText: handoffDueText(x), appNames: Object.values(APPS).map((a) => a.name), url }));
 }
 
 // The addresses in the note, to open with a tap (the note itself is plain text). One of
@@ -214,6 +245,7 @@ const stamp = (iso) => {
 
 <template>
   <TopBar :title="''" :back="listPath">
+    <button v-if="task && !gone && canTermine" class="icon-btn" :aria-label="t('task.toTermine')" :title="t('task.toTermine')" @click="toTermine"><Icon name="calendar" /></button>
     <button v-if="task && !gone && canNote" class="icon-btn" :aria-label="t('task.toNote')" :title="t('task.toNote')" @click="toNote"><Icon name="note-slip" /></button>
     <button v-if="task && !gone" class="icon-btn danger" :aria-label="t('task.delete')" :title="t('task.delete')" @click="del"><Icon name="trash" /></button>
   </TopBar>
@@ -237,7 +269,7 @@ const stamp = (iso) => {
           :aria-label="t('task.title')"
           maxlength="500"
           enterkeyhint="done"
-          @input="changed(); $event.target.style.height = 'auto'; $event.target.style.height = `${$event.target.scrollHeight}px`"
+          @input="changed(); resizeTitle()"
           @keydown.enter.prevent="flush(); focusSub(null)"
         ></textarea>
       </div>
@@ -255,7 +287,13 @@ const stamp = (iso) => {
             @change="updateSubtask(task.id, s.id, { title: $event.target.value })"
             @keydown="onSubKey($event, s, i)"
           />
-          <button class="icon-btn small-btn" :aria-label="t('task.removeSubtask')" @click="removeSubtask(task.id, s.id)"><Icon name="close" /></button>
+          <span class="subtask-actions">
+            <template v-if="task.subtasks.length > 1">
+              <button type="button" class="icon-btn small-btn" :disabled="i === 0" :aria-label="t('task.moveUp')" :title="t('task.moveUp')" @click="moveSubtask(task.id, s.id, -1)"><Icon name="chevron-up" /></button>
+              <button type="button" class="icon-btn small-btn" :disabled="i === task.subtasks.length - 1" :aria-label="t('task.moveDown')" :title="t('task.moveDown')" @click="moveSubtask(task.id, s.id, 1)"><Icon name="chevron-down" /></button>
+            </template>
+            <button type="button" class="icon-btn small-btn" :aria-label="t('task.removeSubtask')" @click="removeSubtask(task.id, s.id)"><Icon name="close" /></button>
+          </span>
         </li>
         <li class="add-sub">
           <Icon name="plus" />

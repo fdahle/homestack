@@ -40,7 +40,25 @@
 .cal-nav { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .cal-nav .btn { margin-right: 4px; }
 .cal-title { margin: 0 0 0 8px; font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cal-switches { display: flex; flex-wrap: wrap; gap: 8px; }
+.cal-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cal-tools { display: inline-flex; align-items: center; gap: 2px; }
+.cal-sources { margin: -4px 0 12px; align-items: center; }
+.source-chip { gap: 6px; }
+.source-chip.off { opacity: 0.48; text-decoration: line-through; }
+.source-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.spinning { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- in-app search modal --- */
+.search-sheet .sheet-head { align-items: center; margin-bottom: 10px; }
+.search-sheet .search-box { margin: 0 0 12px; }
+.search-sheet .search-box input { padding-right: 48px; }
+.search-results { max-height: min(50vh, 420px); overflow-y: auto; }
+.search-row-active { background: color-mix(in srgb, var(--line) 60%, transparent); }
+.search-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.search-title { font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-detail { color: var(--muted); font-size: 0.84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-more { margin: 8px 4px 0; text-align: center; }
 @media (max-width: 560px) {
   .cal-switches { width: 100%; flex-direction: column; }
   .cal-switches .segmented { display: flex; }

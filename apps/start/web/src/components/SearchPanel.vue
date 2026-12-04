@@ -7,6 +7,7 @@ import Icon from '../kit/components/Icon.vue';
 
 // Searching all apps at once (GET /api/search): as you type, the hits grouped by app, each
 // opening in its app. Escape or a tap beside it closes it; ↑ ↓ and Enter pick a hit.
+const props = defineProps({ mode: { type: String, default: '' } });
 const emit = defineEmits(['close']);
 
 const query = ref('');
@@ -48,7 +49,9 @@ watch(query, (q) => {
   timer = setTimeout(async () => {
     const mine = ++asked;
     try {
-      const answer = await api(`/search?q=${encodeURIComponent(clean)}`);
+      const qs = new URLSearchParams({ q: clean });
+      if (props.mode) qs.set('mode', props.mode);
+      const answer = await api(`/search?${qs}`);
       if (mine !== asked) return;
       results.value = answer.results;
       failed.value = false;
@@ -95,7 +98,7 @@ onBeforeUnmount(() => {
         <button type="button" class="icon-btn" :aria-label="t('search.close')" @click="emit('close')"><Icon name="close" /></button>
       </div>
       <div class="search-results">
-        <p v-if="results === null && !busy" class="muted small search-hint">{{ t('search.hint') }}</p>
+        <p v-if="results === null && !busy" class="muted small search-hint">{{ t(mode === 'work' ? 'search.hintWork' : 'search.hint') }}</p>
         <p v-else-if="busy && results === null" class="muted small search-hint">{{ t('today.loading') }}</p>
         <p v-else-if="failed" class="info warn-box">{{ t('errors.generic') }}</p>
         <p v-else-if="results && !groups.length" class="muted search-hint">{{ t('search.nothing', { q: query.trim() }) }}</p>

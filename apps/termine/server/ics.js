@@ -149,3 +149,100 @@ export function readCalendar(text) {
   const name = clean(root.getFirstPropertyValue('x-wr-calname')) || '';
   return { between, name, size: events.length };
 }
+
+function mapRepeat(rrule) {
+  if (!rrule || typeof rrule !== 'object') return { repeat: '', repeat_until: null };
+  const freq = String(rrule.freq || '').toUpperCase();
+  const interval = Number(rrule.interval || 1);
+  let repeat = '';
+  if (freq === 'DAILY' && interval === 1) repeat = 'daily';
+  else if (freq === 'WEEKLY' && interval === 1) repeat = 'weekly';
+  else if (freq === 'WEEKLY' && interval === 2) repeat = 'biweekly';
+  else if (freq === 'MONTHLY' && interval === 1) repeat = 'monthly';
+  else if (freq === 'YEARLY' && interval === 1) repeat = 'yearly';
+  if (!repeat) return { repeat: '', repeat_until: null };
+  let repeatUntil = null;
+  if (rrule.until) {
+    try {
+      repeatUntil = rrule.until.isDate ? dateOnly(rrule.until) : localStamp(rrule.until.toJSDate()).slice(0, 10);
+    } catch {
+      repeatUntil = null;
+    }
+  }
+  return { repeat, repeat_until: repeatUntil };
+}
+
+// Parse a one-off .ics file into Termine own-event drafts (for POST /api/import/ics)
+export function extractOwnEvents(text, { kind = 'private' } = {}) {
+  let root;
+  try {
+    root = new ICAL.Component(ICAL.parse(String(text)));
+  } catch {
+    throw new IcsError('bad_ics');
+  }
+  if (root.name !== 'vcalendar') throw new IcsError('bad_ics');
+
+  for (const vtz of root.getAllSubcomponents('vtimezone')) {
+    try {
+      const zone = new ICAL.Timezone(vtz);
+      if (zone.tzid && !ICAL.TimezoneService.has(zone.tzid)) ICAL.TimezoneService.register(zone);
+    } catch {
+      // unknown zone falls back to server TZ
+    }
+  }
+
+  const byUid = new Map();
+  for (const vevent of root.getAllSubcomponents('vevent')) {
+    const uid = vevent.getFirstPropertyValue('uid') || `nouid-${byUid.size}`;
+    if (!byUid.has(uid)) byUid.set(uid, { master: null, exceptions: [] });
+    const entry = byUid.get(uid);
+    if (vevent.hasProperty('recurrence-id')) entry.exceptions.push(vevent);
+    else entry.master = vevent;
+  }
+
+  const components = [];
+  for (const { master, exceptions } of byUid.values()) {
+    if (master) components.push(master);
+    else components.push(...exceptions);
+  }
+
+  const out = [];
+  for (const vevent of components) {
+    if (String(vevent.getFirstPropertyValue('status') || '').toUpperCase() === 'CANCELLED') continue;
+    const event = new ICAL.Event(vevent);
+    if (!event.startDate) continue;
+    const title = clean(event.summary).slice(0, 200);
+    if (!title) continue;
+    const allDay = event.startDate.isDate;
+    let startText;
+    let endText;
+    if (allDay) {
+      startText = dateOnly(event.startDate);
+      const endTime = event.endDate || event.startDate;
+      const last = endTime.clone();
+      if (event.endDate && event.endDate.compare(event.startDate) > 0) last.adjust(-1, 0, 0, 0);
+      endText = dateOnly(last);
+      if (endText < startText) endText = startText;
+    } else {
+      startText = localStamp(event.startDate.toJSDate());
+      let endTime = event.endDate || event.startDate;
+      if (endTime.compare(event.startDate) < 0) endTime = event.startDate;
+      endText = localStamp(endTime.toJSDate());
+      if (endText < startText) endText = startText;
+    }
+    const { repeat, repeat_until: rawUntil } = mapRepeat(vevent.getFirstPropertyValue('rrule'));
+    const repeatUntil = repeat && rawUntil && rawUntil >= startText.slice(0, 10) ? rawUntil : null;
+    out.push({
+      title,
+      all_day: allDay,
+      start: startText,
+      end: endText,
+      location: clean(event.location).slice(0, 300),
+      notes: clean(event.description).slice(0, 4000),
+      kind,
+      repeat,
+      repeat_until: repeatUntil,
+    });
+  }
+  return out;
+}

@@ -16,6 +16,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
+# morning.js reads the birthdays rule the page uses too
+COPY web/src/lib ./web/src/lib
 COPY --from=web /app/dist ./dist
 
 RUN mkdir -p /data && chown node:node /data

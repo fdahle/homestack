@@ -75,7 +75,7 @@ test('Stapel and Backlog rows can be ticked; Backlog links to the post, never to
 });
 
 test('a birthday row carries the friend and the day, for the gift', () => {
-  const card = cardFor({ app: 'stammtisch', data: { events: [], birthdays: [{ id: 3, name: 'Anna Schmidt', date: '2026-12-20', age: 36, path: '/friend/3' }] } }, null, '2026-12-03');
+  const card = cardFor({ app: 'people', data: { events: [], birthdays: [{ id: 3, name: 'Anna Schmidt', date: '2026-12-20', age: 36, path: '/friend/3' }] } }, null, '2026-12-03');
   assert.deepEqual(card.rows[0].gift, { id: 3, name: 'Anna Schmidt', date: '2026-12-20' });
 });
 
@@ -89,7 +89,7 @@ test('Watchlist: an aired episode can be ticked seen, one still to come can\'t',
   assert.deepEqual(card.rows.map((r) => r.tick), [11, null, null]);
 });
 
-test('Stammbaum: the family\'s birthdays and anniversaries by day, each opening the person, no gift', () => {
+test('Stammbaum: the family\'s birthdays and anniversaries by day, each opening the person, birthdays carry gift', () => {
   const data = {
     birthdays: [{ id: 'anna', name: 'Anna Berg', date: '2026-12-10', age: 36, path: '/#/p/anna' }],
     anniversaries: [{ id: 'anna+ben', names: 'Anna Berg & Ben Berg', date: '2026-12-05', years: 11, kind: 'married', path: '/#/p/anna' }],
@@ -99,7 +99,8 @@ test('Stammbaum: the family\'s birthdays and anniversaries by day, each opening 
     ['Anna Berg & Ben Berg', 'Hochzeitstag, 11 Jahre', 'heart', 'https://family.example.org/#/p/anna'],
     ['Anna Berg', 'Geburtstag, wird 36', 'cake', 'https://family.example.org/#/p/anna'],
   ]);
-  assert.ok(card.rows.every((r) => !r.gift));
+  assert.equal(card.rows[0].gift, undefined);
+  assert.deepEqual(card.rows[1].gift, { id: 'anna', name: 'Anna Berg', date: '2026-12-10' });
 });
 
 test('Termine: a meeting opens its call, the rest open in Termine on that day', () => {

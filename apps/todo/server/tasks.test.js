@@ -77,6 +77,24 @@ test('deleted tasks go for good after the trash days', () => {
   assert.equal(all.find((t) => t.id === recent).purged, undefined);
 });
 
+test('emptying the trash purges a task for good via sync', () => {
+  const { store } = setup();
+  const id = randomUUID();
+  const neverSynced = randomUUID();
+  const first = store.tasks.sync({ changes: [task(id, { title: 'Weg damit', note: 'Geheim', deleted_at: at })] });
+  const r = store.tasks.sync({
+    since: first.seq,
+    changes: [
+      { kind: 'task', id, patch: { purge: true } },
+      { kind: 'task', id: neverSynced, patch: { purge: true } },
+    ],
+  });
+  assert.deepEqual(r.rejected, []);
+  const purged = r.items.task.find((t) => t.id === id);
+  assert.equal(purged.purged, true);
+  assert.equal(purged.title, undefined);
+});
+
 test('patches: repeats, subtasks, times checked', () => {
   assert.deepEqual(cleanRepeat({ unit: 'week', every: 1, weekdays: [5, 1, 1] }), { unit: 'week', every: 1, from: 'due', weekdays: [1, 5] });
   assert.deepEqual(cleanRepeat({ unit: 'month', day: 31, from: 'done' }), { unit: 'month', every: 1, from: 'done', day: 31 });
@@ -151,6 +169,23 @@ test('calendar feed: secret address can be rotated', () => {
   assert.equal(store.isIcsToken(store.icsToken()), true);
 });
 
+test('calendar feed: switched off no address works, a new one switches it on; an area of its own', () => {
+  const { store } = setup();
+  const mine = store.icsToken();
+  store.icsOff();
+  assert.equal(store.icsToken(), null);
+  assert.equal(store.isIcsToken(mine), false);
+  assert.equal(store.isIcsToken('off'), false);
+  store.resetIcsToken();
+  assert.equal(store.isIcsToken(store.icsToken()), true);
+  assert.equal(store.icsArea(), null);
+  store.setIcsArea('a1');
+  assert.equal(store.icsArea(), 'a1');
+  store.setIcsArea(null);
+  assert.equal(store.icsArea(), null);
+  assert.match(buildCalendar({ tasks: [], name: 'To-do · Arbeit' }), /X-WR-CALNAME:To-do · Arbeit/);
+});
+
 test('a task can name a list not synced yet (made offline)', () => {
   const { store } = setup();
   const later = randomUUID();
@@ -210,7 +245,7 @@ test('calendar feed: no bare line breaks or control characters', () => {
   assert.ok(ics.split('\r\n').every((l) => !l.includes('\r') && !l.includes('\n')));
 });
 
-test('friends from Stammtisch on a task, and the tasks about one friend', () => {
+test('friends from People on a task, and the tasks about one friend', () => {
   const { store } = setup();
   const [a, b, c, d] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const anna = [{ id: 7, name: 'Anna' }];

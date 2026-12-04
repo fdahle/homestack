@@ -42,6 +42,10 @@ test('a task handed over: the date first, the subtasks as items, the list as a l
     labels: ['Arbeit'],
     from: { app: 'todo', url: null },
   });
+  assert.deepEqual(taskToHandoff(task, { url: 'https://tasks.example.org/task/1' }).from, {
+    app: 'todo',
+    url: 'https://tasks.example.org/task/1',
+  });
 });
 
 test('links in a note, each once, without the full stop after them', () => {

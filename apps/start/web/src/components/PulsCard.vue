@@ -122,5 +122,11 @@ async function logWeight() {
         v-for="s in training.today" :key="s.id" :href="link(s.path) || undefined" target="_blank" rel="noopener" class="puls-session"
       ><span aria-hidden="true">{{ s.icon || '🏅' }}</span>{{ s.sport || t('puls.sport') }}<span v-if="s.minutes" class="muted"> · {{ minutes(s.minutes) }}</span></a>
     </div>
+    <a v-if="data.summary?.text" :href="link(data.summary.path) || undefined" target="_blank" rel="noopener" class="puls-summary">
+      <strong v-if="data.summary.kw">{{ t('puls.summaryWeek', { n: data.summary.kw }) }}:</strong> {{ data.summary.text }}
+    </a>
+    <a v-if="data.garmin?.paused" :href="link(data.garmin.path) || undefined" target="_blank" rel="noopener" class="puls-warn small">
+      {{ data.garmin.needsLogin ? t('puls.garminLogin') : t('puls.garminPaused') }}
+    </a>
   </div>
 </template>

@@ -24,6 +24,13 @@ export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 86_400
 export const days = (from, count) => Array.from({ length: count }, (_, i) => addDays(from, i));
 
 export const AGENDA_DAYS = 30;
+export const MAX_AGENDA_DAYS = 366;
+
+// One hour after 'HH:MM', capped at '23:59' on the same day
+export function plusHour(time) {
+  const end = Math.min(23 * 60 + 59, Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 60);
+  return `${pad(Math.floor(end / 60))}:${pad(end % 60)}`;
+}
 
 // The days a view shows around `anchor`: { from, to, days }
 export function viewRange(view, anchor) {

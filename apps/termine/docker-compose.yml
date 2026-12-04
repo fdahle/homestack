@@ -35,9 +35,15 @@ services:
       # The homestack apps in the calendar and Start's card (with HOMESTACK_LINK_SECRET not needed)
       LINK_TOKEN: ${LINK_TOKEN:-}
       TODO_LINK_TOKEN: ${TODO_LINK_TOKEN:-}
+      PEOPLE_LINK_TOKEN: ${PEOPLE_LINK_TOKEN:-}
       STAMMTISCH_LINK_TOKEN: ${STAMMTISCH_LINK_TOKEN:-}
+      STAMMBAUM_LINK_TOKEN: ${STAMMBAUM_LINK_TOKEN:-}
       FERNWEH_LINK_TOKEN: ${FERNWEH_LINK_TOKEN:-}
+      WATCHLIST_LINK_TOKEN: ${WATCHLIST_LINK_TOKEN:-}
+      CHECKPOINT_LINK_TOKEN: ${CHECKPOINT_LINK_TOKEN:-}
       NOTIZBUCH_LINK_TOKEN: ${NOTIZBUCH_LINK_TOKEN:-}
+      # Meeting reminders: the push services' contact (else Termine's own https address)
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - termine-data:/data

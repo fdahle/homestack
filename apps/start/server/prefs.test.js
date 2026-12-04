@@ -39,3 +39,38 @@ test('a saved layout naming an app that is gone keeps the rest', () => {
   users.setSetting('start_prefs', '{not json');
   assert.deepEqual(createPrefs(users).load(), DEFAULT_PREFS);
 });
+
+test('export and restore round-trip settings, layouts, areas, schedule and morning', () => {
+  const src = createPrefs(createUserStore(new DatabaseSync(':memory:')));
+  src.save({
+    layouts: { work: { apps: { order: ['todo', 'termine'], hidden: ['watchlist'] }, cards: { order: ['todo'], hidden: ['regal'] } } },
+    areas: { private: 'Zuhause', work: 'Büro' },
+    schedule: { on: true, days: [1, 2, 3, 4], from: '09:00', to: '18:00' },
+    morning: { on: true, time: '07:15', days: [1, 2, 3, 4, 5] },
+  });
+  const backup = src.export();
+  assert.equal(backup.app, 'start');
+  assert.ok(Date.parse(backup.exportedAt));
+  assert.deepEqual(backup.prefs, src.load());
+
+  const dst = createPrefs(createUserStore(new DatabaseSync(':memory:')));
+  dst.save({ areas: { work: 'Other' } });
+  const restored = dst.restore(backup);
+  assert.deepEqual(restored.prefs, src.load());
+  assert.deepEqual(dst.load(), src.load());
+});
+
+test('restore rejects wrong app or broken backup payloads and stays lenient for removed app ids', () => {
+  const prefs = createPrefs(createUserStore(new DatabaseSync(':memory:')));
+  assert.throws(() => prefs.restore({ app: 'todo', prefs: {} }), (e) => e.code === 'not_a_backup');
+  assert.throws(() => prefs.restore(null), (e) => e.code === 'not_a_backup');
+  assert.throws(() => prefs.restore({ app: 'start', prefs: 'nope' }), (e) => e.code === 'bad_backup');
+  assert.throws(() => prefs.restore({ app: 'start', prefs: { schedule: { from: '18:00', to: '08:00' } } }), (e) => e.code === 'bad_backup');
+
+  const res = prefs.restore({
+    app: 'start',
+    exportedAt: '2026-12-03T10:00:00Z',
+    prefs: { layouts: { private: { apps: { order: ['stammtisch', 'gone', 'todo'], hidden: [] } } } },
+  });
+  assert.deepEqual(res.prefs.layouts.private.apps.order, ['people', 'todo']);
+});

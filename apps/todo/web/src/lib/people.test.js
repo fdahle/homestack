@@ -51,3 +51,14 @@ test('quick add: an @word that is no one stays as it is; tapped away, all stay t
   assert.equal(kept.fields.people, undefined);
   assert.equal(parseQuick('Frage @Anni', { today: '2026-11-21' }).title, 'Frage @Anni');
 });
+
+test('quick add: dismissing one @person chip keeps the other people', () => {
+  const r = parseQuick('Treffen mit @Anni und @Ben', { today: '2026-11-21', people, skip: ['person:1'] });
+  assert.equal(r.title, 'Treffen mit @Anni und Ben');
+  assert.deepEqual(r.fields.people, [{ id: 3, name: 'Ben Müller' }]);
+  assert.deepEqual(r.chips.map((c) => c.person.id), [3]);
+});
+
+test('suggestions fold accents and umlauts', () => {
+  assert.deepEqual(suggestPeople('mu', people).map((p) => p.id), [3]);
+});

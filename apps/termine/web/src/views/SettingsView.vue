@@ -9,6 +9,7 @@ import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 import Icon from '../kit/components/Icon.vue';
 
 // Your calendars (ICS links: add, rename, private or work, colour, fetch now, remove), the
@@ -130,6 +131,35 @@ async function remove(feed) {
     showToast(errorText(err));
   }
 }
+// A new address for one (checked like a new calendar)
+async function editUrl(feed) {
+  const url = prompt(t('settings.editUrl'), '');
+  if (!url?.trim()) return;
+  busy.value = feed.id;
+  try {
+    Object.assign(feed, await api(`/feeds/${feed.id}`, { method: 'PATCH', body: { url: url.trim() } }));
+    showToast(t('settings.saved'));
+    load();
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    busy.value = 0;
+  }
+}
+// The arrows: one place up or down (the order of the calendars in the views' filters)
+async function move(i, by) {
+  const ids = feeds.value.map((f) => f.id);
+  const j = i + by;
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  try {
+    feeds.value = (await api('/feeds/order', { method: 'PUT', body: { ids } })).feeds;
+    load();
+  } catch (err) {
+    showToast(errorText(err));
+    refreshList();
+  }
+}
 const status = (f) => (f.error ? errorText({ code: f.error }) : f.fetched_at ? t('settings.fetched', { when: relativeDay(f.fetched_at) }) : t('settings.never'));
 
 // --- the apps ---
@@ -152,6 +182,110 @@ async function setSource(id, kind) {
     showToast(errorText(err));
   }
 }
+
+// --- meeting reminders: how long before, and this device's push ---
+
+const remind = ref(null); // { key, minutes, choices }
+const pushState = ref('unknown'); // unsupported | denied | off | on
+const pushBusy = ref(false);
+async function registration() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  return navigator.serviceWorker.getRegistration();
+}
+async function checkPush() {
+  const reg = await registration();
+  if (!reg) return (pushState.value = 'unsupported');
+  if (Notification.permission === 'denied') return (pushState.value = 'denied');
+  pushState.value = (await reg.pushManager.getSubscription()) ? 'on' : 'off';
+}
+const keyBytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function enablePush() {
+  pushBusy.value = true;
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') return await checkPush();
+    const reg = await registration();
+    const before = await reg.pushManager.getSubscription();
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(remind.value.key) });
+    try {
+      await api('/push/subscribe', { method: 'POST', body: sub.toJSON() });
+    } catch (err) {
+      if (!before) await sub.unsubscribe().catch(() => {});
+      throw err;
+    }
+    await checkPush();
+  } catch (err) {
+    await checkPush().catch(() => {});
+    showToast(errorText(err));
+  } finally {
+    pushBusy.value = false;
+  }
+}
+async function disablePush() {
+  pushBusy.value = true;
+  try {
+    const sub = await (await registration())?.pushManager.getSubscription();
+    if (sub) {
+      await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+      await sub.unsubscribe();
+    }
+    await checkPush();
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    pushBusy.value = false;
+  }
+}
+async function setMinutes(minutes) {
+  try {
+    remind.value = await api('/push', { method: 'PUT', body: { minutes } });
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+async function testPush() {
+  try {
+    const { delivered } = await api('/push/test', { method: 'POST' });
+    showToast(delivered ? t('settings.pushSent') : t('settings.pushNotDelivered'));
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+onMounted(async () => {
+  try {
+    remind.value = await api('/push');
+  } catch {
+    // the group stays away
+  }
+  checkPush().catch(() => (pushState.value = 'unsupported'));
+});
+
+// --- one-off .ics import & restore ---
+
+const icsInput = ref(null);
+const importingIcs = ref(false);
+async function importIcs(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || importingIcs.value) return;
+  importingIcs.value = true;
+  try {
+    const ics = await file.text();
+    const { added, skipped } = await api('/import/ics', { method: 'POST', body: { ics } });
+    load();
+    if (!added && !skipped) showToast(t('settings.icsImportedEmpty'));
+    else if (skipped) showToast(t('settings.icsImportedSkipped', { added, skipped }));
+    else showToast(t('settings.icsImported', { added }));
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    importingIcs.value = false;
+  }
+}
+
+function onRestored() {
+  refreshList().catch((err) => showToast(errorText(err)));
+  load();
+}
 </script>
 
 <template>
@@ -159,7 +293,7 @@ async function setSource(id, kind) {
     <TopBar :title="t('nav.settings')" sidebar-page back="/" />
     <main>
       <SettingsGroup v-if="feeds" :title="t('settings.calendars')" :note="t('settings.calendarsNote')">
-        <div v-for="f in feeds" :key="f.id" class="feed-row set-row stack">
+        <div v-for="(f, i) in feeds" :key="f.id" class="feed-row set-row stack">
           <span class="feed-dot" :style="{ background: `var(--cal-${f.color})` }" aria-hidden="true"></span>
           <span class="set-label">
             <input class="feed-name" :value="f.name" maxlength="60" :aria-label="t('settings.name')" @change="(e) => e.target.value.trim() && change(f, { name: e.target.value.trim() })" />
@@ -173,6 +307,11 @@ async function setSource(id, kind) {
               <button v-for="c in colors" :key="c" type="button" role="radio" class="swatch" :class="{ active: f.color === c }" :aria-checked="f.color === c" :aria-label="c" :style="{ background: `var(--cal-${c})` }" @click="change(f, { color: c })"></button>
             </span>
             <button type="button" class="icon-btn" :disabled="busy === f.id" :aria-label="t('settings.refresh')" :title="t('settings.refresh')" @click="refetch(f)"><Icon name="refresh" /></button>
+            <button type="button" class="icon-btn" :disabled="busy === f.id" :aria-label="t('settings.editUrl')" :title="t('settings.editUrl')" @click="editUrl(f)"><Icon name="edit" /></button>
+            <template v-if="feeds.length > 1">
+              <button type="button" class="icon-btn" :disabled="i === 0" :aria-label="t('settings.moveUp')" :title="t('settings.moveUp')" @click="move(i, -1)"><Icon name="arrow-up" /></button>
+              <button type="button" class="icon-btn" :disabled="i === feeds.length - 1" :aria-label="t('settings.moveDown')" :title="t('settings.moveDown')" @click="move(i, 1)"><Icon name="arrow-down" /></button>
+            </template>
             <button type="button" class="icon-btn danger" :aria-label="t('settings.remove')" :title="t('settings.remove')" @click="remove(f)"><Icon name="trash" /></button>
           </span>
         </div>
@@ -219,6 +358,22 @@ async function setSource(id, kind) {
         </SettingsRow>
       </SettingsGroup>
 
+      <SettingsGroup v-if="remind" :title="t('settings.reminders')" :note="t('settings.remindersNote')">
+        <SettingsRow icon="clock" :label="t('settings.remindBefore')" stack>
+          <span class="segmented" role="radiogroup" :aria-label="t('settings.remindBefore')">
+            <button type="button" role="radio" :class="{ active: remind.minutes === null }" :aria-checked="remind.minutes === null" @click="setMinutes(null)">{{ t('settings.remindOff') }}</button>
+            <button v-for="m in remind.choices" :key="m" type="button" role="radio" :class="{ active: remind.minutes === m }" :aria-checked="remind.minutes === m" @click="setMinutes(m)">{{ t('settings.remindMinutes', { n: m }) }}</button>
+          </span>
+        </SettingsRow>
+        <template v-if="remind.minutes !== null">
+          <SettingsRow icon="bell" :label="t('settings.pushDevice')" :hint="t(`settings.push.${pushState}`)">
+            <button v-if="pushState === 'off'" type="button" class="btn small" :disabled="pushBusy || !remind.key" @click="enablePush">{{ t('settings.pushOn') }}</button>
+            <button v-else-if="pushState === 'on'" type="button" class="btn small subtle" :disabled="pushBusy" @click="disablePush">{{ t('settings.pushOff') }}</button>
+          </SettingsRow>
+          <SettingsRow v-if="pushState === 'on'" icon="bell" :label="t('settings.pushTest')" action @click="testPush" />
+        </template>
+      </SettingsGroup>
+
       <SettingsGroup v-if="subscriptions" :title="t('subscribe.title')" :note="t('subscribe.note')">
         <div v-for="r in subscriptionRows" :key="r.mode" class="set-row stack sub-row">
           <span class="set-label">
@@ -240,7 +395,12 @@ async function setSource(id, kind) {
         </div>
       </SettingsGroup>
 
-      <GeneralSettings />
+      <GeneralSettings>
+        <SettingsRow icon="upload" :label="t('settings.importIcs')" :hint="importingIcs ? t('settings.importingIcs') : t('settings.importIcsHint')" action @click="icsInput.click()" />
+        <input ref="icsInput" type="file" accept=".ics,text/calendar" hidden @change="importIcs" />
+        <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportHint')" href="/api/export.json" download />
+        <RestoreRow app="termine" :what="(b) => t('settings.restoreWhat', { events: b.own_events?.length ?? 0, feeds: b.feeds?.length ?? 0 })" @restored="onRestored" />
+      </GeneralSettings>
     </main>
   </SplitView>
 </template>

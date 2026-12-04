@@ -22,13 +22,42 @@ const auth = createAuth({ users: store.users, cookie: 'todo_session' });
 app.get('/ics/:file', (req, res) => {
   if (!store.isIcsToken(String(req.params.file).replace(/\.ics$/, ''))) return res.status(404).type('text').send('Not found');
   const origin = `${req.protocol}://${req.get('host')}`;
-  // Your tasks: no copy in any cache on the way (like Stammtisch's feed)
+  // Your tasks: no copy in any cache on the way (like People's feed). With an area picked in the
+  // settings, only the tasks in its lists (a work phone gets the work area only).
+  const area = store.icsArea() && store.tasks.liveAreas().find((a) => a.id === store.icsArea());
+  const members = area ? new Set(area.members) : null;
+  const tasks = store.tasks.openTasks().filter((x) => !members || members.has(x.list_id));
   res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, no-store' });
-  res.send(buildCalendar({ tasks: store.tasks.openTasks(), lists: store.tasks.listNames(), origin }));
+  res.send(buildCalendar({ tasks, lists: store.tasks.listNames(), origin, name: area ? `To-do · ${area.name}` : 'To-do' }));
 });
 
-// Stammtisch (a friend's tasks) and Start (the day's tasks) ask with their own tokens (server/link.js)
-mountLinkApi(app, { store });
+// --- contacts from People, for "@Anna" (PEOPLE_URL, PEOPLE_LINK_TOKEN; People was Stammtisch,
+// so STAMMTISCH_URL / STAMMTISCH_LINK_TOKEN still work) ---
+
+// → [{ id, name, nickname, archived }], or null when People isn't set up. Kept for a few minutes;
+// when People can't be reached, the last list (stale: true), or throws without one.
+const peopleTarget = linkTarget('PEOPLE', 'People');
+const peopleApp = peopleTarget.enabled ? peopleTarget : linkTarget('STAMMTISCH', 'People');
+let friends = null;
+let friendsAt = 0;
+async function loadFriends() {
+  if (!peopleApp.enabled) return { people: null };
+  if (friends && Date.now() - friendsAt <= 5 * 60_000) return { people: friends };
+  try {
+    const data = await askLink(peopleApp, '/api/link/people', { timeoutMs: 4000 });
+    friends = (Array.isArray(data.people) ? data.people : []).map((p) => ({ id: p.id, name: p.name, nickname: p.nickname || null, archived: Boolean(p.archived) }));
+    friendsAt = Date.now();
+    return { people: friends };
+  } catch (err) {
+    console.warn(`Contacts from People: ${err.message}`);
+    if (!friends) throw err;
+    return { people: friends, stale: true };
+  }
+}
+
+// People (a person's tasks) and Start (the day's tasks) ask with their own tokens (server/link.js);
+// Start's quick capture links "@Anna" with the list from People
+mountLinkApi(app, { store, people: async () => (await loadFriends().catch(() => ({ people: null }))).people || [] });
 
 // Login, logout, /api/me; everything under /api after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api'] });
@@ -37,27 +66,13 @@ mountAccount(app, { auth, users: store.users, protect: ['/api'] });
 
 app.post('/api/sync', bigJson('5mb'), (req, res) => res.json(store.tasks.sync(req.body)));
 
-// --- friends from Stammtisch, for "@Anna" (STAMMTISCH_URL, STAMMTISCH_LINK_TOKEN) ---
-
-// → { people: [{ id, name, nickname, archived }] }, or { people: null } when Stammtisch isn't set
-// up. Kept for a few minutes; when Stammtisch can't be reached, the last list (stale: true).
-const stammtisch = linkTarget('STAMMTISCH', 'Stammtisch');
-let friends = null;
-let friendsAt = 0;
+// GET /api/people → { people: [...] | null, stale? } (loadFriends above)
 app.get('/api/people', route(async (req, res) => {
-  if (!stammtisch.enabled) return res.json({ people: null });
-  if (!friends || Date.now() - friendsAt > 5 * 60_000) {
-    try {
-      const data = await askLink(stammtisch, '/api/link/people');
-      friends = (Array.isArray(data.people) ? data.people : []).map((p) => ({ id: p.id, name: p.name, nickname: p.nickname || null, archived: Boolean(p.archived) }));
-      friendsAt = Date.now();
-    } catch (err) {
-      console.warn(`Friends from Stammtisch: ${err.message}`);
-      if (!friends) return res.status(502).json({ error: 'link_failed' });
-      return res.json({ people: friends, stale: true });
-    }
+  try {
+    res.json(await loadFriends());
+  } catch {
+    res.status(502).json({ error: 'link_failed' });
   }
-  res.json({ people: friends });
 }));
 
 // --- settings: reminders and the calendar feed ---
@@ -68,7 +83,8 @@ function settings() {
     pushKey: reminders.publicKey(),
     pushDevices: store.push.count(),
     digestHour: reminders.digestHour(),
-    icsPath: `/ics/${store.icsToken()}.ics`,
+    icsPath: store.icsToken() ? `/ics/${store.icsToken()}.ics` : null,
+    icsArea: store.icsArea(),
   };
 }
 
@@ -79,10 +95,14 @@ app.get('/api/settings', (req, res) => {
 });
 
 app.patch('/api/settings', (req, res) => {
-  const { digestHour } = req.body;
+  const { digestHour, icsArea } = req.body;
   if (digestHour !== undefined) {
     if (digestHour !== null && (!Number.isInteger(digestHour) || digestHour < 0 || digestHour > 23)) throw new BadRequest('bad_hour');
     store.users.setSetting('digest', digestHour === null ? 'off' : digestHour);
+  }
+  if (icsArea !== undefined) {
+    if (icsArea !== null && !store.tasks.liveAreas().some((a) => a.id === icsArea)) throw new BadRequest('bad_area');
+    store.setIcsArea(icsArea);
   }
   res.json(settings());
 });
@@ -97,9 +117,14 @@ app.get('/api/export.json', (req, res) => {
 // A backup put back (tasks.js, restore): up to 50 MB, read only after the login check
 app.post('/api/restore', bigJson('50mb'), (req, res) => res.json(store.tasks.restore(req.body)));
 
-// A new secret address: the old one stops working
+// A new secret address: the old one stops working (and a feed switched off is on again)
 app.post('/api/settings/ics-token', (req, res) => {
   store.resetIcsToken();
+  res.json(settings());
+});
+// The feed off: no address works until a new one is made
+app.delete('/api/settings/ics-token', (req, res) => {
+  store.icsOff();
   res.json(settings());
 });
 

@@ -40,6 +40,7 @@ export const router = createRouter({
       children: [
         { path: 'areas', name: 'settings-areas', component: () => import('./views/settings/AreasSettings.vue') },
         { path: 'reminders', name: 'settings-reminders', component: () => import('./views/settings/RemindersSettings.vue') },
+        { path: 'trash', name: 'settings-trash', component: () => import('./views/settings/TrashSettings.vue') },
         { path: 'calendar', name: 'settings-calendar', component: () => import('./views/settings/CalendarSettings.vue') },
         { path: 'device', name: 'settings-device', component: () => import('./views/settings/DeviceSettings.vue') },
         { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },

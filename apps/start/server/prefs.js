@@ -15,6 +15,7 @@
 // or is always one of the two, and the switch on the page overrides it until the day ends.
 
 import { BadRequest } from './kit/errors.js';
+import { broken, checkBackup } from './kit/backup.js';
 import { APP_IDS } from './kit/links.js';
 import { SOURCES } from './today.js';
 
@@ -43,7 +44,8 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // saved before an app id went away)
 function ids(value, allowed, lenient) {
   if (!Array.isArray(value)) throw new BadRequest('bad_layout');
-  const known = value.filter((id) => allowed.includes(id));
+  const mapped = lenient ? value.map((id) => (id === 'stammtisch' ? 'people' : id)) : value;
+  const known = mapped.filter((id) => allowed.includes(id));
   if (!lenient && (known.length < value.length || value.length > allowed.length)) throw new BadRequest('bad_layout');
   return [...new Set(known)];
 }
@@ -127,5 +129,21 @@ export function createPrefs(users) {
     users.setSetting(KEY, JSON.stringify(prefs));
     return prefs;
   }
-  return { load, save };
+  function exportBackup() {
+    return { app: 'start', exportedAt: new Date().toISOString(), prefs: load() };
+  }
+  function restore(data) {
+    checkBackup(data, 'start');
+    if (!isObject(data.prefs)) throw broken('prefs: not an object');
+    let next;
+    try {
+      next = cleanPrefs(data.prefs, DEFAULT_PREFS, { lenient: true });
+    } catch (err) {
+      if (err instanceof BadRequest) throw broken(`prefs: ${err.code}`);
+      throw err;
+    }
+    users.setSetting(KEY, JSON.stringify(next));
+    return { prefs: next };
+  }
+  return { load, save, export: exportBackup, restore };
 }

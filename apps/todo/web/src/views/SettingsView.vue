@@ -2,7 +2,7 @@
 import { computed, onMounted } from 'vue';
 import { t } from '../i18n.js';
 import { online } from '../util.js';
-import { areas, loadSettings, store, sync } from '../store/tasks.js';
+import { areas, loadSettings, store, sync, trashedTasks } from '../store/tasks.js';
 import TopBar from '../kit/components/TopBar.vue';
 import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
@@ -21,6 +21,7 @@ const reminders = computed(() => {
   return n ? { state: 'ok', value: n === 1 ? t('settings.devicesOne') : t('settings.devicesMany', { n }) } : { state: 'off', value: t('settings.off') };
 });
 const areaCount = computed(() => areas.list.value.length || null);
+const trashCount = computed(() => trashedTasks.value.length || null);
 // What the question before a restore says (kit/components/RestoreRow.vue)
 const restoreWhat = (backup) => t('settings.restoreWhat', { tasks: backup.tasks?.length ?? 0, lists: backup.lists?.length ?? 0 });
 </script>
@@ -32,6 +33,7 @@ const restoreWhat = (backup) => t('settings.restoreWhat', { tasks: backup.tasks?
       <SettingsGroup title="To-do">
         <SettingsRow icon="grid" :label="t('areas.title')" :value="areaCount" to="/settings/areas" />
         <SettingsRow icon="bell" :label="t('settings.reminders')" v-bind="reminders" to="/settings/reminders" />
+        <SettingsRow icon="trash" :label="t('trash.title')" :value="trashCount" to="/settings/trash" />
       </SettingsGroup>
 
       <SettingsGroup :title="t('account.connections')">

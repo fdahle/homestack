@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, byDay, layoutDay, onDay, step, viewRange, weekStart } from './calendar.js';
+import { addMonths, byDay, layoutDay, MAX_AGENDA_DAYS, onDay, plusHour, step, viewRange, weekStart } from './calendar.js';
 
 test('weeks start on Monday; a month view is six weeks from the Monday before the 1st', () => {
   assert.equal(weekStart('2026-12-03'), '2026-11-30');
@@ -47,4 +47,13 @@ test('week boxes: overlapping meetings side by side, the rest full width, cut at
   // Release starts after Paket ended: it takes Paket's column
   assert.equal(by.Release.left, 0.5);
   assert.deepEqual([by.Abendessen.left, by.Abendessen.width, by.Abendessen.top], [0, 1, 19.5 * 60]);
+});
+
+test('plusHour adds an hour and caps late 23:xx times at 23:59 instead of zero duration', () => {
+  assert.equal(plusHour('09:00'), '10:00');
+  assert.equal(plusHour('22:30'), '23:30');
+  assert.equal(plusHour('23:00'), '23:59');
+  assert.equal(plusHour('23:30'), '23:59');
+  assert.equal(plusHour('23:59'), '23:59');
+  assert.equal(MAX_AGENDA_DAYS, 366);
 });

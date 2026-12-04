@@ -19,7 +19,7 @@ const done = computed(() => Boolean(props.task.done_at));
 const subtasksDone = computed(() => props.task.subtasks.filter((s) => s.done).length);
 const overdue = computed(() => !done.value && props.task.due_date && props.task.due_date < today.value);
 const list = computed(() => (props.showList && props.task.list_id ? store.lists.get(props.task.list_id) : null));
-// Friends from Stammtisch: their first names
+// Friends from People: their first names
 const people = computed(() => (props.task.people || []).map((p) => p.name.split(/\s+/)[0]).join(', '));
 const open = ref(false);
 

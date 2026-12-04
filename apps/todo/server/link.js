@@ -1,9 +1,9 @@
 // The link API for the other homestack apps, server to server (kit/links.js): over a shared
 // Docker network, never through the login proxy, so it comes before the login and the token
-// is the key. LINK_TOKEN holds one token per app that may ask (Stammtisch's TODO_LINK_TOKEN,
+// is the key. LINK_TOKEN holds one token per app that may ask (People's TODO_LINK_TOKEN,
 // Start's), separated by spaces. There is one library, so `?user=` is ignored.
 //
-//   GET /api/link/tasks?person=<friend id>   (Stammtisch, a friend's page)
+//   GET /api/link/tasks?person=<friend id>   (People, a friend's page)
 //   → { tasks: [{ id, title, due_date, due_time, priority, done_at, list }] } (open ones, then the last 5 done)
 //
 //   GET /api/link/today[?area=<name>]   (Start, its overview of the day)
@@ -14,7 +14,7 @@
 //   With an area (Start in work mode: "Arbeit"), only the tasks in its lists, like To-do itself
 //   shows them; an area that isn't there is named in area_missing, and all tasks come.
 //
-//   GET /api/link/search?q=<text>   (Start, its search across the apps; 2 to 100 characters)
+//   GET /api/link/search?q=<text>[&area=<name>]   (Start, its search across the apps; 2 to 100 characters)
 //   → { hits: [{ id, title, detail, path }], more }: tasks whose title or note has the words (no
 //   case, accents or umlauts, search.js), at most 6, the open ones before the done ones; more
 //   counts the rest. detail: the list and the date ("Haushalt · 2026-12-04"), "erledigt" first for
@@ -27,7 +27,8 @@
 // Start also writes, each answering with the card above again (same `area` in the body):
 //   POST /api/link/task  { text, area?, due_date?, people? }  a task from one line, read like To-do's
 //        own field ("Zahnarzt Fr 14:30 !! #Arbeit"); without a list, the area's first one. due_date
-//        sets the day outright; people: friends from Stammtisch ([{ id, name }], "Geschenk für Anna").
+//        sets the day outright; people: friends from People ([{ id, name }], "Geschenk für Anna").
+//        Without people, "@Anna" in the text links her (asked from People, as the quick add does).
 //        With people, an open task of the same title about the same friend is not made twice.
 //        → + added: { title, due_date, due_time, list, existing? }
 //   POST /api/link/done  { id, area? }    ticks it off (a repeating one moves on, as in To-do) → + undo: {…}
@@ -52,7 +53,9 @@ export function range({ from, to } = {}) {
 }
 
 // store: from openDatabase(). token: one or more, separated by spaces.
-export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '', today = localDate }) {
+// people: async () => the contacts from People ([{ id, name, nickname, archived }]), for "@Anna"
+// in a task Start sends
+export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '', today = localDate, people = async () => [] }) {
   const tokens = linkTokens(token, { id: 'todo' });
   const tasks = store.tasks;
 
@@ -94,7 +97,10 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
     const q = searchQuery(req.query.q);
     if (!q) throw new BadRequest('bad_query');
     const lists = tasks.listNames();
-    return search(q, tasks.searchable(), {
+    // In Start's work mode: only the area's tasks (?area=, as for the card)
+    const area = areaNamed(req.query.area);
+    const found = area ? tasks.searchable().filter((x) => area.members.includes(x.list_id)) : tasks.searchable();
+    return search(q, found, {
       titles: (x) => x.title,
       other: (x) => [x.note],
       later: (x) => Boolean(x.done_at),
@@ -123,11 +129,13 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
     return { created_at: at, updated_at: at };
   };
 
-  mountLinkAction(app, '/api/link/task', (req) => {
+  mountLinkAction(app, '/api/link/task', async (req) => {
     const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
     if (!text || text.length > 500) throw new BadRequest('bad_text');
     const lists = tasks.liveLists();
-    const { title, fields } = parseQuick(text, { today: today(), lists });
+    // "@Anna" in the line: someone from People, as in the quick add here (only asked when there's an @)
+    const known = req.body.people === undefined && text.includes('@') ? (await people()).filter((p) => !p.archived) : [];
+    const { title, fields } = parseQuick(text, { today: today(), lists, people: known });
     if (!title.trim()) throw new BadRequest('bad_text');
     // Without a #list: the area's first list, like a new task in To-do with that area shown
     const area = areaNamed(req.body.area);
@@ -137,16 +145,21 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
       if (!isRealDate(req.body.due_date)) throw new BadRequest('bad_due_date');
       patch.due_date = req.body.due_date;
     }
+    const existing = (same) => {
+      const list = lists.find((l) => l.id === same.list_id)?.name ?? null;
+      return { ...card(req.body.area), added: { title: same.title, due_date: same.due_date, due_time: same.due_time ?? null, list, existing: true } };
+    };
     if (req.body.people !== undefined) {
       if (!Array.isArray(req.body.people) || req.body.people.length > 5) throw new BadRequest('bad_people');
       patch.people = req.body.people; // checked like a device's change (cleanTaskPatch)
       // The same task about the same friend, still open: that one (a second tap on Start's gift)
       const same = patch.people.length && tasks.tasksAbout(patch.people[0].id)
         .find((x) => !x.done_at && x.title.toLowerCase() === patch.title.toLowerCase());
-      if (same) {
-        const list = lists.find((l) => l.id === same.list_id)?.name ?? null;
-        return { ...card(req.body.area), added: { title: same.title, due_date: same.due_date, due_time: same.due_time, list, existing: true } };
-      }
+      if (same) return existing(same);
+    } else if (req.body.due_date !== undefined) {
+      // A gift for someone from Stammbaum (no one to link): the same open task on the same day once
+      const same = tasks.searchable().find((x) => !x.done_at && x.due_date === patch.due_date && x.title.toLowerCase() === patch.title.toLowerCase());
+      if (same) return existing(same);
     }
     if (patch.repeat) patch.repeat = anchored(patch.repeat, patch.due_date);
     tasks.write([{ kind: 'task', id: randomUUID(), patch }]);
