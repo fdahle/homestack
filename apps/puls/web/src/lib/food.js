@@ -324,6 +324,25 @@ export function dayTotals(meals) {
   };
 }
 
+// The rest of the nutrition label (fat, sat_fat, carbs, sugar, fiber, salt) summed across meals;
+// null for nutrients no meal has, or null overall when none are present
+export function dayNutrients(meals) {
+  const live = meals.filter((m) => !m.deleted_at);
+  const extra = NUTRIENTS.slice(2);
+  const out = {};
+  let any = false;
+  for (const k of extra) {
+    const withVal = live.filter((m) => m[k] != null);
+    if (withVal.length) {
+      out[k] = tenth(withVal.reduce((s, m) => s + m[k], 0));
+      any = true;
+    } else {
+      out[k] = null;
+    }
+  }
+  return any ? out : null;
+}
+
 // What Garmin says you burn on a day: the full-day resting kcal (the median of the 7 days before:
 // today's only grows during the day) + that day's active kcal so far. Needs at least 3 of those
 // 7 days, else null (then the fixed base from the settings counts).
@@ -370,4 +389,22 @@ export function latestWeight(measurements) {
     if (!best || m.date > best.date || (m.date === best.date && (m.updated_at || '') > (best.updated_at || ''))) best = m;
   }
   return best ? best.value : null;
+}
+
+// Smoothed weight for the protein target: 7-day average ending at the latest weigh-in on or
+// before `date` (so daily water-weight swings don't jitter the daily protein goal)
+export function weightTrend(measurements, date = null) {
+  const byDate = new Map();
+  for (const m of measurements) {
+    if (m.deleted_at || m.kind !== 'weight' || m.value == null || !m.date) continue;
+    if (date && m.date > date) continue;
+    const have = byDate.get(m.date);
+    if (!have || (m.updated_at || '') > (have.updated_at || '')) byDate.set(m.date, m);
+  }
+  if (!byDate.size) return null;
+  const dates = [...byDate.keys()].sort();
+  const last = dates.at(-1);
+  const from = shiftDate(last, -6);
+  const recent = dates.filter((d) => d >= from).map((d) => byDate.get(d).value);
+  return Math.round((recent.reduce((a, b) => a + b, 0) / recent.length) * 10) / 10;
 }

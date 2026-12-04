@@ -1,8 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { t } from '../i18n.js';
+import { api, errorText, online, showToast } from '../api.js';
+import { lang, t } from '../i18n.js';
 import { foodLabel, fromFoods, portionValues, SLOTS, slotFor, suggest, suggestFoods, usual, withFood } from '../lib/food.js';
-import { addMeal, library, liveFoods, nowTime, store, today } from '../store/puls.js';
+import { readPhoto } from '../lib/image.js';
+import { addMeal, addScannedMeal, library, liveFoods, nowTime, store, today } from '../store/puls.js';
 import Icon from '../kit/components/Icon.vue';
 
 // One line for a meal: type what you ate and press Enter. While typing, the meals you logged
@@ -16,6 +18,8 @@ const text = ref('');
 const slot = ref(null);
 const active = ref(-1);
 const input = ref(null);
+const photoInput = ref(null);
+const scanning = ref(false);
 
 const autoSlot = computed(() => slotFor(props.date === today.value ? nowTime() : '12:00'));
 const chosenSlot = computed(() => slot.value || autoSlot.value);
@@ -58,6 +62,24 @@ function key(event) {
   else return;
   event.preventDefault();
 }
+
+async function onPhoto(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || scanning.value) return;
+  scanning.value = true;
+  try {
+    const img = await readPhoto(file);
+    const scanned = await api('/scan-meal', { method: 'POST', body: { ...img, slot: chosenSlot.value, lang: lang.value } });
+    addScannedMeal(scanned, { date: props.date, slot: slot.value });
+    slot.value = null;
+    showToast(t('meal.photoLogged', { text: scanned.text }));
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    scanning.value = false;
+  }
+}
 </script>
 
 <template>
@@ -72,6 +94,13 @@ function key(event) {
         <option :value="null">{{ t(`slots.${autoSlot}`) }}</option>
         <option v-for="s in SLOTS.filter((x) => x !== autoSlot)" :key="s" :value="s">{{ t(`slots.${s}`) }}</option>
       </select>
+      <template v-if="store.settings.ai && online">
+        <input ref="photoInput" type="file" accept="image/*" capture="environment" class="sr-only" @change="onPhoto" />
+        <button
+          type="button" class="icon-btn small-btn meal-camera" :class="{ busy: scanning }" :disabled="scanning"
+          :aria-label="t('meal.photo')" :title="t('meal.photo')" @click="photoInput?.click()"
+        ><Icon :name="scanning ? 'sparkle' : 'camera'" /></button>
+      </template>
     </div>
     <ul v-if="options.length" class="meal-suggest" role="listbox" :aria-label="t('meal.fromLibrary')">
       <li v-for="(o, i) in options" :key="o.key">

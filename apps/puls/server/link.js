@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
 import { UUID } from './kit/sync.js';
 import { localDate } from './db.js';
-import { dayTarget, dayTotals, foodKey, foodLabel, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, kcalState, mealKey, mealLibrary, slotFor, usual } from '../web/src/lib/food.js';
+import { dayTarget, dayTotals, foodKey, foodLabel, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, kcalState, mealKey, mealLibrary, slotFor, usual, weightTrend } from '../web/src/lib/food.js';
 import { doneDates, lastWeighIn, streak } from '../web/src/lib/habits.js';
 import { addDays, formatMinutes, weekStart } from '../web/src/lib/training.js';
 import { search as match, searchQuery } from './search.js';
@@ -22,7 +22,7 @@ const WEIGH_IN_DAYS = 7; // ask for the weight on Start when the last one is old
 
 // estimate({ text, slot }) → the numbers (estimate.js), or throws; aiOn() whether to ask at all.
 // waitMs: how long a new meal's answer waits for Claude before it goes out as "wird geschätzt".
-export function createLink({ puls, target, estimate, aiOn, now = () => new Date(), waitMs = 8000 }) {
+export function createLink({ puls, target, estimate, aiOn, garminStatus = () => null, summaryFor = () => null, now = () => new Date(), waitMs = 8000 }) {
   const day = () => localDate(now());
 
   // The meals logged before, from the last months (enough for the usual ones)
@@ -32,10 +32,14 @@ export function createLink({ puls, target, estimate, aiOn, now = () => new Date(
     const date = day();
     const meals = puls.live('meal', 'date = ?', date);
     const totals = dayTotals(meals);
-    const weighIn = lastWeighIn(puls.live('measurement', "kind = 'weight'"));
+    const weights = puls.live('measurement', "kind = 'weight'");
+    const weighIn = lastWeighIn(weights);
     const burn = garminBurn(puls.live('day', 'date >= ? AND date <= ?', addDays(date, -7), date), date);
-    const goal = dayTarget(target(), weighIn?.value ?? null, burn);
+    const goal = dayTarget(target(), weightTrend(weights, date), burn);
     const slot = slotFor(clock(now()));
+    const g = garminStatus();
+    const garmin = g && (g.needsLogin || g.error) ? { paused: true, error: g.error || 'login', needsLogin: Boolean(g.needsLogin), errorAt: g.errorAt || null, path: '/settings/garmin' } : null;
+    const summary = summaryFor();
 
     const start = weekStart(date);
     const sessions = puls.live('session', 'date >= ? AND date <= ?', start, date);
@@ -69,6 +73,8 @@ export function createLink({ puls, target, estimate, aiOn, now = () => new Date(
       habits: habits.map((h) => ({ id: h.id, name: h.name, icon: h.icon, done: !!done.get(h.id)?.has(date), streak: streak(done.get(h.id), date) })),
       weight: weighIn,
       weigh_in: !weighIn || weighIn.date <= addDays(date, -WEIGH_IN_DAYS),
+      ...(garmin ? { garmin } : {}),
+      ...(summary ? { summary } : {}),
     };
   }
 
@@ -141,7 +147,7 @@ export function createLink({ puls, target, estimate, aiOn, now = () => new Date(
     if (typeof body.value !== 'number' || !Number.isFinite(value) || value < 20 || value > 400) throw new BadRequest('bad_weight');
     const date = day();
     const [same] = puls.live('measurement', "kind = 'weight' AND date = ?", date);
-    if (same) puls.write([{ kind: 'measurement', id: same.id, patch: { value, updated_at: now().toISOString() } }]);
+    if (same) puls.write([{ kind: 'measurement', id: same.id, patch: { value, source: 'manual', updated_at: now().toISOString() } }]);
     else puls.write([{ kind: 'measurement', id: randomUUID(), patch: { date, kind: 'weight', value, source: 'manual', ...stamp() } }]);
     return card();
   }

@@ -10,7 +10,7 @@ import Icon from '../../kit/components/Icon.vue';
 const emojisFor = (sport) => (sport.icon && !SPORT_EMOJIS.includes(sport.icon) ? [sport.icon, ...SPORT_EMOJIS] : SPORT_EMOJIS);
 
 function renameSport(sport, value) {
-  const name = value.trim().slice(0, 200);
+  const name = value.trim().slice(0, 60);
   if (name && name !== sport.name) updateSport(sport.id, { name });
 }
 </script>
@@ -25,7 +25,7 @@ function renameSport(sport, value) {
           <select class="emoji-select" :value="s.icon" :aria-label="t('sport.icon')" @change="updateSport(s.id, { icon: $event.target.value })">
             <option v-for="e in emojisFor(s)" :key="e" :value="e">{{ e }}</option>
           </select>
-          <input :value="s.name" :aria-label="t('sport.name')" maxlength="200" @change="renameSport(s, $event.target.value)" />
+          <input :value="s.name" :aria-label="t('sport.name')" maxlength="60" @change="renameSport(s, $event.target.value)" />
           <span class="muted small sport-count">{{ sessionCount(s.id) === 1 ? t('training.one') : t('training.many', { n: sessionCount(s.id) }) }}</span>
           <button
             type="button" class="icon-btn small-btn" :disabled="sessionCount(s.id) > 0"

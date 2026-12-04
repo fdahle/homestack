@@ -39,8 +39,8 @@ test('a week: food over the days that are over, against each day target; trainin
       { date: '2026-11-29', sport_id: 'run', minutes: 30, effort: 2 }, // last week
     ],
     days: [
-      { date: '2026-12-01', sleep_min: 420, rhr: 50, hrv: 60, steps: 10000 },
-      { date: '2026-12-03', sleep_min: 360, rhr: 54, hrv: 50, steps: 2000 }, // steps of today don't count
+      { date: '2026-12-01', sleep_min: 420, rhr: 50, hrv: 60, steps: 10000, stress: 28 },
+      { date: '2026-12-03', sleep_min: 360, rhr: 54, hrv: 50, steps: 2000, stress: 55 }, // steps & stress of today don't count
     ],
     measurements: [{ kind: 'weight', date: '2026-11-01', value: 80 }, { kind: 'weight', date: '2026-12-02', value: 79 }, { kind: 'waist', date: '2026-11-20', value: 88 }],
     ticks: [{ habit_id: 'h', date: '2026-11-30' }, { habit_id: 'h', date: '2026-12-03' }],
@@ -50,14 +50,14 @@ test('a week: food over the days that are over, against each day target; trainin
   assert.equal(w.days, 4);
   assert.deepEqual({ ...w.food, shares: undefined }, {
     days: 3, kcal: 1800, protein: 87, low: 1800, high: 2100, proteinTarget: 120,
-    inRange: 1, over: 1, under: 1, proteinMet: 1, proteinDays: 3, quality: 'ok', shares: undefined,
+    inRange: 1, over: 1, under: 1, proteinMet: 1, proteinDays: 3, quality: 'ok', shares: undefined, nutrients: null,
   });
   assert.ok(Math.abs(w.food.shares.poor - 2500 / 5400) < 1e-9);
   assert.equal(w.training.count, 2);
   assert.equal(w.training.minutes, 100);
   assert.equal(w.training.load, 40 * 4 + 60 * 3);
   assert.equal(w.training.distance, 8000);
-  assert.deepEqual(w.recovery, { sleep: 390, sleepDays: 2, sleepScore: null, hrv: 55, rhr: 52, steps: 10000 });
+  assert.deepEqual(w.recovery, { sleep: 390, sleepDays: 2, sleepScore: null, hrv: 55, rhr: 52, steps: 10000, stress: 28 });
   assert.deepEqual(w.body, [
     { kind: 'weight', first: 80, last: 79, change: -1, change28: -1, measured: true },
     { kind: 'waist', first: 88, last: 88, change: 0, change28: null, measured: false },

@@ -124,6 +124,62 @@ export function lastTime(sessions, exercise, session) {
   return { date: earlier.date, sets: earlier.sets.filter((x) => exerciseKey(x.exercise) === key) };
 }
 
+// The whole workout's sets from the previous session of the same sport (or any earlier session with sets)
+export function lastWorkoutSets(sessions, session) {
+  const earlier = sessions
+    .filter((s) => s.id !== session.id && bySessionTime(s, session) > 0 && s.sets?.length)
+    .sort(bySessionTime);
+  const prev = earlier.find((s) => s.sport_id === session.sport_id) || earlier[0];
+  if (!prev) return null;
+  return {
+    date: prev.date,
+    exercises: setsByExercise(prev.sets).map((b) => b.exercise),
+    sets: prev.sets.map((s) => ({ exercise: s.exercise, reps: s.reps ?? null, weight: s.weight ?? null })),
+  };
+}
+
+// Strength over time for one exercise: one point per session (oldest first), using the best set's
+// estimated 1RM (Epley: weight × (1 + reps/30), capped at 20 reps so high-rep sets don't skew)
+export function strengthSeries(sessions, exercise) {
+  const key = exerciseKey(exercise);
+  const points = [];
+  for (const s of [...sessions].sort((a, b) => bySessionTime(b, a))) {
+    const sets = (s.sets || []).filter((x) => exerciseKey(x.exercise) === key && x.weight > 0);
+    if (!sets.length) continue;
+    let best = null;
+    for (const x of sets) {
+      const reps = x.reps > 0 ? x.reps : 1;
+      const e1rm = reps === 1 ? x.weight : Math.round(x.weight * (1 + Math.min(reps, 20) / 30) * 10) / 10;
+      if (!best || e1rm > best.e1rm || (e1rm === best.e1rm && x.weight > best.weight)) {
+        best = { date: s.date, weight: x.weight, reps: x.reps ?? null, e1rm };
+      }
+    }
+    if (best) points.push(best);
+  }
+  return points;
+}
+
+// Consecutive weeks with at least `target` sessions (a rest day never breaks it; the current week
+// still running doesn't break it either — if it already reached `target`, it counts too)
+export function trainingStreak(sessions, today, target = 2) {
+  const min = Math.max(1, Number(target) || 2);
+  const counts = new Map();
+  for (const s of sessions) {
+    if (s.deleted_at || !s.date || s.date > today) continue;
+    const w = weekStart(s.date);
+    counts.set(w, (counts.get(w) || 0) + 1);
+  }
+  const thisWeek = weekStart(today);
+  const current = counts.get(thisWeek) || 0;
+  let w = current >= min ? thisWeek : addDays(thisWeek, -7);
+  let weeks = 0;
+  while ((counts.get(w) || 0) >= min) {
+    weeks++;
+    w = addDays(w, -7);
+  }
+  return { weeks, current, target: min };
+}
+
 // "3 × 8 × 60 kg" when every set was the same, else "8 × 60 · 8 × 62,5 · 6 × 65 kg"
 export function formatSets(sets, format = (n) => String(n)) {
   const one = (s) => [s.reps ?? '–', s.weight != null ? format(s.weight) : null].filter((x) => x != null).join(' × ');

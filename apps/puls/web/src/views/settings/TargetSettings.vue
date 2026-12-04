@@ -64,6 +64,10 @@ function setWeight(value) {
           <span>{{ t('settings.weight') }}</span>
           <input type="text" inputmode="decimal" :value="weight ?? ''" :placeholder="t('settings.weightPlaceholder')" @change="setWeight($event.target.value)" />
         </label>
+        <label>
+          <span>{{ t('settings.streakSessions') }}</span>
+          <input type="number" inputmode="numeric" min="1" max="14" step="1" :value="goal.streakSessionsPerWeek ?? 2" :disabled="!online" @change="setNumber('streakSessionsPerWeek', Math.round(Number($event.target.value)), 1, 14)" />
+        </label>
       </div>
       <p class="target-summary">
         {{ t('settings.targetSummary', { low: target.low, high: target.high }) }}

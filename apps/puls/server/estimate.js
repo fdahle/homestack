@@ -141,3 +141,128 @@ export async function estimateMeal({ text, slot, foods = [] }, { client } = {}) 
   }
   return toPatch(response.parsed_output);
 }
+
+// --- photo scans (Claude Vision): a nutrition label → food, or a meal photo → meal + estimate ---
+
+const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_IMAGE_CHARS = 6_000_000;
+
+function checkImage(data, mediaType) {
+  if (!MEDIA_TYPES.includes(mediaType)) throw new EstimateError('bad_image');
+  if (typeof data !== 'string' || !data || data.length > MAX_IMAGE_CHARS || !/^[A-Za-z0-9+/=\s]+$/.test(data)) {
+    throw new EstimateError('bad_image');
+  }
+  return data.replace(/\s+/g, '');
+}
+
+const LabelScan = z.object({
+  name: z.string(),
+  brand: z.string(),
+  basis: z.enum(['100', 'portion']),
+  unit: z.enum(['g', 'ml']),
+  portion_name: z.string(),
+  portion_amount: z.number().nullable(),
+  kcal: z.number().nullable(),
+  protein: z.number().nullable(),
+  fat: z.number().nullable(),
+  sat_fat: z.number().nullable(),
+  carbs: z.number().nullable(),
+  sugar: z.number().nullable(),
+  fiber: z.number().nullable(),
+  salt: z.number().nullable(),
+  quality: Quality,
+});
+
+const LABEL_SYSTEM = `You read a photo of a food package or nutrition facts table (Nährwerttabelle) for a personal food log.
+- Prefer the values per 100 g or 100 ml (basis: "100", unit: "g" or "ml") when printed on the label; otherwise use one portion (basis: "portion").
+- Extract kcal, protein, fat, saturated fat (sat_fat), carbs, sugar, fiber, and salt in grams (null if not shown on the label).
+- If a serving/portion size is visible (e.g. "1 Riegel (45 g)" or "Portion 250 ml"), set portion_name and portion_amount in the same unit; otherwise leave portion_name empty and portion_amount null.
+- Extract a short product name and brand if visible (empty string if not visible). Write names in the label's language (usually German, Dutch, or English).
+- Rate quality (good / ok / poor) for an active, healthy adult based on the ingredients/nutrition profile.`;
+
+export function toFoodPatch(answer) {
+  const numOrNull = (v, max = 2000) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? clamp(Math.round(v * 10) / 10, 0, max) : null);
+  const portion = numOrNull(answer.portion_amount, 5000);
+  return {
+    name: String(answer.name || '').trim().slice(0, 120),
+    brand: String(answer.brand || '').trim().slice(0, 80),
+    basis: answer.basis === '100' ? '100' : 'portion',
+    unit: answer.unit === 'ml' ? 'ml' : 'g',
+    portion_name: String(answer.portion_name || '').trim().slice(0, 40),
+    portion_amount: portion && portion > 0 ? portion : null,
+    kcal: typeof answer.kcal === 'number' && Number.isFinite(answer.kcal) && answer.kcal >= 0 ? clamp(Math.round(answer.kcal), 0, 20_000) : null,
+    protein: numOrNull(answer.protein),
+    ...Object.fromEntries(LABEL.map((k) => [k, numOrNull(answer[k])])),
+    quality: ['good', 'ok', 'poor'].includes(answer.quality) ? answer.quality : null,
+  };
+}
+
+export async function scanLabel({ data, mediaType }, { client } = {}) {
+  if (!client && !aiEnabled()) throw new EstimateError('ai_off');
+  const clean = checkImage(data, mediaType);
+  client ??= defaultClient ??= new Anthropic({ apiKey: aiKey(), timeout: 60_000, maxRetries: 1 });
+  let response;
+  try {
+    response = await client.beta.messages.parse({
+      model: AI_MODEL,
+      max_tokens: 4000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'low', format: betaZodOutputFormat(LabelScan) },
+      system: LABEL_SYSTEM,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: clean } },
+          { type: 'text', text: 'Lies die Nährwerte von diesem Etikett aus.' },
+        ],
+      }],
+    });
+  } catch (err) {
+    if (err instanceof Anthropic.APIError || err instanceof Anthropic.APIConnectionError) {
+      console.warn(`Label scan: ${err.message}`);
+      throw new EstimateError('ai_failed', err.message);
+    }
+    throw err;
+  }
+  if (response.stop_reason === 'refusal') throw new EstimateError('ai_declined');
+  if (!response.parsed_output) throw new EstimateError('ai_failed');
+  return toFoodPatch(response.parsed_output);
+}
+
+const MealScan = Estimate.extend({ text: z.string() });
+
+export async function scanMeal({ data, mediaType, slot, lang = 'de' }, { client } = {}) {
+  if (!client && !aiEnabled()) throw new EstimateError('ai_off');
+  const clean = checkImage(data, mediaType);
+  client ??= defaultClient ??= new Anthropic({ apiKey: aiKey(), timeout: 60_000, maxRetries: 1 });
+  let response;
+  try {
+    response = await client.beta.messages.parse({
+      model: AI_MODEL,
+      max_tokens: 8000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'low', format: betaZodOutputFormat(MealScan) },
+      system: `${SYSTEM}\n- You are given a photo of a meal. Also write \`text\`: a short, natural description of what is on the plate/table in ${lang === 'en' ? 'English' : 'German'} (as the person would type it, e.g. "Lachs mit Reis und Brokkoli").`,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: clean } },
+          { type: 'text', text: `${SLOT_NAMES[slot] || 'Mahlzeit'}: Foto dieser Mahlzeit schätzen.` },
+        ],
+      }],
+    });
+  } catch (err) {
+    if (err instanceof Anthropic.APIError || err instanceof Anthropic.APIConnectionError) {
+      console.warn(`Meal photo scan: ${err.message}`);
+      throw new EstimateError('ai_failed', err.message);
+    }
+    throw err;
+  }
+  if (response.stop_reason === 'refusal') throw new EstimateError('ai_declined');
+  if (!response.parsed_output) throw new EstimateError('ai_failed');
+  const text = String(response.parsed_output.text || '').trim().slice(0, 1000);
+  if (!text) throw new EstimateError('ai_failed');
+  return { text, ...toPatch(response.parsed_output) };
+}

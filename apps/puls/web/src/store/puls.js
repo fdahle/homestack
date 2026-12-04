@@ -11,8 +11,8 @@ import { api, ApiError, errorText, showToast } from '../api.js';
 import { t } from '../i18n.js';
 import { createOffline } from '../kit/offline.js';
 import { isoDate } from '../kit/util.js';
-import { dayTarget, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, NUTRIENTS, onePart, slotFor } from '../lib/food.js';
-import { bySessionTime, sessionDefaults, sportOrder } from '../lib/training.js';
+import { dayTarget, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, NUTRIENTS, onePart, slotFor, weightTrend } from '../lib/food.js';
+import { bySessionTime, sessionDefaults, sportOrder, trainingStreak } from '../lib/training.js';
 import { doneDates, lastWeighIn, streak } from '../lib/habits.js';
 import { trendData } from '../lib/trends.js';
 
@@ -35,7 +35,7 @@ export const store = {
   get pending() { return off.state.pending; },
   get status() { return off.state.status; },
   get lastSync() { return off.state.lastSync; },
-  get settings() { return off.state.settings || { trashDays: 7, ai: false, target: { goal: 'hold', offsetKcal: 0, baseKcal: 2200, proteinPerKg: 1.6 }, garmin: null }; },
+  get settings() { return off.state.settings || { trashDays: 7, ai: false, target: { goal: 'hold', offsetKcal: 0, baseKcal: 2200, proteinPerKg: 1.6, streakSessionsPerWeek: 2 }, garmin: null }; },
 };
 
 export const { sync, whenReady, loadSettings } = off;
@@ -94,16 +94,41 @@ export function addMeal(text, { date = today.value, time = date === today.value 
   return meal;
 }
 
-// The meals of one slot on another day, again ("Wie gestern")
+// A meal scanned from a photo: saved with Claude's text and numbers at once
+export function addScannedMeal(scanned, { date = today.value, time = date === today.value ? nowTime() : null, slot = null } = {}) {
+  const clean = String(scanned?.text || '').trim().slice(0, 1000);
+  if (!clean) return null;
+  const { text: _, ...numbers } = scanned;
+  const meal = add('meal', store.meals, {
+    date, time, slot: slot || slotFor(time || '12:00'), text: clean,
+    kcal: null, protein: null, quality: null, quality_note: '', items: [],
+    ...numbers, estimate: 'done',
+  });
+  learnFoods(numbers.items);
+  return meal;
+}
 export function repeatMeals(meals, date = today.value) {
   for (const m of meals) {
+    const nutrients = Object.fromEntries(NUTRIENTS.map((k) => [k, m[k] ?? null]));
     add('meal', store.meals, {
       date, time: m.time, slot: m.slot, text: m.text,
-      kcal: m.kcal, protein: m.protein, quality: m.quality, quality_note: m.quality_note, items: m.items,
+      ...nutrients, quality: m.quality, quality_note: m.quality_note, items: m.items,
       estimate: m.kcal == null ? 'pending' : m.estimate,
     });
   }
   showToast(t('meal.repeated', { n: meals.length }));
+}
+
+// Updating a meal's text: keeps manual numbers, otherwise checks the meal library before asking Claude
+export function retextMeal(id, value) {
+  const meal = store.meals.get(id);
+  const text = String(value || '').trim().slice(0, 1000);
+  if (!meal || !text || text === meal.text) return;
+  if (meal.estimate === 'manual') return updateMeal(id, { text });
+  const known = libraryByKey.value.get(mealKey(text));
+  if (known) return updateMeal(id, { text, ...fromLibrary(known) });
+  updateMeal(id, { text, estimate: 'pending' });
+  estimate(id);
 }
 
 export function deleteMeal(id) {
@@ -138,6 +163,19 @@ export function addFood(name, kcal = null, protein = null) {
   return add('food', store.foods, { name: clean, brand: '', basis: 'portion', unit: 'g', kcal, protein });
 }
 
+// A food scanned from a package label (updates the same name+brand if it exists, else creates it)
+export function addScannedFood(scanned, fallbackName = 'Lebensmittel') {
+  const clean = String(scanned?.name || '').trim().slice(0, 120) || fallbackName;
+  const brand = String(scanned?.brand || '').trim().slice(0, 80);
+  const fields = { ...scanned, name: clean, brand };
+  const same = sameFood(clean, brand);
+  if (same) {
+    updateFood(same.id, { ...fields, deleted_at: null });
+    return same;
+  }
+  return add('food', store.foods, fields);
+}
+
 export function deleteFood(id) {
   updateFood(id, { deleted_at: now() });
   showToast(t('food.deleted'), { label: t('undo'), run: () => updateFood(id, { deleted_at: null }) });
@@ -168,9 +206,10 @@ export const liveSessions = computed(() => [...store.sessions.values()].filter((
 // Your sports in the order to offer them (most used lately first)
 export const sports = computed(() => sportOrder(liveSports.value, liveSessions.value, today.value));
 export const sportOf = (id) => store.sports.get(id) || null;
+export const trainingStreakNow = computed(() => trainingStreak(liveSessions.value, today.value, store.settings.target?.streakSessionsPerWeek ?? 2));
 
 export function addSport(name, icon = '') {
-  const clean = String(name).trim().slice(0, 200);
+  const clean = String(name).trim().slice(0, 60);
   if (!clean) return null;
   // The same name twice is the same sport
   const same = liveSports.value.find((s) => s.name.toLowerCase() === clean.toLowerCase());
@@ -296,7 +335,7 @@ export const isDone = (habitId, date = today.value) => !!done.value.get(habitId)
 export const streakOf = (habitId) => streak(done.value.get(habitId), today.value);
 
 export function addHabit(name, icon = '') {
-  const clean = String(name).trim().slice(0, 200);
+  const clean = String(name).trim().slice(0, 60);
   if (!clean) return null;
   const same = habits.value.find((h) => h.name.toLowerCase() === clean.toLowerCase());
   if (same) return same;
@@ -336,7 +375,7 @@ export const garminSync = () => garminCall('sync');
 
 // --- the target: what you burn (Garmin's, else the settings' base) + the goal's offset ---
 
-export const targetOn = (date) => dayTarget(store.settings.target, weight.value, garminBurn(garminDays.value, date));
+export const targetOn = (date) => dayTarget(store.settings.target, weightTrend(liveMeasurements.value, date), garminBurn(garminDays.value, date));
 export const target = computed(() => targetOn(today.value));
 
 // --- the week and the trends (lib/trends.js): everything gathered once, by date ---
@@ -354,4 +393,14 @@ export async function saveTarget(changes) {
   const settings = await api('/settings', { method: 'PATCH', body: { target: changes } });
   off.state.settings = settings;
   return settings;
+}
+
+export async function saveNudges(changes) {
+  const settings = await api('/settings', { method: 'PATCH', body: { nudges: changes } });
+  off.state.settings = settings;
+  return settings;
+}
+
+export function setSettings(settings) {
+  off.state.settings = settings;
 }

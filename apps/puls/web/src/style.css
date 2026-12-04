@@ -386,3 +386,58 @@ h2.section .count { margin-left: 6px; font-size: 0.85rem; font-weight: 600; colo
   .session-page { padding-top: 16px; }
   .split-detail .session-page { padding-top: 12px; }
 }
+
+/* --- additions: alerts, photo scan, nutrient summary, habit grid, strength & weekly AI summary --- */
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.home-alert { margin: 6px 0 8px; color: var(--text); text-decoration: none; }
+.home-alert:hover { filter: brightness(0.97); }
+.home-week { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.weight-edit .weight-ok { width: 28px; height: 28px; margin-right: -6px; color: var(--ok); }
+.weight-edit .weight-ok .icon { width: 16px; height: 16px; }
+.twin-tag { padding: 0 6px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 0.74rem; font-weight: 600; }
+
+.day-nutrients { margin-top: 6px; }
+.nutrient-summary { display: flex; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; }
+.meal-item-link { flex: 1; display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+.meal-item-link:hover { color: var(--accent); }
+.meal-camera { margin-right: 0; }
+.meal-camera.busy { color: var(--accent); }
+.meal-camera.busy .icon { animation: pulse 1.2s ease-in-out infinite; }
+.scan-row { display: flex; gap: 8px; }
+.scan-row .btn { gap: 6px; }
+
+.strength-head { justify-content: space-between; }
+.strength-select { width: auto; max-width: 62%; min-height: 34px; padding: 3px 26px 3px 10px; font-size: 0.88rem; }
+
+.habit-grid { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 6px; }
+.habit-grid-head, .habit-grid-row { display: grid; grid-template-columns: minmax(90px, 1fr) repeat(7, 28px) 34px; align-items: center; gap: 4px; }
+.habit-day-label { text-align: center; font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+.habit-day-label.today { color: var(--accent); }
+.habit-grid-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.habit-grid-count { text-align: right; font-variant-numeric: tabular-nums; }
+.habit-dot {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 1.5px solid var(--line); border-radius: 50%; background: none; color: transparent; cursor: pointer;
+}
+.habit-dot:hover:not(:disabled) { border-color: var(--accent); }
+.habit-dot.today { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.habit-dot.done { background: color-mix(in srgb, var(--ok) 20%, var(--surface)); border-color: var(--ok); color: var(--ok); }
+.habit-dot:disabled { opacity: 0.25; cursor: default; }
+.habit-dot .icon { width: 14px; height: 14px; }
+
+.week-summary { margin-bottom: 14px; }
+.summary-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.summary-head .card-title { margin-bottom: 0; }
+.summary-head .link-btn { display: inline-flex; align-items: center; gap: 4px; }
+.summary-text { margin: 8px 0 0; line-height: 1.5; }
+.summary-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 6px; }
+.summary-empty p { flex: 1 1 200px; margin: 0; }
+.summary-empty .btn { gap: 6px; }
+
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.setting-row select { width: auto; min-width: 140px; }
+@media (max-width: 420px) {
+  .habit-grid-head, .habit-grid-row { grid-template-columns: minmax(70px, 1fr) repeat(7, 24px) 30px; gap: 2px; }
+  .habit-dot { width: 24px; height: 24px; }
+}

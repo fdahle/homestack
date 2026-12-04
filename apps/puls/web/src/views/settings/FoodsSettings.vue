@@ -1,9 +1,11 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { api, errorText, online, showToast } from '../../api.js';
 import { lang, t } from '../../i18n.js';
 import { foodKey, foodLabel, per100Values, portionValues, readNumber } from '../../lib/food.js';
-import { addFood, liveFoods } from '../../store/puls.js';
+import { readPhoto } from '../../lib/image.js';
+import { addFood, addScannedFood, liveFoods, store } from '../../store/puls.js';
 import TopBar from '../../kit/components/TopBar.vue';
 import Icon from '../../kit/components/Icon.vue';
 
@@ -11,12 +13,33 @@ import Icon from '../../kit/components/Icon.vue';
 // each opening its own page (brand, label, portion). Sorted by name, or to compare: kcal per
 // 100 g, or protein per 100 kcal. A search comes in once the list gets long.
 const route = useRoute();
+const router = useRouter();
 const name = ref('');
 const kcal = ref('');
 const protein = ref('');
 const query = ref('');
 const sort = ref('name');
 const nameInput = ref(null);
+const scanInput = ref(null);
+const scanning = ref(false);
+
+async function scanPhoto(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || scanning.value) return;
+  scanning.value = true;
+  try {
+    const img = await readPhoto(file);
+    const scanned = await api('/scan-label', { method: 'POST', body: img });
+    const created = addScannedFood(scanned, t('food.name'));
+    showToast(t('food.scanned'));
+    router.push(`/settings/foods/${created.id}`);
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    scanning.value = false;
+  }
+}
 
 function add() {
   const k = readNumber(kcal.value, { max: 20_000, decimals: 0 });
@@ -68,6 +91,12 @@ const shown = computed(() => {
         <input v-model="protein" type="number" inputmode="decimal" min="0" max="2000" step="0.1" placeholder="g" :aria-label="t('food.protein')" />
         <button type="submit" class="icon-btn small-btn" :disabled="!name.trim()" :aria-label="t('food.add')" :title="t('food.add')"><Icon name="plus" /></button>
       </form>
+      <div v-if="store.settings.ai && online" class="scan-row">
+        <input ref="scanInput" type="file" accept="image/*" capture="environment" class="sr-only" @change="scanPhoto" />
+        <button type="button" class="btn small" :disabled="scanning" @click="scanInput?.click()">
+          <Icon :name="scanning ? 'sparkle' : 'camera'" />{{ scanning ? t('food.scanning') : t('food.scanLabel') }}
+        </button>
+      </div>
     </section>
 
     <section v-if="liveFoods.length" class="card form">

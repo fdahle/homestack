@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { lang, t } from '../i18n.js';
 import { formatMinutes, setsByExercise } from '../lib/training.js';
-import { sportOf, today } from '../store/puls.js';
+import { sportOf, today, twinsOf } from '../store/puls.js';
 import { formatNumber, toDate } from '../kit/util.js';
 
 // A session in a list: the sport, when, how long and how hard, and what the note or the
@@ -25,6 +25,7 @@ const numbers = computed(() => {
   const s = props.session;
   return [s.distance_m ? `${formatNumber(s.distance_m / 1000, 1)} km` : '', formatMinutes(s.minutes)].filter(Boolean).join(' · ');
 });
+const hasTwin = computed(() => twinsOf(props.session).length > 0);
 </script>
 
 <template>
@@ -42,6 +43,7 @@ const numbers = computed(() => {
             <span v-for="i in 5" :key="i" :class="{ on: i <= session.effort }"></span>
           </span>
           <span v-if="session.source === 'garmin'" class="garmin-tag">Garmin</span>
+          <span v-if="hasTwin" class="twin-tag">{{ t('session.twin') }}</span>
         </span>
         <span v-if="detail" class="session-detail">{{ detail }}</span>
       </span>

@@ -18,9 +18,15 @@ const parts = computed(() => {
     const m = String(d.sleep_min % 60).padStart(2, '0');
     out.push({ key: 'sleep', text: d.sleep_score ? t('garmin.sleepScore', { time: `${h}:${m}`, score: d.sleep_score }) : t('garmin.sleep', { time: `${h}:${m}` }) });
   }
-  if (d.bb_high != null) out.push({ key: 'bb', text: t('garmin.battery', { n: d.bb_high }) });
+  if (d.bb_high != null) {
+    const text = d.bb_low != null && d.bb_low !== d.bb_high
+      ? t('garmin.batteryRange', { high: d.bb_high, low: d.bb_low })
+      : t('garmin.battery', { n: d.bb_high });
+    out.push({ key: 'bb', text });
+  }
   if (d.hrv) out.push({ key: 'hrv', text: t('garmin.hrv', { n: d.hrv }), warn: d.hrv_status && !['BALANCED'].includes(d.hrv_status) });
   if (d.rhr) out.push({ key: 'rhr', text: t('garmin.rhr', { n: d.rhr }) });
+  if (d.stress) out.push({ key: 'stress', text: t('garmin.stress', { n: d.stress }) });
   if (d.steps) out.push({ key: 'steps', text: t('garmin.steps', { n: formatNumber(d.steps) }) });
   return out;
 });

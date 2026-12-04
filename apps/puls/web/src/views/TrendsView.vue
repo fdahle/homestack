@@ -1,10 +1,10 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { lang, t } from '../i18n.js';
-import { addDays, formatMinutes, weekNumber } from '../lib/training.js';
+import { addDays, exerciseNames, formatMinutes, strengthSeries, weekNumber } from '../lib/training.js';
 import { BODY_KINDS, movingAverage, series, weekly } from '../lib/trends.js';
-import { store, today, trendInput } from '../store/puls.js';
+import { liveSessions, store, today, trendInput } from '../store/puls.js';
 import { formatNumber, toDate } from '../kit/util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import SyncState from '../components/SyncState.vue';
@@ -77,12 +77,47 @@ const charts = computed(() => {
   add('sleep', t('trends.sleep'), ws.map((w) => point(w, w.recovery?.sleep ?? null)), (v) => `${clock(v)} h`, { tick: clock });
   add('hrv', t('trends.hrv'), ws.map((w) => point(w, w.recovery?.hrv ?? null)), n0);
   add('rhr', t('trends.rhr'), ws.map((w) => point(w, w.recovery?.rhr ?? null)), n0);
+  add('stress', t('trends.stress'), ws.map((w) => point(w, w.recovery?.stress ?? null)), n0);
   add('steps', t('trends.steps'), ws.map((w) => point(w, w.recovery?.steps ?? null)), n0, { type: 'bar' });
   for (const { kind, unit } of BODY_KINDS.slice(1)) {
     const chart = bodyChart(kind, unit);
     if (chart) out.push(chart);
   }
   return out;
+});
+
+// Strength progression per gym exercise (only exercises with >= 2 weighted sessions)
+const strengthExercises = computed(() => exerciseNames(liveSessions.value)
+  .map((name) => ({ name, all: strengthSeries(liveSessions.value, name) }))
+  .filter((e) => e.all.length >= 2));
+
+const selectedExercise = ref('');
+watch(strengthExercises, (list) => {
+  if (!list.length) selectedExercise.value = '';
+  else if (!list.some((e) => e.name === selectedExercise.value)) selectedExercise.value = list[0].name;
+}, { immediate: true });
+
+const strengthChart = computed(() => {
+  const chosen = strengthExercises.value.find((e) => e.name === selectedExercise.value);
+  if (!chosen) return null;
+  const inRange = chosen.all.filter((p) => p.date >= since.value);
+  const pts = inRange.length >= 2 ? inRange : chosen.all;
+  const best = Math.max(...pts.map((p) => p.e1rm));
+  const last = pts.at(-1);
+  return {
+    name: chosen.name,
+    now: `${formatNumber(last.e1rm, 1)} kg`,
+    best: `${formatNumber(best, 1)} kg`,
+    lastSet: last.reps ? `${last.reps} × ${formatNumber(last.weight, 1)} kg` : `${formatNumber(last.weight, 1)} kg`,
+    points: pts.map((p) => ({
+      key: p.date,
+      label: `${short(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}${p.reps ? ` (${p.reps}×${formatNumber(p.weight, 1)} kg)` : ''}`,
+      short: short(p.date, { day: 'numeric', month: 'numeric' }),
+      value: p.e1rm,
+      at: Date.parse(p.date) / 86_400_000,
+    })),
+    format: kg,
+  };
 });
 </script>
 
@@ -101,7 +136,7 @@ const charts = computed(() => {
     </div>
 
     <p v-if="!store.ready" class="muted center">{{ t('day.loading') }}</p>
-    <div v-else-if="charts.length" class="week-grid">
+    <div v-else-if="charts.length || strengthChart" class="week-grid">
       <section v-for="c in charts" :key="c.key" class="card week-card trend-card">
         <h2 class="card-title">
           {{ c.title }}
@@ -113,6 +148,22 @@ const charts = computed(() => {
         </p>
         <TrendChart :points="c.points" :type="c.type || 'line'" :format="c.format" :tick="c.tick" :zero="c.zero" :label="c.title" />
         <p v-if="c.how" class="muted small trend-how">{{ c.how }}</p>
+      </section>
+
+      <section v-if="strengthChart" class="card week-card trend-card">
+        <h2 class="card-title strength-head">
+          <span>{{ t('trends.strength') }}</span>
+          <select v-model="selectedExercise" class="strength-select" :aria-label="t('session.exercise')">
+            <option v-for="e in strengthExercises" :key="e.name" :value="e.name">{{ e.name }}</option>
+          </select>
+        </h2>
+        <p class="trend-now small">
+          <strong>{{ t('trends.e1rmNow', { value: strengthChart.now }) }}</strong>
+          <span class="muted">{{ t('trends.e1rmBest', { value: strengthChart.best }) }}</span>
+          <span class="muted">{{ strengthChart.lastSet }}</span>
+        </p>
+        <TrendChart :points="strengthChart.points" type="line" :format="strengthChart.format" :label="strengthChart.name" />
+        <p class="muted small trend-how">{{ t('trends.strengthHow') }}</p>
       </section>
     </div>
     <div v-else class="empty small-empty">

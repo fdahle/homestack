@@ -7,7 +7,7 @@ import { createLink } from './link.js';
 // Monday 30 November 2026, 12:40 local time
 const NOW = new Date(2026, 10, 30, 12, 40);
 
-function setup({ estimate = async () => ({ kcal: 500, protein: 30, quality: 'good', quality_note: 'gut', items: [] }), aiOn = true } = {}) {
+function setup({ estimate = async () => ({ kcal: 500, protein: 30, quality: 'good', quality_note: 'gut', items: [] }), aiOn = true, garminStatus = () => null, summaryFor = () => null } = {}) {
   const store = openDatabase(':memory:');
   const asked = [];
   const link = createLink({
@@ -18,6 +18,8 @@ function setup({ estimate = async () => ({ kcal: 500, protein: 30, quality: 'goo
       return estimate(meal);
     },
     aiOn: () => aiOn,
+    garminStatus,
+    summaryFor,
     now: () => NOW,
     waitMs: 200,
   });
@@ -137,6 +139,18 @@ test('habits tick and untick; the weight replaces the same day', () => {
   assert.equal(store.puls.live('measurement', '1').length, 1);
   assert.throws(() => link.logWeight({ value: '75' }), { code: 'bad_weight' });
   assert.throws(() => link.logWeight({ value: 900 }), { code: 'bad_weight' });
+
+  // Replacing a Garmin weigh-in from Start flips source to 'manual' so Garmin won't overwrite it
+  const { store: s2, link: l2 } = setup({
+    garminStatus: () => ({ needsLogin: true, error: 'login', errorAt: at }),
+    summaryFor: () => ({ week: '2026-11-23', kw: 48, text: 'Starke Woche.', path: '/week?w=2026-11-23' }),
+  });
+  add(s2, 'measurement', { date: '2026-11-30', kind: 'weight', value: 76.2, source: 'garmin' });
+  const c2 = l2.logWeight({ value: 75.8 });
+  assert.equal(s2.puls.live('measurement', "kind = 'weight'")[0].source, 'manual');
+  assert.equal(c2.garmin.paused, true);
+  assert.equal(c2.garmin.needsLogin, true);
+  assert.equal(c2.summary.text, 'Starke Woche.');
 });
 
 test("Start's search: sports, foods by name or brand, each meal once (the latest), sessions by note or exercise", () => {

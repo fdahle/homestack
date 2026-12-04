@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { lang, t } from '../i18n.js';
 import { addDays, bySport, formatMinutes, groupByWeek, weekNumber, weekStart } from '../lib/training.js';
-import { addSession, liveSessions, sportOf, store, today } from '../store/puls.js';
+import { addSession, liveSessions, sportOf, store, today, trainingStreakNow } from '../store/puls.js';
 import { toDate } from '../kit/util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -77,6 +77,7 @@ const link = (s) => ({ name: 'session', params: { id: s.id }, query: route.query
           <h2 class="section">
             {{ weekTitle(w) }}
             <span class="count">{{ weekRange(w) }}</span>
+            <span v-if="!filter && w.start === thisWeek && trainingStreakNow.weeks >= 2" class="streak" :title="t('training.streakHint', { target: trainingStreakNow.target })">{{ t('training.streak', { n: trainingStreakNow.weeks }) }}</span>
           </h2>
           <p class="week-sum">
             <strong>{{ count(w.sessions.length) }}</strong>
