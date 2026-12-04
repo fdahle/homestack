@@ -110,12 +110,26 @@ export function startHarvester() {
   setTimeout(loop, 20_000);
 }
 
+// Whether a blog has the configuration its strategy needs to run unattended.
+// Unconfigured archive blogs (no CSS linkSelector yet) are skipped on scheduled ticks
+// so they don't fail immediately with a red error badge before the user sets them up.
+export function canAutoScan(blog) {
+  if (!blog) return false;
+  const cfg = blog.config || {};
+  if (blog.strategy === 'archive') return Boolean(String(cfg.linkSelector || '').trim());
+  if (blog.strategy === 'feed') return Boolean(String(cfg.feedUrl || '').trim());
+  if (blog.strategy === 'wordpress' || blog.strategy === 'substack') return Boolean(String(cfg.apiUrl || '').trim());
+  return true;
+}
+
+export function dueForScan(blogs, now = Date.now(), intervalHours = SCAN_INTERVAL_HOURS) {
+  const cutoff = now - intervalHours * 3600_000;
+  return blogs.filter((blog) => canAutoScan(blog) && (!blog.last_scan_at || Date.parse(blog.last_scan_at) < cutoff));
+}
+
 export function startScheduler() {
   const tick = () => {
-    const cutoff = Date.now() - SCAN_INTERVAL_HOURS * 3600_000;
-    for (const blog of store.listBlogs()) {
-      if (!blog.last_scan_at || Date.parse(blog.last_scan_at) < cutoff) queueScan(blog.id);
-    }
+    for (const blog of dueForScan(store.listBlogs())) queueScan(blog.id);
   };
   setTimeout(tick, 15_000);
   setInterval(tick, 15 * 60_000);

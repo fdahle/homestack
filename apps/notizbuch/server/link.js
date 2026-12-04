@@ -17,11 +17,12 @@
 //   GET /api/link/notes?ids=<id>,<id>   (Termine, the notes of its meetings; at most 50)
 //   → { notes: [{ id, title, snippet, checks, archived, path }] }; notes in the trash or gone are left out
 //
-//   GET /api/link/search?q=<text>   (Start, its search across the apps; 2 to 100 characters)
+//   GET /api/link/search?q=<text>[&area=<name>]   (Start, its search across the apps; 2 to 100 characters)
 //   → { hits: [{ id, title, detail, path }], more }: notes whose title, text or labels have the
 //   words (no case, accents or umlauts, search.js), at most 6, archived ones after the others;
 //   more counts the rest. title: the note's, or the start of its text; detail: the start of the
-//   text. Notes in the trash are left out.
+//   text. Notes in the trash are left out. With an area (Start in work mode), only the notes with
+//   one of its labels; an area that isn't there filters nothing, as on the card.
 
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from './kit/errors.js';
@@ -63,12 +64,17 @@ export function mountLinkApi(app, { notes, token = process.env.LINK_TOKEN || '' 
     return want ? notes.liveAreas().find((a) => a.name.toLowerCase() === want) || null : null;
   }
 
+  // A note is in an area when it has one of its labels (any case), like on the devices.
+  // Without an area (or one that isn't there) every note is in.
+  function inArea(area) {
+    const labels = area ? new Set(area.members.map((m) => m.toLowerCase())) : null;
+    return (n) => !labels || n.labels.some((l) => labels.has(l.toLowerCase()));
+  }
+
   function card(areaName) {
     const asked = typeof areaName === 'string' ? areaName.trim() : '';
     const area = areaNamed(asked);
-    // A note is in an area when it has one of its labels (any case), like on the devices
-    const labels = area ? new Set(area.members.map((m) => m.toLowerCase())) : null;
-    const pinned = notes.pinnedNotes().filter((n) => !labels || n.labels.some((l) => labels.has(l.toLowerCase())));
+    const pinned = notes.pinnedNotes().filter(inArea(area));
     return {
       notes: pinned.slice(0, MAX_SHOWN).map((n) => ({
         id: n.id, title: n.title, snippet: snippet(n.body), color: n.color, labels: n.labels, checks: checks(n.body), path: `/note/${n.id}`,
@@ -99,7 +105,7 @@ export function mountLinkApi(app, { notes, token = process.env.LINK_TOKEN || '' 
     if (!q) throw new BadRequest('bad_query');
     // Without a title, the start of the text is the title and there is no line under it
     const titled = (n) => n.title.trim() || snippet(n.body, 80);
-    return search(q, notes.searchable(), {
+    return search(q, notes.searchable().filter(inArea(areaNamed(req.query.area))), {
       titles: titled,
       other: (n) => [n.body, ...n.labels],
       later: (n) => Boolean(n.archived_at),

@@ -35,6 +35,7 @@ db.exec(`
     notes TEXT,
     synced_at TEXT,
     collected_at TEXT,
+    paused INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
 
@@ -100,6 +101,7 @@ addColumn('series', 'cv_volume_name', 'TEXT');
 addColumn('series', 'cv_state', 'TEXT');
 addColumn('series', 'cv_synced_at', 'TEXT');
 addColumn('series', 'collected_at', 'TEXT');
+addColumn('series', 'paused', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('issues', 'cv_cover_url', 'TEXT');
 addColumn('issues', 'cover_source', 'TEXT'); // 'cv', 'library', 'photo'
 addColumn('issues', 'owned_at', 'TEXT');
@@ -211,6 +213,10 @@ export function setCollected(seriesId, collected) {
 export const isCollected = (seriesId) =>
   Boolean(db.prepare('SELECT collected_at FROM series WHERE id = ?').get(seriesId)?.collected_at);
 
+export function setPaused(seriesId, paused) {
+  db.prepare('UPDATE series SET paused = ? WHERE id = ?').run(paused ? 1 : 0, seriesId);
+}
+
 // Per-series counts. Owned/read are counted per number, so owning
 // any printing of #5 counts as owning #5.
 const SERIES_STATS = `
@@ -265,6 +271,23 @@ export function getIssueWithSeries(id) {
 export const variantsOf = (issue) =>
   db.prepare('SELECT id, number, variant, title, cover_file, is_variant FROM issues WHERE series_id = ? AND number = ? AND id != ? ORDER BY position')
     .all(issue.series_id, issue.number, issue.id);
+
+// Previous and next issue numbers within the same series (first printing per number, in series order)
+export function adjacentIssues(issue) {
+  const rows = db.prepare('SELECT id, number, title FROM issues WHERE series_id = ? ORDER BY position, id').all(issue.series_id);
+  const groups = [];
+  const seen = new Map();
+  for (const r of rows) {
+    if (!seen.has(r.number)) {
+      seen.set(r.number, groups.length);
+      groups.push(r);
+    }
+  }
+  const idx = seen.get(issue.number);
+  if (idx === undefined) return { prev: null, next: null };
+  const pick = (r) => (r ? { id: r.id, number: r.number, title: r.title } : null);
+  return { prev: pick(groups[idx - 1]), next: pick(groups[idx + 1]) };
+}
 
 // Inserts or updates the issue list of a GCD series. Issues that disappeared from
 // GCD are removed unless they have marks or notes. Returns the removed cover files.
@@ -383,6 +406,29 @@ export function homeStats() {
       (SELECT COUNT(*) FROM issues WHERE wanted_at IS NOT NULL) AS wanted`).get();
 }
 
+// How much you read: this month, this year, and per month for the last 12 (oldest first, months
+// without reading as 0). Counted per number like everywhere else, so reading #5 in two printings
+// counts once, in the month of the first. Months as in the stamps (UTC).
+export function readingStats(today = new Date()) {
+  const rows = db.prepare(`
+    SELECT substr(first_read, 1, 7) AS month, COUNT(*) AS n FROM (
+      SELECT MIN(read_at) AS first_read FROM issues WHERE read_at IS NOT NULL GROUP BY series_id, number
+    ) GROUP BY month`).all();
+  const byMonth = new Map(rows.map((r) => [r.month, r.n]));
+  const months = [];
+  for (let back = 11; back >= 0; back--) {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 1));
+    const month = d.toISOString().slice(0, 7);
+    months.push({ month, n: byMonth.get(month) || 0 });
+  }
+  const year = String(today.getUTCFullYear());
+  return {
+    thisMonth: months.at(-1).n,
+    thisYear: rows.filter((r) => r.month.startsWith(`${year}-`)).reduce((sum, r) => sum + r.n, 0),
+    months,
+  };
+}
+
 // The first owned-but-unread issue in each collected series that has been started
 // (or, failing that, any series with unread owned issues), most recently active first.
 export function continueReading(limit = 12) {
@@ -422,14 +468,14 @@ export function wantedIssues() {
     ORDER BY s.name COLLATE NOCASE, i.position`).all();
 }
 
-// Numbers not owned in collected series, but only for series where at least one issue
+// Numbers not owned in active collected series, but only for series where at least one issue
 // is owned (a series you just started tracking isn't "missing" 300 issues).
 export function missingIssues() {
   return db.prepare(`
     WITH per_number AS (
       SELECT i.series_id, i.number, MIN(i.position) AS position, MAX(i.owned_at IS NOT NULL) AS owned
       FROM issues i JOIN series s ON s.id = i.series_id
-      WHERE s.collected_at IS NOT NULL
+      WHERE s.collected_at IS NOT NULL AND s.paused = 0
       GROUP BY i.series_id, i.number
     )
     SELECT p.series_id, s.name AS series_name, s.year_began, p.number, p.position
@@ -438,7 +484,7 @@ export function missingIssues() {
     ORDER BY s.name COLLATE NOCASE, s.id, p.position`).all();
 }
 
-// --- for Start's search (GET /api/link/search) ---
+// --- search (Start's GET /api/link/search and in-app GET /api/collection/search) ---
 
 // Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
 export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
@@ -452,6 +498,36 @@ function matchRank(text, q) {
   if (first === 0) return 0;
   for (let at = first; at >= 0; at = t.indexOf(q, at + 1)) if (!/[\p{L}\p{N}]/u.test(t[at - 1])) return 1;
   return 2;
+}
+
+function creatorNames(creditsJson) {
+  if (!creditsJson) return [];
+  try {
+    const parsed = JSON.parse(creditsJson);
+    return [...new Set([...(parsed?.script || []), ...(parsed?.art || [])])];
+  } catch {
+    return [];
+  }
+}
+
+function bestOf(candidates, q, offset = 0) {
+  let best = null;
+  for (const text of candidates) {
+    if (!text) continue;
+    const r = matchRank(text, q);
+    if (r !== null && (best === null || r < best.rank)) best = { rank: r + offset, text };
+  }
+  return best;
+}
+
+function snippet(text, q) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= 80) return clean;
+  const idx = fold(clean).indexOf(q);
+  if (idx < 0) return `${clean.slice(0, 79)}…`;
+  const start = Math.max(0, idx - 24);
+  const end = Math.min(clean.length, start + 80);
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
 }
 
 // The first `limit` rows (in the app's own order) that match `query`, best first: the name
@@ -473,27 +549,118 @@ function rankHits(rows, query, { name, hit }, limit = 6) {
 // collected series and the ones you own or want, without the variants you don't own. Each in
 // the collection's order; for the same rank a series comes before an issue.
 // id: 'series-<id>' or 'issue-<id>' (the two are numbered apart).
-export function searchCollection(query, limit = 6) {
-  const series = db.prepare(`SELECT 'series' AS kind, id, name, publisher_name, year_began, year_ended FROM series
-    WHERE collected_at IS NOT NULL ORDER BY name COLLATE NOCASE, year_began, id`).all();
-  const issues = db.prepare(`SELECT 'issue' AS kind, i.id, i.title AS name, i.number, i.cover_file, s.name AS series_name
+// With { full: true } (in-app search): also matches publisher, series/issue notes, creators,
+// and series + number combinations.
+export function searchCollection(query, limit = 6, { full = false } = {}) {
+  const years = (s) => (s.year_began ? `${s.year_began}${s.year_ended && s.year_ended !== s.year_began ? `–${s.year_ended}` : ''}` : '');
+  if (!full) {
+    const series = db.prepare(`SELECT 'series' AS kind, id, name, publisher_name, year_began, year_ended FROM series
+      WHERE collected_at IS NOT NULL ORDER BY name COLLATE NOCASE, year_began, id`).all();
+    const issues = db.prepare(`SELECT 'issue' AS kind, i.id, i.title AS name, i.number, i.cover_file, s.name AS series_name
+      FROM issues i JOIN series s ON s.id = i.series_id
+      WHERE i.title != '' AND (s.collected_at IS NOT NULL OR i.owned_at IS NOT NULL OR i.wanted_at IS NOT NULL)
+        AND (i.is_variant = 0 OR i.owned_at IS NOT NULL)
+      ORDER BY s.name COLLATE NOCASE, s.year_began, s.id, i.position, i.id`).all();
+    return rankHits([...series, ...issues], query, {
+      name: (r) => r.name,
+      hit: (r) => (r.kind === 'series'
+        ? { id: `series-${r.id}`, title: r.name, detail: [r.publisher_name, years(r)].filter(Boolean).join(' · '), path: `/series/${r.id}` }
+        : {
+          id: `issue-${r.id}`,
+          title: r.name,
+          detail: r.number ? `${r.series_name} #${r.number}` : r.series_name,
+          path: `/issue/${r.id}`,
+          ...(r.cover_file ? { image: `/covers/${r.cover_file}` } : {}),
+        }),
+    }, limit);
+  }
+
+  const q = fold(query).trim();
+  if (!q) return { hits: [], more: 0 };
+
+  const series = db.prepare(`
+    WITH first_cover AS (
+      SELECT series_id, cover_file FROM (
+        SELECT i.series_id, i.cover_file,
+          ROW_NUMBER() OVER (PARTITION BY i.series_id ORDER BY i.owned_at IS NULL, i.position) AS rn
+        FROM issues i JOIN series s ON s.id = i.series_id
+        WHERE i.cover_file IS NOT NULL AND s.collected_at IS NOT NULL
+      ) WHERE rn = 1
+    )
+    SELECT s.id, s.name, s.publisher_name, s.year_began, s.year_ended, s.notes, s.paused, fc.cover_file
+    FROM series s LEFT JOIN first_cover fc ON fc.series_id = s.id
+    WHERE s.collected_at IS NOT NULL
+    ORDER BY s.name COLLATE NOCASE, s.year_began, s.id`).all();
+
+  const issues = db.prepare(`
+    SELECT i.id, i.series_id, i.title, i.number, i.variant, i.cover_file, i.credits, i.notes,
+      i.owned_at, i.read_at, i.wanted_at, s.name AS series_name
     FROM issues i JOIN series s ON s.id = i.series_id
-    WHERE i.title != '' AND (s.collected_at IS NOT NULL OR i.owned_at IS NOT NULL OR i.wanted_at IS NOT NULL)
+    WHERE (s.collected_at IS NOT NULL OR i.owned_at IS NOT NULL OR i.wanted_at IS NOT NULL)
       AND (i.is_variant = 0 OR i.owned_at IS NOT NULL)
     ORDER BY s.name COLLATE NOCASE, s.year_began, s.id, i.position, i.id`).all();
-  const years = (s) => (s.year_began ? `${s.year_began}${s.year_ended && s.year_ended !== s.year_began ? `–${s.year_ended}` : ''}` : '');
-  return rankHits([...series, ...issues], query, {
-    name: (r) => r.name,
-    hit: (r) => (r.kind === 'series'
-      ? { id: `series-${r.id}`, title: r.name, detail: [r.publisher_name, years(r)].filter(Boolean).join(' · '), path: `/series/${r.id}` }
-      : {
-        id: `issue-${r.id}`,
-        title: r.name,
-        detail: r.number ? `${r.series_name} #${r.number}` : r.series_name,
-        path: `/issue/${r.id}`,
-        ...(r.cover_file ? { image: `/covers/${r.cover_file}` } : {}),
-      }),
-  }, limit);
+
+  const found = [];
+  for (const s of series) {
+    const m = bestOf([s.name], q, 0) || bestOf([s.publisher_name], q, 3) || bestOf([s.notes], q, 6);
+    if (!m) continue;
+    found.push({
+      rank: m.rank,
+      hit: {
+        id: `series-${s.id}`,
+        kind: 'series',
+        title: s.name,
+        detail: [s.publisher_name, years(s)].filter(Boolean).join(' · '),
+        path: `/series/${s.id}`,
+        paused: Boolean(s.paused),
+        ...(m.rank >= 6 ? { match: snippet(s.notes, q) } : {}),
+        ...(s.cover_file ? { image: `/covers/${s.cover_file}` } : {}),
+      },
+    });
+  }
+
+  const hasNumberPart = /\d/.test(q);
+  for (const i of issues) {
+    const label = i.number ? `${i.series_name} #${i.number}` : i.series_name;
+    let m = i.title ? bestOf([i.title], q, 0) : null;
+    let match = null;
+    if (!m && hasNumberPart && i.number) {
+      m = bestOf([`${i.series_name} #${i.number}`, `${i.series_name} ${i.number}`, `#${i.number}`], q, 1);
+    }
+    if (!m && i.credits) {
+      const c = bestOf(creatorNames(i.credits), q, 3);
+      if (c) {
+        m = c;
+        match = c.text;
+      }
+    }
+    if (!m && i.notes) {
+      const n = bestOf([i.notes], q, 6);
+      if (n) {
+        m = n;
+        match = snippet(i.notes, q);
+      }
+    }
+    if (!m) continue;
+    found.push({
+      rank: m.rank,
+      hit: {
+        id: `issue-${i.id}`,
+        kind: 'issue',
+        title: i.title || label,
+        detail: i.title ? label : (i.variant || ''),
+        path: `/issue/${i.id}`,
+        owned: Boolean(i.owned_at),
+        read: Boolean(i.read_at),
+        wanted: Boolean(i.wanted_at) && !i.owned_at,
+        ...(match ? { match } : {}),
+        ...(i.cover_file ? { image: `/covers/${i.cover_file}` } : {}),
+      },
+    });
+  }
+
+  found.sort((a, b) => a.rank - b.rank);
+  return { hits: found.slice(0, limit).map((f) => f.hit), more: Math.max(0, found.length - limit) };
 }
 
 // --- background work ---
@@ -624,7 +791,7 @@ export const countCvCoversWaiting = () =>
 export function exportRows() {
   return db.prepare(`
     SELECT s.name AS series, s.year_began AS series_year, s.publisher_name AS publisher, s.language,
-      i.number, i.variant, i.title, i.isbn, i.key_date,
+      i.number, i.variant, i.title, i.isbn, i.barcode, i.key_date,
       i.owned_at, i.read_at, i.wanted_at, i.rating, i.notes,
       s.gcd_id AS gcd_series_id, i.gcd_id AS gcd_issue_id
     FROM issues i JOIN series s ON s.id = i.series_id
@@ -632,26 +799,70 @@ export function exportRows() {
     ORDER BY s.name COLLATE NOCASE, s.year_began, i.position`).all();
 }
 
-// POST /api/restore: a file from exportRows put back. Your marks (owned, read, wanted, rating,
+// The series in the collection, with what only you set on them (paused, the Comic Vine link,
+// notes), so a restore brings back series without a single marked issue too
+export function exportSeries() {
+  return db.prepare(`
+    SELECT gcd_id AS gcd_series_id, name, year_began, year_ended, publisher_gcd_id, publisher_name,
+      language, country, format, notes, collected_at, paused, cv_volume_id, cv_volume_name, cv_state
+    FROM series
+    WHERE collected_at IS NOT NULL
+    ORDER BY name COLLATE NOCASE, year_began, id`).all()
+    .map((s) => ({ ...s, paused: Boolean(s.paused) }));
+}
+
+// POST /api/restore: a file from export.json put back. Your marks (owned, read, wanted, rating,
 // notes) are then exactly the file's: every issue loses its marks, then each line of the file
-// finds its issue (by GCD id, else series, number and variant) and gets them back. A series or
-// issue that isn't here is made: a GCD series without its other issues, which the background
-// sync fetches like any series due for a refresh; by hand like "Selbst anlegen". Every series
-// with a line in the file is in the collection afterwards; series and covers already here stay.
+// finds its issue (by GCD id, else series, number and variant) and gets them back. Series metadata
+// (paused, Comic Vine link, unmarked collected series) and scanned barcodes are restored too.
+// A series or issue that isn't here is made: a GCD series without its other issues, which the
+// background sync fetches like any series due for a refresh; by hand like "Selbst anlegen".
+// Every series with a line in the file is in the collection afterwards; series and covers already here stay.
 // → { items, series: n made, issues: n made }
 const TEXT = (v) => v === null || typeof v === 'string';
 const STAMP = (v) => v === null || (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)));
 const GCD_ID = (v) => v === null || (Number.isSafeInteger(v) && v > 0);
+const INT = (v) => v === null || Number.isSafeInteger(v);
+const BOOL = (v) => v === null || typeof v === 'boolean' || v === 0 || v === 1;
+const CV_STATES = new Set(['auto', 'manual', 'none', 'unmatched']);
+const SERIES_CHECKS = {
+  gcd_series_id: GCD_ID,
+  name: (v) => typeof v === 'string' && v.trim() !== '',
+  year_began: INT,
+  year_ended: INT,
+  publisher_gcd_id: GCD_ID,
+  publisher_name: TEXT,
+  language: TEXT,
+  country: TEXT,
+  format: TEXT,
+  notes: TEXT,
+  collected_at: STAMP,
+  paused: BOOL,
+  cv_volume_id: GCD_ID,
+  cv_volume_name: TEXT,
+  cv_state: (v) => v === null || (typeof v === 'string' && CV_STATES.has(v)),
+};
 const ITEM_CHECKS = {
   series: (v) => typeof v === 'string' && v.trim() !== '',
-  series_year: (v) => v === null || Number.isSafeInteger(v),
-  publisher: TEXT, language: TEXT, number: TEXT, variant: TEXT, title: TEXT, isbn: TEXT, key_date: TEXT, notes: TEXT,
+  series_year: INT,
+  publisher: TEXT, language: TEXT, number: TEXT, variant: TEXT, title: TEXT, isbn: TEXT, barcode: TEXT, key_date: TEXT, notes: TEXT,
   owned_at: STAMP, read_at: STAMP, wanted_at: STAMP,
   rating: (v) => v === null || (Number.isSafeInteger(v) && v >= 0 && v <= 5),
   gcd_series_id: GCD_ID, gcd_issue_id: GCD_ID,
 };
 export function restoreMarks(data) {
   checkBackup(data, 'stapel');
+  const seriesList = data.series === undefined ? null : listOf(data, 'series').map((entry, i) => {
+    const out = {};
+    for (const [key, ok] of Object.entries(SERIES_CHECKS)) {
+      const value = entry[key] === undefined && key !== 'name' ? null : entry[key];
+      if (!ok(value)) throw broken(`series ${i + 1}: ${key}`);
+      out[key] = value;
+    }
+    out.name = out.name.trim();
+    out.paused = out.paused ? 1 : 0;
+    return out;
+  });
   const items = listOf(data, 'items').map((item, i) => {
     const out = {};
     for (const [key, ok] of Object.entries(ITEM_CHECKS)) {
@@ -671,6 +882,44 @@ export function restoreMarks(data) {
     const byName = db.prepare('SELECT * FROM series WHERE gcd_id IS NULL AND name = ? COLLATE NOCASE AND year_began IS ? ORDER BY id LIMIT 1');
     const byNumber = db.prepare('SELECT * FROM issues WHERE series_id = ? AND number = ? AND variant = ? ORDER BY position, id LIMIT 1');
     const mark = db.prepare('UPDATE issues SET owned_at = ?, read_at = ?, wanted_at = ?, rating = ?, notes = ? WHERE id = ?');
+    const setBarcode = db.prepare('UPDATE issues SET barcode = ? WHERE id = ?');
+    const setIsbn = db.prepare('UPDATE issues SET isbn = COALESCE(isbn, ?) WHERE id = ?');
+    if (seriesList) {
+      db.prepare('UPDATE series SET paused = 0').run();
+      const updateSeriesMeta = db.prepare(`
+        UPDATE series SET
+          year_ended = COALESCE(?, year_ended),
+          publisher_gcd_id = COALESCE(?, publisher_gcd_id),
+          publisher_name = COALESCE(?, publisher_name),
+          language = COALESCE(?, language),
+          country = COALESCE(?, country),
+          format = COALESCE(?, format),
+          notes = COALESCE(?, notes),
+          collected_at = COALESCE(?, collected_at),
+          paused = ?,
+          cv_volume_id = ?,
+          cv_volume_name = ?,
+          cv_state = ?,
+          cv_synced_at = CASE WHEN cv_volume_id IS ? THEN cv_synced_at ELSE NULL END
+        WHERE id = ?`);
+      for (const s of seriesList) {
+        const found = s.gcd_series_id ? seriesByGcd(s.gcd_series_id) : byName.get(s.name, s.year_began);
+        if (found) {
+          updateSeriesMeta.run(
+            s.year_ended, s.publisher_gcd_id, s.publisher_name, s.language, s.country, s.format, s.notes,
+            s.collected_at, s.paused, s.cv_volume_id, s.cv_volume_name, s.cv_state, s.cv_volume_id, found.id,
+          );
+        } else {
+          made.series++;
+          insertRow(db, 'series', {
+            gcd_id: s.gcd_series_id, name: s.name, year_began: s.year_began, year_ended: s.year_ended,
+            publisher_gcd_id: s.publisher_gcd_id, publisher_name: s.publisher_name, language: s.language,
+            country: s.country, format: s.format, notes: s.notes, collected_at: s.collected_at, paused: s.paused,
+            cv_volume_id: s.cv_volume_id, cv_volume_name: s.cv_volume_name, cv_state: s.cv_state, created_at: now(),
+          });
+        }
+      }
+    }
     const seriesFor = (it) => {
       // A GCD series by its id, one made by hand by its name and year
       const found = it.gcd_series_id ? seriesByGcd(it.gcd_series_id) : byName.get(it.series, it.series_year);
@@ -688,11 +937,13 @@ export function restoreMarks(data) {
       const { p } = db.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM issues WHERE series_id = ?').get(seriesId);
       const variant = Boolean(db.prepare('SELECT 1 FROM issues WHERE series_id = ? AND number = ?').get(seriesId, it.number));
       return insertRow(db, 'issues', { series_id: seriesId, gcd_id: it.gcd_issue_id, position: p, number: it.number, title: it.title ?? '', variant: it.variant,
-        is_variant: variant ? 1 : 0, isbn: it.isbn, key_date: it.key_date, created_at: now() });
+        is_variant: variant ? 1 : 0, isbn: it.isbn, barcode: it.barcode, key_date: it.key_date, created_at: now() });
     };
     for (const it of items) {
       const issueId = issueFor(it);
       mark.run(it.owned_at, it.read_at, it.wanted_at, it.rating || null, it.notes || null, issueId);
+      if (it.barcode) setBarcode.run(it.barcode, issueId);
+      if (it.isbn) setIsbn.run(it.isbn, issueId);
       db.prepare('UPDATE series SET collected_at = COALESCE(collected_at, ?) WHERE id = (SELECT series_id FROM issues WHERE id = ?)').run(now(), issueId);
     }
   });

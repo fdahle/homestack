@@ -249,7 +249,7 @@ export function createNoteStore(db) {
     if (answer.rejected.length) throw new BadRequest(answer.rejected[0].error);
   }
 
-  return { sync, checkUpload, addFile, fileFor, emptyOldTrash, notesForExport, getNote, liveAreas, pinnedNotes, notesById, searchable, write };
+  return { sync, checkUpload, addFile, fileFor, bytesUsed, emptyOldTrash, notesForExport, getNote, liveAreas, pinnedNotes, notesById, searchable, write };
 }
 
 // --- checking what devices send ---

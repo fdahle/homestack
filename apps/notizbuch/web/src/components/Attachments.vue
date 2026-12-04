@@ -2,13 +2,17 @@
 import { computed } from 'vue';
 import { t } from '../i18n.js';
 import { formatSize, isImage } from '../lib/files.js';
-import { fileUrl, removeFile } from '../store/notes.js';
+import { online } from '../util.js';
+import { canReadWithAi, fileUrl, removeFile } from '../store/notes.js';
 import Icon from '../kit/components/Icon.vue';
+import ReadFile from './ReadFile.vue';
 
-// The pictures (as tiles) and other files (as rows) of a note
+// The pictures (as tiles) and other files (as rows) of a note; on pictures and PDFs the ✨
+// that has Claude read them, when the server has a key (ReadFile.vue)
 const props = defineProps({ files: { type: Array, required: true }, readonly: Boolean });
 const images = computed(() => props.files.filter(isImage));
 const others = computed(() => props.files.filter((f) => !isImage(f)));
+const readable = (file) => !props.readonly && online.value && canReadWithAi(file);
 </script>
 
 <template>
@@ -19,6 +23,7 @@ const others = computed(() => props.files.filter((f) => !isImage(f)));
           <img :src="fileUrl(file)" :alt="file.name" :width="file.width" :height="file.height" loading="lazy" />
         </a>
         <span v-if="file.pending" class="pending-mark" :title="t('files.waiting')"><Icon name="cloud-up" /></span>
+        <ReadFile v-if="readable(file)" :file="file" class="on-image" />
         <button v-if="!readonly" class="icon-btn remove" :aria-label="t('files.remove', { name: file.name })" @click="removeFile(file.id)"><Icon name="close" /></button>
       </figure>
     </div>
@@ -31,6 +36,7 @@ const others = computed(() => props.files.filter((f) => !isImage(f)));
           <small class="muted">{{ formatSize(file.size) }}</small>
           <Icon v-if="file.pending" name="cloud-up" class="muted" :title="t('files.waiting')" />
         </a>
+        <ReadFile v-if="readable(file)" :file="file" />
         <button v-if="!readonly" class="icon-btn" :aria-label="t('files.remove', { name: file.name })" @click="removeFile(file.id)"><Icon name="close" /></button>
       </li>
     </ul>

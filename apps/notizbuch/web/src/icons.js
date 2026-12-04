@@ -29,5 +29,9 @@ addIcons({
   'check-box': '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8 12.3l2.7 2.7 5.3-5.6"/>',
   box: '<rect x="4" y="4" width="16" height="16" rx="3.5"/>',
   palette: '<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7h2.1a3.9 3.9 0 0 0 3.9-3.9c0-4-3.8-7.4-8.5-7.4z"/><circle cx="7.6" cy="11.2" r="1.25" fill="currentColor" stroke="none"/><circle cx="10.4" cy="7.4" r="1.25" fill="currentColor" stroke="none"/><circle cx="15" cy="7.9" r="1.25" fill="currentColor" stroke="none"/>',
+  // Claude reading a picture or PDF (ReadFile.vue)
+  sparkle: '<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  // Picking several notes (the circle on a card, NotesView.vue)
+  'check-circle': '<circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.2l2.6 2.6 4.9-5.2"/>',
   'color-off': '<circle cx="12" cy="12" r="8"/><path d="M6.4 6.4l11.2 11.2"/>',
 });

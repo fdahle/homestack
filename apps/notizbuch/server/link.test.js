@@ -154,3 +154,12 @@ test("Start's search ignores case, accents and umlauts, shows 6 and counts the r
     }
     assert.equal((await call('/api/link/search?q=liste', { authorization: 'Bearer nope' })).status, 401);
   }));
+
+test("Start's search in work mode: with ?area= only the notes with one of its labels", () =>
+  withApp({}, async (call) => {
+    const titles = async (q) => (await (await call(`/api/link/search?q=${q}`)).json()).hits.map((n) => n.title).sort();
+    assert.deepEqual(await titles('brot'), ['Einkauf']);
+    assert.deepEqual(await titles('brot&area=Arbeit'), []);
+    assert.deepEqual(await titles('sprint&area=arbeit'), ['Sprint']);
+    assert.deepEqual(await titles('brot&area=Garten'), ['Einkauf']);
+  }));

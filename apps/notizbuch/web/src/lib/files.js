@@ -59,5 +59,6 @@ export const isImage = (file) => /^image\/(png|jpeg|gif|webp|avif)$/.test(file.t
 export function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1).replace('.0', '')} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1).replace('.0', '')} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(1).replace('.0', '')} GB`;
 }

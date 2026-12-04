@@ -36,12 +36,19 @@ const positiveId = (v) => (id(v) > 0 ? id(v) : NaN);
 app.get('/api/home', (req, res) => {
   res.json({
     stats: store.homeStats(),
+    reading: store.readingStats(),
     continueReading: store.continueReading(),
     recent: store.recentlyAdded(),
   });
 });
 
 app.get('/api/collection', (req, res) => res.json(store.listCollection()));
+
+app.get('/api/collection/search', (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2 || q.length > 100) return res.status(400).json({ error: 'query_too_short' });
+  res.json(store.searchCollection(q, 30, { full: true }));
+});
 
 app.get('/api/wishlist', (req, res) => {
   res.json({ wanted: store.wantedIssues(), missing: store.missingIssues() });
@@ -172,6 +179,14 @@ app.post('/api/series/:id/collect', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/series/:id/pause', (req, res) => {
+  const series = seriesOr404(req, res);
+  if (!series) return;
+  const paused = Boolean(req.body.paused);
+  store.setPaused(series.id, paused);
+  res.json({ ok: true, paused });
+});
+
 app.post('/api/series/:id/sync', route(async (req, res) => {
   const series = seriesOr404(req, res);
   if (!series) return;
@@ -229,7 +244,7 @@ app.get('/api/issues/:id', route(async (req, res) => {
       detailsError = err instanceof GcdBusyError ? 'gcd_busy' : err instanceof GcdNotFoundError ? 'gcd_not_found' : 'gcd_failed';
     }
   }
-  res.json({ issue, variants: store.variantsOf(issue), detailsError });
+  res.json({ issue, variants: store.variantsOf(issue), ...store.adjacentIssues(issue), detailsError });
 }));
 
 const EDITABLE = ['number', 'title', 'variant', 'isbn', 'key_date', 'price'];
@@ -395,7 +410,7 @@ app.get('/api/activity', (req, res) => {
 app.get('/api/export.json', (req, res) => {
   res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`stapel-${new Date().toISOString().slice(0, 10)}.json`)
-    .json({ app: 'stapel', exportedAt: store.now(), items: store.exportRows() });
+    .json({ app: 'stapel', exportedAt: store.now(), series: store.exportSeries(), items: store.exportRows() });
 });
 
 // A backup put back (db.js, restoreMarks): up to 50 MB, read only after the login check. Series it

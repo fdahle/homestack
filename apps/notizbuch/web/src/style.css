@@ -146,6 +146,50 @@
 .write-box .icon { width: 20px; height: 20px; }
 .trash-info { margin-bottom: 16px; flex-wrap: wrap; }
 
+/* Filter chips & sort selector above the notes list */
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.color-filter-pop { left: 0; right: auto; }
+.color-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  flex: none;
+}
+.sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.sort-control .icon { width: 15px; height: 15px; }
+.sort-control select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 8px 4px 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.sort-control select:focus { outline: none; }
+.sort-control:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 /* Columns like Keep's (NoteMasonry places the cards) */
 .masonry { position: relative; }
 .masonry-item { position: absolute; top: 0; left: 0; }
@@ -242,6 +286,52 @@
 .format-bar .icon-btn { width: 38px; height: 38px; border-radius: 10px; color: var(--muted); }
 .format-bar .icon-btn.active { color: var(--accent); }
 .format-bar .icon { width: 19px; height: 19px; }
+
+/* Inline link action bar: makes links tappable on touch devices while still editable */
+.link-bar {
+  position: sticky;
+  top: calc(58px + env(safe-area-inset-top));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.format-bar + .link-bar { top: calc(106px + env(safe-area-inset-top)); }
+.link-bar > .icon { width: 17px; height: 17px; flex: none; }
+.link-url {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.link-bar .btn.small { min-height: 30px; padding: 3px 11px; font-size: 0.84rem; }
+.link-close { width: 30px; height: 30px; color: var(--muted); }
+.link-close .icon { width: 16px; height: 16px; }
+
+/* One-tap checklist helpers */
+.checklist-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.checklist-bar::-webkit-scrollbar { display: none; }
+.checklist-bar .tag { flex: none; padding: 4px 9px; font-size: 0.8rem; }
+.checklist-bar .chip { padding: 4px 10px; font-size: 0.82rem; }
+.checklist-bar .chip:disabled { opacity: 0.42; cursor: default; }
+.checklist-bar .chip:disabled:hover { border-color: var(--line); }
+.checklist-bar .chip.danger:not(:disabled) { color: var(--danger); }
 
 /* The text itself (Tiptap's ProseMirror) */
 .note-text {
@@ -372,6 +462,25 @@
 .takeout-link .icon { width: 15px; height: 15px; }
 .import-result { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 2px; }
 
+/* Server storage quota meter in Settings */
+.storage-row { flex-wrap: wrap; row-gap: 8px; }
+.storage-row .set-control { flex-basis: 100%; padding-left: 32px; }
+.storage-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.storage-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.2s ease-out;
+}
+.storage-fill.warn { background: var(--warn); }
+.storage-fill.danger { background: var(--danger); }
+
 /* Above an open note */
 .drop-hint, .toast { z-index: 40; }
 
@@ -459,6 +568,8 @@
   .note-sheet .note-page { flex: 1; width: 100%; max-width: none; margin: 0; padding: 16px 22px 0; }
   .note-sheet .note-title { margin-top: 0; }
   .note-sheet .format-bar { top: 0; margin: 0 -8px 4px; background: var(--surface); }
+  .note-sheet .link-bar { top: 6px; }
+  .note-sheet .format-bar + .link-bar { top: 52px; }
   .note-sheet .note-text { min-height: 7em; }
   .note-sheet .note-foot { margin: 0 -22px; padding: 6px 14px; background: var(--surface); border-top: 1px solid var(--line); }
   .note-sheet .label-editor { border-top: 0; }
@@ -479,3 +590,91 @@
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
 @media (prefers-reduced-motion: reduce) { .note-layer, .note-sheet { animation: none; } }
+
+/* A note card with its quick actions (NoteTile.vue): on a computer the circle to pick it and
+   pin, archive and trash appear on hover; on the phone a long press picks, a swipe archives */
+.note-tile { position: relative; touch-action: pan-y; -webkit-touch-callout: none; }
+.note-tile .note-card { -webkit-user-drag: none; }
+.note-tile.picked .note-card { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.tile-pick {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.tile-pick .icon { width: 22px; height: 22px; }
+.note-tile.picking .tile-pick { opacity: 0.55; background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--line); }
+.note-tile.picked .tile-pick { opacity: 1; background: var(--accent); color: #fff; box-shadow: none; }
+.tile-pick:focus-visible { opacity: 1; }
+.tile-actions {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  gap: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.tile-actions .icon-btn { width: 34px; height: 34px; color: var(--muted); }
+.tile-actions .icon-btn:hover { color: var(--text); }
+.tile-actions .icon-btn.on { color: var(--accent); }
+.tile-actions .icon-btn.danger:hover { color: var(--danger); }
+.tile-actions .icon { width: 18px; height: 18px; }
+.tile-actions:focus-within { opacity: 1; pointer-events: auto; }
+@media (hover: hover) {
+  .note-tile:hover .tile-pick { opacity: 1; }
+  .note-tile:hover .tile-actions { opacity: 1; pointer-events: auto; }
+}
+@media (hover: none) {
+  .tile-actions { display: none; }
+  .note-tile { user-select: none; -webkit-user-select: none; }
+}
+
+/* While notes are picked: a bar instead of the header */
+.select-bar h1 { font-size: 1.05rem; font-weight: 600; }
+.select-bar .actions { gap: 4px; }
+.select-bar .icon-btn.on { color: var(--accent); }
+.menu-pop > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-pop > button:hover { background: var(--line); }
+.label-pop { max-height: min(60vh, 420px); overflow-y: auto; }
+.label-new { padding: 2px 2px 6px; }
+.label-new input { width: 100%; min-height: 38px; }
+
+/* ✨ on a picture or a PDF row (ReadFile.vue) */
+.read-file .menu-pop { min-width: 200px; }
+.read-btn.busy .icon { animation: read-pulse 1s ease-in-out infinite alternate; }
+@keyframes read-pulse { from { opacity: 1; } to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .read-btn.busy .icon { animation: none; } }
+.read-file.on-image { position: absolute; top: 6px; left: 6px; }
+.read-file.on-image .read-btn { width: 32px; height: 32px; background: rgb(0 0 0 / 0.5); color: #fff; }
+.read-file.on-image .read-btn .icon { width: 17px; height: 17px; }
+.read-file.on-image .menu-pop { left: 0; right: auto; }

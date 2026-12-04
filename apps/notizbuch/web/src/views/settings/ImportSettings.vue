@@ -1,36 +1,73 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { t } from '../../i18n.js';
-import { importKeep } from '../../store/notes.js';
+import { importKeep, importMarkdown } from '../../store/notes.js';
 import TopBar from '../../kit/components/TopBar.vue';
 import Icon from '../../kit/components/Icon.vue';
 
-// The import from Google Keep (a Takeout ZIP). Works offline too: it all happens on the device.
-const importInput = ref(null);
-const importing = ref(false);
-const progress = ref(null); // { done, total }
-const imported = ref(null); // what importKeep() found, or { failed: true }
+// Import Markdown (.md files or a Notizbuch export ZIP) or Google Keep Takeout ZIPs.
+// Both run offline on the device and sync automatically.
+const mdInput = ref(null);
+const mdImporting = ref(false);
+const mdProgress = ref(null);
+const mdImported = ref(null);
 
-async function runImport(event) {
+async function runMdImport(event) {
   const files = [...event.target.files];
   event.target.value = '';
-  if (!files.length || importing.value) return;
-  importing.value = true;
-  progress.value = null;
-  imported.value = null;
+  if (!files.length || mdImporting.value) return;
+  mdImporting.value = true;
+  mdProgress.value = null;
+  mdImported.value = null;
   try {
-    imported.value = await importKeep(files, (done, total) => (progress.value = { done, total }));
+    mdImported.value = await importMarkdown(files, (done, total) => (mdProgress.value = { done, total }));
   } catch (err) {
-    console.warn('Import:', err);
-    imported.value = { failed: true };
+    console.warn('Markdown import:', err);
+    mdImported.value = { failed: true };
   } finally {
-    importing.value = false;
+    mdImporting.value = false;
   }
 }
 
-const importStatus = computed(() => (progress.value ? t('settings.importProgress', progress.value) : t('settings.importReading')));
-const importLines = computed(() => {
-  const r = imported.value;
+const mdStatus = computed(() => (mdProgress.value ? t('settings.importProgress', mdProgress.value) : t('settings.importReading')));
+const mdLines = computed(() => {
+  const r = mdImported.value;
+  if (!r) return [];
+  if (r.failed) return [t('settings.importFailed')];
+  const lines = r.unreadable.map((name) => t('files.unreadable', { name }));
+  if (!r.found) return [...lines, t('settings.importMdNone')];
+  lines.push(r.added ? t('settings.importDone', { n: r.added }) : t('settings.importNothing'));
+  if (r.files) lines.push(t('settings.importFiles', { n: r.files }));
+  if (r.existing) lines.push(t('settings.importExisting', { n: r.existing }));
+  return lines;
+});
+
+// Google Keep Takeout import
+const keepInput = ref(null);
+const keepImporting = ref(false);
+const keepProgress = ref(null); // { done, total }
+const keepImported = ref(null); // what importKeep() found, or { failed: true }
+
+async function runKeepImport(event) {
+  const files = [...event.target.files];
+  event.target.value = '';
+  if (!files.length || keepImporting.value) return;
+  keepImporting.value = true;
+  keepProgress.value = null;
+  keepImported.value = null;
+  try {
+    keepImported.value = await importKeep(files, (done, total) => (keepProgress.value = { done, total }));
+  } catch (err) {
+    console.warn('Import:', err);
+    keepImported.value = { failed: true };
+  } finally {
+    keepImporting.value = false;
+  }
+}
+
+const keepStatus = computed(() => (keepProgress.value ? t('settings.importProgress', keepProgress.value) : t('settings.importReading')));
+const keepLines = computed(() => {
+  const r = keepImported.value;
   if (!r) return [];
   if (r.failed) return [t('settings.importFailed')];
   const lines = r.unreadable.map((name) => t('files.unreadable', { name }));
@@ -48,12 +85,25 @@ const importLines = computed(() => {
   <TopBar :title="t('settings.import')" back="/settings" />
   <main>
     <section class="card form">
+      <h2><Icon name="file" />{{ t('settings.importMdTitle') }}</h2>
+      <p class="muted small">{{ t('settings.importMdHow') }}</p>
+      <button class="btn" :disabled="mdImporting" @click="mdInput.click()">
+        <Icon name="upload" />{{ mdImporting ? mdStatus : t('settings.importMdButton') }}
+      </button>
+      <input ref="mdInput" type="file" accept=".md,.markdown,.zip,application/zip,text/markdown,text/plain" multiple hidden @change="runMdImport" />
+      <ul v-if="mdLines.length" class="import-result small" aria-live="polite">
+        <li v-for="(line, i) in mdLines" :key="i">{{ line }}</li>
+      </ul>
+    </section>
+
+    <section class="card form">
+      <h2><Icon name="upload" />{{ t('settings.importKeepTitle') }}</h2>
       <p class="muted small">{{ t('settings.importHow') }}</p>
       <a class="takeout-link small" href="https://takeout.google.com/settings/takeout/custom/keep" target="_blank" rel="noopener">{{ t('settings.importTakeout') }}<Icon name="external" /></a>
-      <button class="btn" :disabled="importing" @click="importInput.click()"><Icon name="upload" />{{ importing ? importStatus : t('settings.importButton') }}</button>
-      <input ref="importInput" type="file" accept=".zip,application/zip,.json,image/*,audio/*" multiple hidden @change="runImport" />
-      <ul v-if="importLines.length" class="import-result small" aria-live="polite">
-        <li v-for="(line, i) in importLines" :key="i">{{ line }}</li>
+      <button class="btn" :disabled="keepImporting" @click="keepInput.click()"><Icon name="upload" />{{ keepImporting ? keepStatus : t('settings.importButton') }}</button>
+      <input ref="keepInput" type="file" accept=".zip,application/zip,.json,image/*,audio/*" multiple hidden @change="runKeepImport" />
+      <ul v-if="keepLines.length" class="import-result small" aria-live="polite">
+        <li v-for="(line, i) in keepLines" :key="i">{{ line }}</li>
       </ul>
     </section>
   </main>

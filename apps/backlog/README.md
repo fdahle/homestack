@@ -5,9 +5,14 @@ A small self-hosted "Podcast Addict for blogs": it imports the **full** post his
 - Finds every post via the WordPress API, the Substack API, the sitemap, the RSS feed, or by scraping archive pages
 - Oldest-first lists, an unread filter, a progress bar per blog, and a "Continue" button that opens the next unread post
 - Asks "Finished reading?" when you come back from an article
-- "Mark this and all older as read" for catching up on blogs you already partly read
+- "Mark this and all older as read" for catching up on blogs you already partly read; on Home it only marks the older posts in that list, and "Mark all read" clears the new posts at once (with Undo)
+- One search on Home for blogs and posts (press `/`); case, accents and umlauts don't matter ("muller" finds "Müller")
+- Reading time and a short preview for each post, from the background visit to the post
+- Tags on blogs (blog settings), to show just one tag's blogs on Home, and the blogs sorted by name, most unread, recently read or furthest along
+- Send a post to Notizbuch or as a task to To-do (⋯), when those apps are there
 - Mark posts read straight from the blog: Android share sheet, a bookmarklet, or an iOS Shortcut
-- Read-later stars, a "New posts" section, hiding non-posts, JSON export and import
+- Read-later stars, a "New posts" section, hiding non-posts (a blog's *Hidden* tab shows them and brings them back)
+- Backup: JSON export, restore (replaces everything) and merge (adds, never un-reads); OPML export and import of the feeds
 - **Discover**: suggests new blogs based on what your blogs link to, Substack recommendations, and (optionally) Claude
 - **On Start**: the homestack home page ([Start](../start/)) shows where you left off, new posts and read-later on its *Heute*, and marks a post read with one tap (see [On Start](#on-start))
 - Rescans every blog every 12 h (configurable)
@@ -45,7 +50,7 @@ If nginx runs in Docker too, put both containers in the same network and use `pr
 
 **Update:** `git pull && docker compose up -d --build`. The data lives in the `backlog-data` volume, so rebuilding keeps it.
 
-**Backup:** Settings → Backup → Export, or copy `backlog.db` out of the volume.
+**Backup:** Settings → Export (JSON), or copy `backlog.db` out of the volume. *Restore a backup* puts an export back in place of everything; *Merge backup* only adds to what is there.
 
 ## Using it
 
@@ -66,7 +71,9 @@ If nginx runs in Docker too, put both containers in the same network and use `pr
 - Only URLs matching: `paulgraham\.com/\w+\.html$`
 - Skip URLs matching: `/rss\.html`
 
-**Getting rid of junk:** if a sitemap includes pages that aren't posts, either use "⋯ → Hide" on each one, or add a skip pattern in the settings. Existing entries that no longer match are hidden on the next scan.
+**Getting rid of junk:** if a sitemap includes pages that aren't posts, either use "⋯ → Hide" on each one, or add a skip pattern in the settings. Existing entries that no longer match are hidden on the next scan. Hidden one too many? The blog's *Hidden* tab lists them, with *Show again*.
+
+An archive blog without a post link selector isn't scanned on its own (it would only fail): Home says *Needs setting up* until you set one.
 
 **Already read part of a blog?** Open the post you got to, then "⋯ → Mark this and all older as read".
 
@@ -102,7 +109,7 @@ Start's search asks `GET /api/link/search?q=` (the same token): blogs by name (w
 | `LINK_TOKEN` | – | Start's token for its *Heute* (with `HOMESTACK_LINK_SECRET` not needed). Unset: `/api/link/` answers 404 |
 | `SCAN_INTERVAL_HOURS` | 12 | How often each blog is rescanned |
 | `REQUEST_DELAY_MS` | 1000 | Pause between requests to the same site |
-| `HARVEST_LINKS` | 1 | Set to `0` to stop visiting posts for links (sitemap titles are still fetched) |
+| `HARVEST_LINKS` | 1 | Set to `0` to stop collecting the links in posts for Discover (each post is still visited once, for sitemap titles, reading time and preview) |
 | `DISCOVER_INTERVAL_DAYS` | 7 | How often suggestions refresh on their own |
 | `READ_LANGUAGES` | `en,de` | Languages you read; suggestions in others are skipped |
 | `ANTHROPIC_API_KEY` | – | Enables "Ask Claude" on the Discover page |

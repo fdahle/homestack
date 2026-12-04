@@ -1,7 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { renameSync, rmSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -12,6 +12,7 @@ import { createAuth } from './kit/auth.js';
 import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
 import { UUID } from './notes.js';
 import { mountLinkApi } from './link.js';
+import { aiEnabled, canRead, readWithClaude, ReadError } from './read.js';
 
 const PORT = Number(process.env.PORT || 3070);
 const MAX_FILE_MB = Number(process.env.MAX_FILE_MB || 25);
@@ -36,7 +37,16 @@ mountAccount(app, { auth, users, protect: ['/api', '/files'] });
 
 const removeFiles = (ids) => Promise.all(ids.map((id) => rm(join(FILE_DIR, id), { force: true }))).catch((err) => console.warn(`Removing files: ${err.message}`));
 
-app.get('/api/settings', (req, res) => res.json({ maxFileMb: MAX_FILE_MB, trashDays: TRASH_DAYS }));
+app.get('/api/settings', (req, res) => res.json({
+  maxFileMb: MAX_FILE_MB,
+  trashDays: TRASH_DAYS,
+  storageUsed: notes.bytesUsed(),
+  storageLimit: MAX_USER_BYTES,
+  // Whether a picture or PDF can be read with Claude (read.js)
+  ai: aiEnabled(),
+}));
+
+app.get('/api/storage', (req, res) => res.json({ used: notes.bytesUsed(), limit: MAX_USER_BYTES }));
 
 // --- keeping devices in step (see notes.js) ---
 
@@ -118,6 +128,17 @@ app.get('/files/:id', (req, res) => {
   });
 });
 
+// --- reading a picture or PDF with Claude (read.js), only when asked on that file ---
+
+app.post('/api/read/:id', route(async (req, res) => {
+  const file = notes.fileFor(req.params.id);
+  if (!file) return res.status(404).json({ error: 'not_found' });
+  if (!canRead(file.type)) throw new ReadError('bad_type');
+  const data = await readFile(join(FILE_DIR, file.id)).catch(() => null);
+  if (!data) return res.status(404).json({ error: 'not_found' });
+  res.json({ text: await readWithClaude({ type: file.type, data }, String(req.body?.mode || 'text')) });
+}));
+
 // --- export ---
 
 // Sent as it is made (see zip.js), one file at a time, so a big export doesn't sit in memory
@@ -133,8 +154,18 @@ app.get('/api/export', route(async (req, res) => {
   }
 }));
 
+// Files shared from another app on the phone (the manifest's share_target) are taken by the
+// service worker. Without it (the very first visit) the post lands here: open the empty share page.
+app.post('/share', (req, res) => res.redirect(303, '/share'));
+
 serveFrontend(app, distDir);
-app.use(errorHandler());
+app.use(errorHandler((err, req, res) => {
+  if (!(err instanceof ReadError)) return false;
+  // No key: nothing to try again. Declined or failed: the note stays as it is, try again later.
+  const status = { ai_off: 503, bad_type: 400, bad_mode: 400, too_large: 413, ai_declined: 422 }[err.code] ?? 502;
+  res.status(status).json({ error: err.code });
+  return true;
+}));
 
 // --- the trash empties itself ---
 

@@ -86,6 +86,9 @@ export function formatKeyDate(keyDate) {
 
 export const yearRange = (s) => (s.year_began ? `${s.year_began}${s.year_ended && s.year_ended !== s.year_began ? `–${s.year_ended}` : ''}` : '');
 
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
 const LANGUAGE_NAMES = { de: 'DE', en: 'EN', fr: 'FR', nl: 'NL', it: 'IT', es: 'ES', sv: 'SV', da: 'DA', no: 'NO', fi: 'FI', pl: 'PL', pt: 'PT' };
 export const languageTag = (code) => (code ? LANGUAGE_NAMES[code] || code.toUpperCase() : '');
 
