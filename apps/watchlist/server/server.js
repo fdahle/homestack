@@ -2,8 +2,8 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
-import { createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
-import { BadRequest, cleanFilmInput, cleanSeriesInput, FILM_STATUSES, partialDate, SERIES_STATUSES } from './titles.js';
+import { bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
+import { BadRequest, cleanFilmInput, cleanSeriesInput, FILM_STATUSES, isPartialDate, partialDate, SERIES_STATUSES } from './titles.js';
 import { autoStatus, isAired, upNext } from './progress.js';
 import { mountLinkApi } from './link.js';
 import { fetchImage, getRegion, IMAGE_SIZES, isImagePath, LANGUAGE, search, setRegion, TMDB_ENABLED, TmdbError, watchRegions } from './tmdb.js';
@@ -12,12 +12,42 @@ import { addFilm, addSeries, fetchOverviews, fetchTmdbPoster, fillMissingCountri
 const PORT = Number(process.env.PORT || 3071);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
-const app = createApp();
+// A backup to put back may be big: up to 50 MB, read only after the login check
+const app = createApp({ bigBodies: ['/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'watchlist_session' });
 
-// Start asks for today's episodes and searches the films and series with its own token
-// (LINK_TOKEN, link.js), before the login
-mountLinkApi(app, { episodes: () => store.linkToday(store.localDate()), search: store.searchTitles });
+// Ticks or unticks episodes of a series, the status following (autoStatus) → { changed, auto }:
+// auto { from, to } when the status changed, so the page (or Start) can offer to undo it
+function watchEpisodes(series, ids, watched) {
+  const changed = store.setWatched(series.id, ids, watched, store.localDate());
+  let auto = null;
+  if (changed) {
+    const status = autoStatus(series, store.episodesOf(series.id), store.localDate());
+    if (status) {
+      store.updateSeries(series.id, { status });
+      auto = { from: series.status, to: status };
+    } else store.touchSeries(series.id);
+  }
+  return { changed, auto };
+}
+
+// Start asks for today's episodes, searches the films and series, and ticks an aired episode
+// seen, with its own token (LINK_TOKEN, link.js), before the login
+mountLinkApi(app, {
+  episodes: () => store.linkToday(store.localDate()),
+  search: store.searchTitles,
+  watch(episodeId, watched) {
+    const episode = store.episodeById(episodeId);
+    const today = store.localDate();
+    if (!episode || episode.watched === watched || (watched && !(episode.air_date && episode.air_date <= today))) return null;
+    const series = store.getSeries(episode.series_id, today);
+    return watchEpisodes(series, [episode.id], watched).changed ? { from: series.status } : null;
+  },
+  setStatus(episodeId, status) {
+    const episode = store.episodeById(episodeId);
+    if (episode && SERIES_STATUSES.includes(status)) store.updateSeries(episode.series_id, { status });
+  },
+});
 
 // Login, logout, /api/me; everything under /api and /posters after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/posters'] });
@@ -284,15 +314,7 @@ app.post('/api/series/:id/watch', (req, res) => {
   if (!series) return notFound(res);
   const ids = Array.isArray(req.body.episodes) ? req.body.episodes.map(Number).filter(Number.isInteger).slice(0, 5000) : [];
   if (!ids.length) throw new BadRequest('no_episodes');
-  const changed = store.setWatched(series.id, ids, req.body.watched !== false, today());
-  let auto = null;
-  if (changed) {
-    const status = autoStatus(series, store.episodesOf(series.id), today());
-    if (status) {
-      store.updateSeries(series.id, { status });
-      auto = { from: series.status, to: status };
-    } else store.touchSeries(series.id);
-  }
+  const { changed, auto } = watchEpisodes(series, ids, req.body.watched !== false);
   res.json({ series: store.getSeries(series.id, today()), changed, auto });
 });
 
@@ -349,6 +371,26 @@ app.get('/api/export.json', (req, res) => {
   res.attachment(`watchlist-${today()}.json`)
     .json({ app: 'watchlist', exportedAt: store.now(), ...store.exportAll() });
 });
+
+// A backup put back (db.js, restoreAll). Titles from TMDB that came back without a poster or
+// episode list get them again in the background, one after the other.
+app.post('/api/restore', bigJson('50mb'), route(async (req, res) => {
+  const { films, series, removedPosters, fetch } = store.restoreAll(req.body, { statuses: { films: FILM_STATUSES, series: SERIES_STATUSES }, isPartialDate });
+  await Promise.all(removedPosters.map(removePoster));
+  res.json({ films, series });
+  if (!TMDB_ENABLED) return;
+  (async () => {
+    for (const { mode, id: itemId } of fetch) {
+      const item = mode === 'films' ? store.getFilm(itemId) : store.getSeries(itemId, store.localDate());
+      if (!item?.tmdb_id) continue;
+      try {
+        await (mode === 'films' ? refreshFilm(item) : refreshSeries(item));
+      } catch (err) {
+        console.warn(`TMDB for ${mode} ${itemId} after a restore: ${err.message}`);
+      }
+    }
+  })();
+}));
 
 // --- static files ---
 

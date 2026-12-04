@@ -29,6 +29,19 @@ test('the message: appointments with the first timed one, tasks, today\'s birthd
   assert.equal(morningMessage(sections, { today, lang: 'en' }).lines[1], '5 tasks due, 2 overdue');
 });
 
+test('the family from Stammbaum too: someone in both apps is named once, anniversaries follow', () => {
+  const family = { app: 'stammbaum', data: {
+    birthdays: [{ name: 'anna schmidt', date: today, age: 34 }, { name: 'Oma Else', date: today, age: 90 }],
+    anniversaries: [{ names: 'Klaus & Maria', date: today, years: 40, kind: 'married' }, { names: 'X & Y', date: '2026-12-05', years: 2, kind: 'together' }],
+  } };
+  assert.deepEqual(morningMessage([...sections, family], { today }).lines.slice(2), [
+    'Geburtstag: Anna Schmidt (wird 34)',
+    'Geburtstag: Oma Else (wird 90)',
+    'Hochzeitstag: Klaus & Maria (40 Jahre)',
+    'Heute: Spieleabend um 19:00',
+  ]);
+});
+
 test('the time: on the days chosen, from the time on for a few hours', () => {
   const m = { on: true, time: '07:30', days: [1, 2, 3, 4, 5] };
   const at = (iso) => new Date(`${iso}:00`);

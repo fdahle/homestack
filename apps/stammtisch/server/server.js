@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
-import { BadRequest, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
+import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
 import { isRealDay, overdueFriends, upcomingBirthdays } from './friends.js';
 import { buildCalendar } from './ics.js';
 import { mountLinkApi, sameSecret } from './link.js';
@@ -44,7 +44,7 @@ const text = (v, max = 500) => (v === undefined ? undefined : String(v ?? '').tr
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && isRealDay(v);
 const isTime = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
-const app = createApp({ jsonLimit: '2mb' });
+const app = createApp({ jsonLimit: '2mb', bigBodies: ['/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'stammtisch_session' });
 
 // --- without the login ---
@@ -443,6 +443,14 @@ app.get('/api/export.json', (req, res) => {
   res.attachment(`stammtisch-${new Date().toISOString().slice(0, 10)}.json`)
     .json({ app: 'stammtisch', exportedAt: store.now(), ...store.exportAll() });
 });
+
+// A backup put back (db.js, restoreAll): up to 50 MB, read only after the login check. The
+// photos no friend has any more go.
+app.post('/api/restore', bigJson('50mb'), route(async (req, res) => {
+  const { counts, removedPhotos } = store.restoreAll(req.body);
+  await Promise.all(removedPhotos.map(removePhoto));
+  res.json({ counts });
+}));
 
 // --- static files ---
 

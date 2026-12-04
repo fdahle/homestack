@@ -1,4 +1,4 @@
-// Searching all apps at once: Start asks each app set up for Heute (Puls has nothing to find)
+// Searching all apps at once: Start asks each app set up for Heute
 // GET /api/link/search?q=… over the Docker network (kit/links.js), all at the same time, and
 // gives each a few seconds; a slow or broken one is named, the rest still come.
 //
@@ -8,8 +8,6 @@
 import { BadRequest } from './kit/errors.js';
 import { askLink } from './kit/links.js';
 
-const SKIP = ['puls'];
-
 export function cleanQuery(raw) {
   const q = typeof raw === 'string' ? raw.trim() : '';
   if (q.length < 2 || q.length > 100) throw new BadRequest('bad_query');
@@ -18,7 +16,7 @@ export function cleanQuery(raw) {
 
 export async function searchAll(targets, rawQuery, { fetch, timeoutMs = 3000 } = {}) {
   const q = cleanQuery(rawQuery);
-  const asked = await Promise.all(targets.filter((t) => !SKIP.includes(t.id)).map(async ({ id, target }) => {
+  const asked = await Promise.all(targets.map(async ({ id, target }) => {
     try {
       const answer = await askLink(target, `/api/link/search?q=${encodeURIComponent(q)}`, { fetch, timeoutMs });
       return { app: id, hits: Array.isArray(answer.hits) ? answer.hits.slice(0, 6) : [], more: Number(answer.more) || 0 };

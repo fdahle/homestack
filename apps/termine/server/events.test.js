@@ -47,3 +47,16 @@ test('a mode shows its calendars and the apps set to it; at work To-do is asked 
     console.warn = quiet;
   }
 });
+
+test('Stammbaum\'s anniversaries keep their years and kind of partnership; anything else is dropped', async () => {
+  const family = { stammbaum: target('Stammbaum') };
+  const answer = { events: [
+    { id: 'a-1', title: 'Anna & Ben', date: '2026-12-12', kind: 'anniversary', years: 11, partnership: 'married', detail: '', path: '/#/p/anna' },
+    { id: 'a-2', title: 'C & D', date: '2026-12-12', kind: 'anniversary', years: '7', partnership: 'secret', detail: '' },
+  ] };
+  const answers = async () => new Response(JSON.stringify(answer), { headers: { 'content-type': 'application/json' } });
+  const { events } = await eventsBetween({ store, feeds, targets: family, from: '2026-12-12', to: '2026-12-12', mode: 'private', fetch: answers });
+  const [first, second] = events.filter((e) => e.source.id === 'stammbaum');
+  assert.deepEqual([first.kind, first.years, first.partnership, first.path, first.all_day], ['anniversary', 11, 'married', '/#/p/anna', true]);
+  assert.deepEqual([second.years, second.partnership], [undefined, undefined]);
+});

@@ -8,6 +8,7 @@ import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // The settings as a list; IGDB and Steam open as a page, beside the list on a computer
 onMounted(loadSettings);
@@ -50,6 +51,7 @@ const steam = computed(() => {
 
       <GeneralSettings>
         <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
+        <RestoreRow app="checkpoint" :what="(b) => t('settings.restoreWhat', { n: b.games?.length ?? 0 })" />
       </GeneralSettings>
     </main>
   </SplitView>

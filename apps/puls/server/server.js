@@ -15,7 +15,7 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
 const store = openDatabase();
 // A sync after a long time offline may carry many changes: up to 5 MB, read only after the login check
-const app = createApp({ bigBodies: ['/api/sync'] });
+const app = createApp({ bigBodies: ['/api/sync', '/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'puls_session' });
 const garmin = createGarmin({ users: store.users, puls: store.puls });
 
@@ -25,6 +25,7 @@ const garmin = createGarmin({ users: store.users, puls: store.puls });
 const link = createLink({ puls: store.puls, target: store.target, estimate: (meal) => estimateMeal(meal), aiOn: aiEnabled });
 const linkAs = { id: 'puls' };
 mountLink(app, '/api/link/today', () => link.card(), linkAs);
+mountLink(app, '/api/link/search', (req) => link.search(req.query.q), linkAs);
 mountLinkAction(app, '/api/link/meal', (req) => link.logMeal(req.body), linkAs);
 mountLinkAction(app, '/api/link/habit', (req) => link.tickHabit(req.body), linkAs);
 mountLinkAction(app, '/api/link/weight', (req) => link.logWeight(req.body), linkAs);
@@ -61,6 +62,9 @@ app.get('/api/export.json', (req, res) => {
   res.attachment(`puls-${new Date().toISOString().slice(0, 10)}.json`)
     .json({ app: 'puls', exportedAt: new Date().toISOString(), target: store.target(), ...items });
 });
+
+// A backup put back (db.js, restore): up to 50 MB, read only after the login check
+app.post('/api/restore', bigJson('50mb'), (req, res) => res.json(store.restore(req.body)));
 
 app.patch('/api/settings', (req, res) => {
   if (req.body.target !== undefined) store.setTarget(req.body.target);

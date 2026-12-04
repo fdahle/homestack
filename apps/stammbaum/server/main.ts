@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, familyApi, parseAddress, sendFile } from './api';
+import { linkApi, linkTokens } from './link';
 import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, proxyUsers, switchedOn } from './settings';
 
 /**
@@ -30,6 +31,9 @@ import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, 
  *                           are only for someone logged in (a 401 otherwise);
  *                           the page, its icons and /healthz are for anyone,
  *                           and share/<token>/ for anyone with a link the owner made.
+ *   LINK_TOKEN              tokens the other homestack apps (Start, Termine) ask
+ *                           api/link/ with, over the Docker network and not through
+ *                           the proxy (link.ts); else HOMESTACK_LINK_SECRET's. Unset: no api/link/
  */
 const refusal = missingSecret(process.env);
 if (refusal) {
@@ -151,6 +155,9 @@ async function serveStatic(request: IncomingMessage, response: ServerResponse): 
   });
 }
 
+// Start's and Termine's questions (link.ts): container to container, with a token instead of the proxy.
+const link = linkApi({ dataDir, tokens: linkTokens(process.env) });
+
 // Exported for the tests, to close it again.
 export const server = createServer((request, response) => {
   const fail = (error: unknown) => {
@@ -168,6 +175,7 @@ export const server = createServer((request, response) => {
       return;
     }
     response.setHeader('Referrer-Policy', 'same-origin');
+    if (link(request, response)) return;
     if (!fromProxy(request)) {
       response.statusCode = 403;
       response.end('not through the proxy');

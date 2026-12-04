@@ -105,3 +105,50 @@ test('dropUserIdColumn migrates an old table with user_id without losing rows', 
   const all = engine.sync({ since: 0 }).answer.items.thing;
   assert.deepEqual(all, [{ id, name: 'Alt', seq: 1 }]);
 });
+
+// A table with a trash, like the apps' (deleted_at), for restoring a backup
+function startWithTrash() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE things (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    deleted_at TEXT, purged INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL)`);
+  const clean = (patch) => {
+    if ('name' in patch && typeof patch.name !== 'string') throw new BadRequest('bad_name');
+    const out = 'name' in patch ? { name: patch.name } : {};
+    for (const key of ['created_at', 'updated_at', 'deleted_at']) if (key in patch) out[key] = patch[key];
+    return out;
+  };
+  const out = (row) => (row.purged ? { id: row.id, seq: row.seq, purged: true } : { id: row.id, name: row.name, deleted_at: row.deleted_at, seq: row.seq });
+  return createSync(db, { kinds: { thing: { table: 'things', clean, out } } });
+}
+
+test('restore: the backup comes back, the rest goes into the trash, and devices get both', () => {
+  const engine = startWithTrash();
+  const [kept, binned, other] = [add('kept'), add('binned'), add('other')];
+  engine.sync({ changes: [kept, binned, other, { kind: 'thing', id: binned.id, patch: { deleted_at: new Date().toISOString() } }] });
+  const device = engine.sync({ since: 0 }).answer.seq;
+  const newcomer = randomUUID();
+  const result = engine.restore({ thing: [
+    { id: kept.id, name: 'kept, as it was', seq: 99, deleted_at: null },
+    { id: binned.id, name: 'binned' },
+    { id: newcomer, name: 'new' },
+  ] });
+  assert.deepEqual(result, { restored: { thing: 3 }, trashed: { thing: 1 } });
+  const { items } = engine.sync({ database: engine.database, since: device }).answer;
+  const byId = Object.fromEntries(items.thing.map((t) => [t.id, t]));
+  assert.equal(items.thing.length, 4, 'every change after the device’s last sync');
+  assert.equal(byId[kept.id].name, 'kept, as it was');
+  assert.equal(byId[binned.id].deleted_at, null, 'out of the trash');
+  assert.equal(byId[newcomer].name, 'new');
+  assert.ok(byId[other.id].deleted_at, 'not in the backup: in the trash');
+});
+
+test('restore: a broken item stops the whole restore', () => {
+  const engine = startWithTrash();
+  engine.sync({ changes: [add('a')] });
+  assert.throws(() => engine.restore({ thing: [{ id: randomUUID(), name: 'fine' }, { id: randomUUID(), name: 5 }] }), { code: 'bad_backup', detail: 'thing 2: bad_name' });
+  assert.throws(() => engine.restore({ thing: [{ id: 'not-a-uuid' }] }), { code: 'bad_backup', detail: 'thing 1: id' });
+  assert.throws(() => engine.restore({ nothing: [] }), { code: 'bad_backup' });
+  const { items } = engine.sync({ since: 0 }).answer;
+  assert.deepEqual(items.thing.map((t) => [t.name, t.deleted_at]), [['a', null]]);
+});

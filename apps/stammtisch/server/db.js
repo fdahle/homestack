@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { broken, checkBackup, cleanRow, columnsOf, insertRow, listOf, restoring } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
 import { addDays, daysBetween, upcomingBirthdays } from './friends.js';
 import { search } from './search.js';
@@ -452,5 +453,39 @@ export function exportAll() {
     events: all('SELECT * FROM events ORDER BY id'),
     event_friends: all('SELECT * FROM event_friends'),
     gifts: all('SELECT * FROM gifts ORDER BY id'),
+  };
+}
+
+// POST /api/restore: a file from exportAll put back. It replaces everything exportAll holds
+// (friends, circles, facts, events, gifts, who is in which); the ids stay as in the file, so
+// To-do's tasks and Fernweh's people still find their friend. Photos are files, not in the
+// backup: a friend whose photo isn't in the photos folder comes back without one.
+// → { counts, removedPhotos } (the photos no friend has any more, for the server to delete)
+const RESTORE_TABLES = ['friends', 'circles', 'events', 'facts', 'gifts', 'friend_circles', 'event_friends'];
+export function restoreAll(data) {
+  checkBackup(data, 'stammtisch');
+  const rows = Object.fromEntries(RESTORE_TABLES.map((table) => {
+    const columns = columnsOf(db, table);
+    return [table, listOf(data, table).map((row, i) => cleanRow(columns, table, row, i))];
+  }));
+  const check = (table, column, allowed) => rows[table].forEach((row, i) => {
+    if (column in row && !allowed.includes(row[column])) throw broken(`${table} ${i + 1}: ${column}`);
+  });
+  check('events', 'kind', KINDS);
+  check('events', 'status', STATUSES);
+  check('facts', 'category', FACT_CATEGORIES);
+  for (const friend of rows.friends) {
+    const file = friend.photo_file;
+    if (file && (file !== basename(file) || !existsSync(join(PHOTO_DIR, file)))) friend.photo_file = null;
+  }
+  const before = db.prepare('SELECT photo_file FROM friends WHERE photo_file IS NOT NULL').all().map((r) => r.photo_file);
+  restoring(db, () => {
+    for (const table of [...RESTORE_TABLES].reverse()) db.prepare(`DELETE FROM ${table}`).run();
+    for (const table of RESTORE_TABLES) for (const row of rows[table]) insertRow(db, table, row);
+  });
+  const kept = new Set(rows.friends.map((f) => f.photo_file).filter(Boolean));
+  return {
+    counts: Object.fromEntries(RESTORE_TABLES.map((table) => [table, rows[table].length])),
+    removedPhotos: before.filter((file) => !kept.has(file)),
   };
 }

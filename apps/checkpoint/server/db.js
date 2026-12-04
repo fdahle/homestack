@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { broken, checkBackup, cleanRow, columnsOf, listOf, replaceRows, restoring } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
@@ -302,3 +303,33 @@ export const exportAll = () => ({
   games: db.prepare('SELECT * FROM games ORDER BY name COLLATE NOCASE').all().map(fromRow)
     .map(({ cover_file, cover_source, igdb_cover_id, ...g }) => g),
 });
+
+// POST /api/restore: a file from exportAll put back. Afterwards the games are exactly the
+// file's, with its ids (Start links to them). A game that is still the same one here (the same
+// IGDB game, or by hand with the same name) keeps its cover; the others come back without one,
+// and covers no game has any more are for the server to delete. Your Steam library stays.
+// statuses: the allowed ones (games.js). → { games, removedCovers, withoutCover: [ids from IGDB] }
+export function restoreGames(data, statuses) {
+  checkBackup(data, 'checkpoint');
+  const columns = columnsOf(db, 'games');
+  const rows = listOf(data, 'games').map((game, i) => {
+    const { cover_file, cover_source, igdb_cover_id, ...rest } = game;
+    const row = cleanRow(columns, 'games', rest, i, { json: JSON_COLUMNS });
+    const bad = (column) => broken(`games ${i + 1}: ${column}`);
+    if (row.status !== undefined && !statuses.includes(row.status)) throw bad('status');
+    if (row.rating != null && !(row.rating >= 1 && row.rating <= 10)) throw bad('rating');
+    for (const k of JSON_COLUMNS) {
+      if (row[k] === undefined || row[k] === null) continue;
+      const list = JSON.parse(row[k]);
+      if (!Array.isArray(list) || !list.every((v) => typeof v === 'string')) throw bad(k);
+    }
+    return row;
+  });
+  const same = (old, row) => (old.igdb_id ?? null) === (row.igdb_id ?? null) && (old.igdb_id != null || old.name === row.name);
+  const { removed } = restoring(db, () => replaceRows(db, 'games', rows, { same }));
+  return {
+    games: rows.length,
+    removedCovers: removed.map((g) => g.cover_file).filter(Boolean),
+    withoutCover: db.prepare('SELECT id FROM games WHERE cover_file IS NULL AND igdb_id IS NOT NULL').all().map((g) => g.id),
+  };
+}

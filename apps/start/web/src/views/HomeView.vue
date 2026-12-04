@@ -149,12 +149,14 @@ async function addGift(row) {
   }
 }
 
-// --- ticking off from a card, with an undo: a task in To-do, a post in Backlog, an issue in Stapel ---
+// --- ticking off from a card, with an undo: a task in To-do, a post in Backlog, an issue in
+// Stapel, an episode in Watchlist ---
 
-const TICK_APPS = { todo: 'To-do', backlog: 'Backlog', stapel: 'Stapel' };
-// "Erledigt" for a task, "Gelesen" for what you read
-const tickText = (app, title) => t(app === 'todo' ? 'today.tick' : 'today.read', { title });
-const tickHint = (app) => t(app === 'todo' ? 'today.done' : 'today.readDone');
+const TICK_APPS = { todo: 'To-do', backlog: 'Backlog', stapel: 'Stapel', watchlist: 'Watchlist' };
+// "Erledigt" for a task, "Gesehen" for an episode, "Gelesen" for what you read
+const TICK_WORDS = { todo: ['today.tick', 'today.done'], watchlist: ['today.seen', 'today.seenDone'] };
+const tickText = (app, title) => t((TICK_WORDS[app] || ['today.read'])[0], { title });
+const tickHint = (app) => t((TICK_WORDS[app] || [null, 'today.readDone'])[1]);
 
 const ticking = ref(new Set()); // "<app>:<id>" while it's being sent
 async function tick(app, row) {

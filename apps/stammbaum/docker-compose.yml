@@ -7,13 +7,16 @@
 # with every earlier version. Back that folder up and you have everything.
 services:
   web:
+    # The other homestack apps (Start, Termine) reach it as http://stammbaum:3000 on the shared
+    # network (deploy/README.md#apps-that-talk-to-each-other)
+    container_name: stammbaum
     build:
       context: .
       args:
         # off leaves the country flags (and their small font) out of the build.
         STAMMBAUM_FLAGS: ${STAMMBAUM_FLAGS:-on}
     ports:
-      - "127.0.0.1:${PORT:-3065}:8080"
+      - "127.0.0.1:${PORT:-3065}:3000"
     volumes:
       # `FAMILY_DIR=./sample` to try it with the made-up family.
       - ${FAMILY_DIR:-./data}:/data
@@ -33,8 +36,8 @@ services:
     # Writes as your own user, so the files in data/ stay yours to edit and back up.
     user: "${STAMMBAUM_UID:-1000}:${STAMMBAUM_GID:-1000}"
     # The other homestack apps (HOMESTACK_APPS), listed once for all of them in homestack.env at
-    # the top of the repository, like the other apps (deploy/README.md); Stammbaum doesn't link to
-    # them yet
+    # the top of the repository, like the other apps (deploy/README.md), and HOMESTACK_LINK_SECRET
+    # for Start's and Termine's questions (server/link.ts)
     env_file:
       - path: ../../homestack.env
         required: false
@@ -55,6 +58,9 @@ services:
       # Who may use the app at all (the owner, e.g. felix); relatives get share links.
       # Empty: HOMESTACK_AUTH_PROXY_USERS from homestack.env, else everyone logged in.
       AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
+      # Tokens Start and Termine ask api/link/ with (their STAMMBAUM_LINK_TOKEN), separated by
+      # spaces; not needed with HOMESTACK_LINK_SECRET in homestack.env. Empty: no api/link/.
+      LINK_TOKEN: ${LINK_TOKEN:-}
       # Its old name, read until .env says AUTH_PROXY_SECRET.
       STAMMBAUM_PROXY_SECRET: ${STAMMBAUM_PROXY_SECRET:-}
     restart: unless-stopped

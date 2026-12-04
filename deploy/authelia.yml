@@ -36,10 +36,11 @@ access_control:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
       policy: bypass
 
-    # Calendar apps fetch Stammtisch's and To-do's feeds on their own; the URL carries its own secret token.
+    # Calendar apps fetch Stammtisch's, To-do's and Termine's feeds on their own; the URL carries its own secret token.
     - domain:
         - friends.fdahle.de
         - tasks.fdahle.de
+        - calendar.fdahle.de
       resources:
         - '^/ics/'
       policy: bypass

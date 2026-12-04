@@ -10,12 +10,12 @@ The newer apps share a look and some code through the [design kit](kit/): one se
 | [checkpoint/](apps/checkpoint/) | Games you play: playing, finished, dropped, backlog; ratings, stats and a pick for what to play next |
 | [fernweh/](apps/fernweh/) | Map bookmarks: save places, sort them into collections, plan trips, share views |
 | [notizbuch/](apps/notizbuch/) | Notes that work offline: Markdown with checklists, labels, pictures and files, synced across your devices |
-| [puls/](apps/puls/) | Puls: sport and health; meals in one sentence (Claude estimates kcal, protein and how good), against a daily target; works offline. Training, body, habits and Garmin are next |
+| [puls/](apps/puls/) | Puls: sport and health; meals in one sentence (Claude estimates kcal, protein and how good), against a daily target; training, habits, body measurements and Garmin; the week at a glance with gentle nudges, and trends over months; works offline |
 | [regal/](apps/regal/) | Your books with covers: want to read, reading, read; synced from Calibre |
 | [stammbaum/](apps/stammbaum/) | A pocket who-is-who for family gatherings |
 | [stammtisch/](apps/stammtisch/) | Stammtisch: your friends, what you did together, what you have planned; events from WhatsApp messages, reminders, calendar feed |
 | [stapel/](apps/stapel/) | Tracks a comic collection: owned, read, missing |
-| [termine/](apps/termine/) | Termine: your calendars (Outlook, Google, iCloud, read only) and what the apps have on, private and work apart; list, week and month |
+| [termine/](apps/termine/) | Termine: your calendars (Outlook, Google, iCloud, read only), appointments of your own and what the apps have on, private and work apart; list, week and month; one feed for the phone |
 | [start/](apps/start/) | Start: all your apps in one place, and what is on today in them (tasks, pinned notes, plans, trips, birthdays, new episodes, new posts, what you read and play); a quick field for tasks and notes, a private/work mode, and a layout you arrange |
 | [todo/](apps/todo/) | To-do: tasks as quick as a note, with due dates, repeats, priorities, subtasks, reminders and a calendar feed; works offline |
 | [watchlist/](apps/watchlist/) | Films and series, kept apart: watchlist, what you watched, episodes, what's next |
@@ -53,7 +53,7 @@ So that every app runs, deploys and gets maintained the same way:
 - **Server:** `GET /healthz` answers without a login (Docker's health check); `node:24-alpine`, the server runs as the user `node`, data in the volume `/data`, the port only on `127.0.0.1`.
 - **Offline apps** (Notizbuch, To-do) keep everything on the device and sync through the kit (`offline.js`, `sync.js`).
 
-Exceptions, on purpose: **Fernweh** (its own full-screen map instead of the kit's pages, `shared/` for what server and frontend both use, and its database in `./data` rather than a Docker volume), **Stammbaum** (TypeScript; the kit's colours and a Vue frame like the others, its pages still drawn by its own code; no login of its own: it sits behind Authelia).
+Exceptions, on purpose: **Fernweh** (its own full-screen map instead of the kit's pages, `shared/` for what server and frontend both use, and its database in `./data` rather than a Docker volume), **Stammbaum** (TypeScript, Vue pages on the kit's colours, the tree itself drawn by its own code; a small Node server of its own instead of Express; no login of its own: it sits behind Authelia).
 
 ## Trying them on your computer
 

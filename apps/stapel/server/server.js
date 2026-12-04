@@ -2,7 +2,7 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
-import { createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
+import { bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
 import {
   downloadCover, fetchImage, importSeries, libraryCoverUrls, loadDetails, removeCoverFiles, requestCovers, saveCoverUpload, searchSeries, seriesCoverStatus, startWorker,
   workerStatus,
@@ -16,7 +16,7 @@ import { mountLinkApi } from './link.js';
 const PORT = Number(process.env.PORT || 3067);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
-const app = createApp({ jsonLimit: '2mb' });
+const app = createApp({ jsonLimit: '2mb', bigBodies: ['/api/restore'] });
 // The same cookie as before Stapel used the kit, so nobody has to log in again
 const auth = createAuth({ users: store.users, cookie: 'stapel_session' });
 
@@ -396,6 +396,14 @@ app.get('/api/export.json', (req, res) => {
   res.set('Cache-Control', 'private, no-store'); // everything you have: no copy in any cache
   res.attachment(`stapel-${new Date().toISOString().slice(0, 10)}.json`)
     .json({ app: 'stapel', exportedAt: store.now(), items: store.exportRows() });
+});
+
+// A backup put back (db.js, restoreMarks): up to 50 MB, read only after the login check. Series it
+// made are synced from GCD and get covers in the background, like any series added.
+app.post('/api/restore', bigJson('50mb'), (req, res) => {
+  const result = store.restoreMarks(req.body);
+  wakeCovers();
+  res.json(result);
 });
 
 app.get('/api/export.csv', (req, res) => {

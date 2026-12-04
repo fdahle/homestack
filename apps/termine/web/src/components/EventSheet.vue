@@ -10,7 +10,7 @@ import Icon from '../kit/components/Icon.vue';
 // One event, over the page: when, where, from which calendar, the meeting link, the text.
 // An app's entry links back to it. Escape or a tap beside it closes it.
 const props = defineProps({ event: { type: Object, required: true } });
-const emit = defineEmits(['close']);
+const emit = defineEmits(['close', 'edit']);
 
 const e = computed(() => props.event);
 const when = computed(() => {
@@ -19,7 +19,7 @@ const when = computed(() => {
   if (e.value.all_day) return day === last ? `${dayHeading(day)} · ${t('cal.allDay')}` : timeRange(e.value);
   return `${dayHeading(day)} · ${timeRange(e.value, day)}`;
 });
-const kindLabel = computed(() => ({ task: t('cal.task'), birthday: t('cal.birthday'), trip: t('cal.trip'), place: t('cal.place'), plan: t('cal.plan') })[e.value.kind] || '');
+const kindLabel = computed(() => ({ task: t('cal.task'), birthday: t('cal.birthday'), anniversary: t(e.value.partnership === 'married' ? 'cal.weddingDay' : 'cal.anniversaryDay'), trip: t('cal.trip'), place: t('cal.place'), plan: t('cal.plan') })[e.value.kind] || '');
 // The meeting link is a button of its own; in the text it would only be noise
 const text = computed(() => (e.value.meeting ? e.value.description.replaceAll(e.value.meeting, '').replace(/<\s*>/g, '') : e.value.description).trim());
 
@@ -30,7 +30,7 @@ const dateFmt = (opts) => new Intl.DateTimeFormat(lang.value, opts).format(new D
 const noteDate = computed(() => dateFmt({ day: 'numeric', month: 'short', year: 'numeric' }));
 const noteWhen = computed(() => [dateFmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), e.value.all_day ? '' : timeRange(e.value)].filter(Boolean).join(' · '));
 
-const canNote = computed(() => state.notes && e.value.source.type === 'feed' && Boolean(appUrl('notizbuch')));
+const canNote = computed(() => state.notes && e.value.source.type !== 'app' && Boolean(appUrl('notizbuch')));
 const note = ref(null);
 const previous = ref(null);
 const noteBusy = ref(false);
@@ -54,7 +54,7 @@ async function makeNote() {
   try {
     note.value = await api('/notes', {
       method: 'POST',
-      body: { uid: e.value.uid, title: e.value.title, start: e.value.start, date: noteDate.value, when: noteWhen.value, location: e.value.location, feed: e.value.source.id, lang: lang.value },
+      body: { uid: e.value.uid, title: e.value.title, start: e.value.start, date: noteDate.value, when: noteWhen.value, location: e.value.location, feed: e.value.source.type === 'feed' ? e.value.source.id : null, lang: lang.value },
     });
     e.value.note = true;
     if (tab) tab.location.href = noteUrl(note.value);
@@ -92,13 +92,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
           <dt><Icon name="info" /></dt>
           <dd>{{ [kindLabel, detailOf(e)].filter(Boolean).join(' · ') }}</dd>
         </template>
+        <template v-if="e.repeat">
+          <dt><Icon name="refresh" /><span class="sr-only">{{ t('own.repeat') }}</span></dt>
+          <dd>{{ t(`own.repeats.${e.repeat}`) }}</dd>
+        </template>
         <dt><Icon name="calendar" /><span class="sr-only">{{ t('cal.from') }}</span></dt>
-        <dd>{{ sourceName(e) }}</dd>
+        <dd>{{ e.source.type === 'own' ? `${sourceName(e)} · ${t(`modes.${e.side}`)}` : sourceName(e) }}</dd>
       </dl>
       <div class="sheet-actions">
         <a v-if="e.meeting" :href="e.meeting" target="_blank" rel="noopener" class="btn primary"><Icon name="video" />{{ t('cal.joinLong') }}</a>
         <a v-if="hrefOf(e)" :href="hrefOf(e)" target="_blank" rel="noopener" class="btn"><Icon name="external" />{{ t('cal.open', { app: APPS[e.source.id]?.name }) }}</a>
         <a v-if="e.url && e.url !== e.meeting" :href="e.url" target="_blank" rel="noopener" class="btn"><Icon name="external" />{{ t('cal.link') }}</a>
+        <button v-if="e.source.type === 'own'" type="button" class="btn" @click="emit('edit', e)"><Icon name="edit" />{{ t('own.edit') }}</button>
       </div>
       <section v-if="canNote" class="sheet-note">
         <a v-if="note" :href="noteUrl(note)" target="_blank" rel="noopener" class="note-card">

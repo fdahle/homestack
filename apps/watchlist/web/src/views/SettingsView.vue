@@ -8,6 +8,7 @@ import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // The settings as a list; TMDB opens as a page, beside the list on a computer
 const settings = ref(null);
@@ -86,6 +87,7 @@ const tmdb = computed(() => {
 
       <GeneralSettings account="/einstellungen/konto">
         <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
+        <RestoreRow app="watchlist" :what="(b) => t('settings.restoreWhat', { films: b.films?.length ?? 0, series: b.series?.length ?? 0 })" />
       </GeneralSettings>
     </main>
   </SplitView>

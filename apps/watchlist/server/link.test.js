@@ -11,6 +11,7 @@ const store = await import('./db.js');
 const { mountLinkApi } = await import('./link.js');
 const { createAuth } = await import('./kit/auth.js');
 const { createApp, errorHandler, mountAccount } = await import('./kit/http.js');
+const { autoStatus } = await import('./progress.js');
 
 after(() => {
   store.db.close();
@@ -60,9 +61,9 @@ test('one episode per show you follow: new ones first (latest first), then what 
     ['Paused', 1, 2, '2026-12-01', false],
     ['Behind', 2, 1, '2026-12-03', false],
   ]);
-  for (const e of items) assert.deepEqual(Object.keys(e), ['show_id', 'show', 'season', 'episode', 'title', 'air_date', 'aired', 'poster', 'path']);
+  for (const e of items) assert.deepEqual(Object.keys(e), ['id', 'show_id', 'show', 'season', 'episode', 'title', 'air_date', 'aired', 'poster', 'path']);
   assert.deepEqual(items[1], {
-    show_id: fresh, show: 'Fresh', season: 1, episode: 2, title: 'Fresh 1x2', air_date: '2026-11-28', aired: true, poster: '/posters/s1.jpg', path: `/serien/${fresh}`,
+    id: store.episodesOf(fresh)[1].id, show_id: fresh, show: 'Fresh', season: 1, episode: 2, title: 'Fresh 1x2', air_date: '2026-11-28', aired: true, poster: '/posters/s1.jpg', path: `/serien/${fresh}`,
   });
   assert.equal(items[0].show_id, tonight);
   assert.equal(items[0].poster, null);
@@ -76,9 +77,21 @@ test('at most 8 (or the limit)', () => {
 });
 
 // The app as server.js puts it together: the link API first, then the login for the rest
+// watch and setStatus as server.js has them, on TODAY
+function watch(episodeId, watched) {
+  const episode = store.episodeById(episodeId);
+  if (!episode || episode.watched === watched || (watched && !(episode.air_date && episode.air_date <= TODAY))) return null;
+  const series = store.getSeries(episode.series_id, TODAY);
+  if (!store.setWatched(series.id, [episode.id], watched, TODAY)) return null;
+  const status = autoStatus(series, store.episodesOf(series.id), TODAY);
+  if (status) store.updateSeries(series.id, { status });
+  return { from: series.status };
+}
+const setStatus = (episodeId, status) => store.updateSeries(store.episodeById(episodeId).series_id, { status });
+
 async function start({ token = TOKEN } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, episodes: () => store.linkToday(TODAY, { limit: 3 }), search: store.searchTitles });
+  mountLinkApi(app, { token, episodes: () => store.linkToday(TODAY, { limit: 3 }), search: store.searchTitles, watch, setStatus });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'watchlist_session' }), users: store.users });
   app.get('/api/series', (req, res) => res.json([]));
   app.use(errorHandler());
@@ -86,7 +99,8 @@ async function start({ token = TOKEN } = {}) {
     const s = app.listen(0, () => resolve(s));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = (path, headers = {}) => fetch(base + path, { headers });
+  const call = (path, headers = {}, body) => fetch(base + path, body === undefined ? { headers }
+    : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { call, close: () => server.close() };
 }
 
@@ -177,4 +191,52 @@ test('search: no, too short or too long a query is a 400; the token is still the
     }
     assert.equal((await search(call, 'x'.repeat(100))).status, 200);
     assert.equal((await search(call, 'wach', `Bearer ${'b'.repeat(64)}`)).status, 401);
+  }));
+
+// --- ticking an episode seen from Start ---
+
+const post = async (call, path, body, authorization = `Bearer ${TOKEN}`) => {
+  const res = await call(path, { authorization }, body);
+  return { status: res.status, body: await res.json() };
+};
+
+test('done ticks an aired episode seen today, undo takes it back', () =>
+  withApp({}, async (call) => {
+    const s = show('Tickbar', 'watching', [[1, 1, '2026-11-20', true], [1, 2, '2026-11-29'], [1, 3, '2026-12-20']]);
+    const [, second, third] = store.episodesOf(s);
+    const done = await post(call, '/api/link/done', { id: second.id });
+    assert.equal(done.status, 200);
+    assert.deepEqual(done.body.undo, { id: second.id, status: 'watching' });
+    assert.ok(Array.isArray(done.body.episodes));
+    assert.deepEqual([store.episodeById(second.id).watched, store.episodeById(second.id).watched_on], [true, TODAY]);
+    // Already seen, not aired yet, not there, no id: no
+    for (const id of [second.id, third.id, 999999, '1', undefined]) {
+      assert.deepEqual(await post(call, '/api/link/done', { id }), { status: 400, body: { error: 'bad_episode' } }, `id: ${id}`);
+    }
+    const undone = await post(call, '/api/link/undo', { undo: done.body.undo });
+    assert.equal(undone.status, 200);
+    assert.equal(undone.body.undo, undefined);
+    assert.equal(store.episodeById(second.id).watched, false);
+    assert.equal(store.getSeries(s, TODAY).status, 'watching');
+    assert.equal((await post(call, '/api/link/done', { id: second.id }, `Bearer ${'b'.repeat(64)}`)).status, 401);
+  }));
+
+test('the last episode of an ended show finishes it; undo puts the status back', () =>
+  withApp({}, async (call) => {
+    const s = show('Endet', 'watching', [[1, 1, '2026-11-20', true], [1, 2, '2026-11-28']], { tmdb_status: 'Ended' });
+    const last = store.episodesOf(s)[1];
+    const done = await post(call, '/api/link/done', { id: last.id });
+    assert.equal(store.getSeries(s, TODAY).status, 'finished');
+    await post(call, '/api/link/undo', { undo: done.body.undo });
+    assert.equal(store.getSeries(s, TODAY).status, 'watching');
+  }));
+
+test('undo on a finished show that still runs keeps it finished', () =>
+  withApp({}, async (call) => {
+    const s = show('Läuft weiter', 'finished', [[1, 1, '2025-05-01', true], [2, 1, '2026-11-25'], [2, 2, '2026-12-09']]);
+    const ep = store.episodesOf(s)[1];
+    const done = await post(call, '/api/link/done', { id: ep.id });
+    assert.equal(store.getSeries(s, TODAY).status, 'finished');
+    await post(call, '/api/link/undo', { undo: done.body.undo });
+    assert.deepEqual([store.episodeById(ep.id).watched, store.getSeries(s, TODAY).status], [false, 'finished']);
   }));

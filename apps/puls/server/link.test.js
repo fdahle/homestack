@@ -138,3 +138,31 @@ test('habits tick and untick; the weight replaces the same day', () => {
   assert.throws(() => link.logWeight({ value: '75' }), { code: 'bad_weight' });
   assert.throws(() => link.logWeight({ value: 900 }), { code: 'bad_weight' });
 });
+
+test("Start's search: sports, foods by name or brand, each meal once (the latest), sessions by note or exercise", () => {
+  const { store, link } = setup();
+  const run = add(store, 'sport', { name: 'Laufen', icon: '🏃', position: 1 });
+  const gym = add(store, 'sport', { name: 'Gym', icon: '🏋️', position: 2 });
+  add(store, 'session', { date: '2026-11-28', time: '07:00', sport_id: run, minutes: 40, note: 'Intervalle am Kanal' });
+  const bench = add(store, 'session', { date: '2026-11-29', time: '18:00', sport_id: gym, minutes: 60, sets: [{ exercise: 'Bankdrücken', reps: 8, weight: 60 }] });
+  const sandwich = add(store, 'food', { name: 'Club Sandwich', brand: 'AH to go', kcal: 420, protein: 20 });
+  add(store, 'food', { name: 'Quark', basis: '100', unit: 'g', kcal: 67, protein: 12 });
+  add(store, 'meal', meal('2026-11-20', 'Linsensuppe mit Brot', 600));
+  const latest = add(store, 'meal', meal('2026-11-27', 'linsensuppe mit brot', 550));
+  add(store, 'meal', meal('2026-11-27', 'Quark mit Beeren', 250, 'breakfast'));
+
+  assert.deepEqual(link.search('lauf'), { hits: [{ id: run, title: 'Laufen', detail: '1 Training', path: `/training?sport=${run}`, kind: 'sport' }], more: 0 });
+  assert.deepEqual(link.search('ah to go').hits, [{ id: sandwich, title: 'Club Sandwich', detail: 'AH to go · 420 kcal', path: `/settings/foods/${sandwich}`, kind: 'food' }]);
+  const quark = link.search('quark').hits;
+  assert.deepEqual(quark.map((h) => [h.kind, h.title, h.detail]), [['food', 'Quark', '67 kcal / 100 g'], ['meal', 'Quark mit Beeren', '2026-11-27 · 250 kcal']]);
+  const soup = link.search('LINSEN').hits;
+  assert.equal(soup.length, 1);
+  assert.equal(soup[0].id, latest);
+  assert.equal(soup[0].path, `/food/meal/${latest}`);
+  assert.deepEqual(link.search('bankdrucken').hits, [{ id: bench, title: 'Gym', detail: '2026-11-29 · 1 h', path: `/training/session/${bench}`, kind: 'session' }]);
+  const canal = link.search('kanal');
+  assert.equal(canal.hits[0].title, 'Laufen');
+  assert.ok(!JSON.stringify(canal).includes('Intervalle'));
+  assert.deepEqual(link.search('zzzz'), { hits: [], more: 0 });
+  for (const q of ['', 'a', ' a ', 'x'.repeat(101), undefined]) assert.throws(() => link.search(q), /bad_query/);
+});

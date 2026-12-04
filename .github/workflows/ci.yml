@@ -1,0 +1,105 @@
+# Checks before anything reaches the server: the kit's copies match kit/ (node kit/sync.mjs
+# --check), and each app that changed passes its tests and builds. Runs on pull requests and
+# pushes to other branches by itself; a push to main runs it through deploy.yml, which only
+# deploys once it passed.
+#
+# An app counts as changed when a file in apps/<app>/ changed. A change to kit/, try.mjs or
+# .github/ checks every app, since the kit is in all of them.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Check every app, not only the changed ones
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  # A newer push to the same branch makes the older run moot; on main every deploy waits for its own
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  kit:
+    name: Kit copies in sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node kit/sync.mjs --check
+
+  changed:
+    name: Which apps changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.pick.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          ALL: ${{ inputs.all }}
+        run: |
+          all=$(ls apps | jq -R . | jq -sc .)
+          base=""
+          # Called from deploy.yml, the event is still the push to main
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$BEFORE" ;;
+          esac
+          if [ "$ALL" = "true" ] || [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "Checking every app (no earlier commit to compare with, or asked for all)"
+            echo "apps=$all" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$base" HEAD)
+          if printf '%s\n' "$files" | grep -qE '^(kit/|try\.mjs$|\.github/)'; then
+            echo "The kit, try.mjs or the workflows changed: every app"
+            echo "apps=$all" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          apps=$(printf '%s\n' "$files" | sed -n 's#^apps/\([^/]*\)/.*#\1#p' | sort -u | while read -r a; do [ -f "apps/$a/package.json" ] && echo "$a"; done | jq -R . | jq -sc .)
+          echo "Changed: $apps"
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+
+  app:
+    name: ${{ matrix.app }}
+    needs: changed
+    if: needs.changed.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.changed.outputs.apps) }}
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    env:
+      TZ: Europe/Berlin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/${{ matrix.app }}/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build

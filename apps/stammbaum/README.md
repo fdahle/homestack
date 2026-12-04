@@ -92,6 +92,7 @@ is logged in.
 | `STAMMBAUM_READONLY=1` | Nobody may edit (`true`, `yes`, `on` say the same) |
 | `STAMMBAUM_MAX_PHOTOS_MB=2048` | How much `photos/` may hold; an upload past it is turned away with a message in the app |
 | `AUTH_PROXY_SECRET` | A long random value the proxy sends along as `X-Auth-Proxy-Secret`, as in the other homestack apps (the old names `STAMMBAUM_PROXY_SECRET` and `X-Stammbaum-Proxy` still work, for now) (see [`deploy/`](deploy/)) — `openssl rand -hex 32`. The server answers nobody else, not even another program on the host. Required: the container does not start without it |
+| `LINK_TOKEN` | Tokens [Start](../start/) and [Termine](../termine/) ask with — see [In Start and Termine](#in-start-and-termine). Not needed with `HOMESTACK_LINK_SECRET` in `homestack.env` |
 | `STAMMBAUM_UID`, `STAMMBAUM_GID` | Whose files the server writes (1000:1000) — make them yours, so `data/` stays yours to edit and back up |
 
 Put them into `.env` next to `docker-compose.yml` ([`.env.example`](.env.example) has
@@ -115,6 +116,31 @@ The links live in `data/shares.json` (backed up with the rest of `data/`), and
 `history/changes.log` notes each one made or deleted. A link is `share/<token>/` below the
 app's address; behind Authelia it needs a bypass rule for `^/share/`
 ([`deploy/authelia.yml`](deploy/authelia.yml)), and the server itself checks the token.
+
+## In Start and Termine
+
+Where the other homestack apps run too, Stammbaum's dates and people show up there, without
+the family being entered twice:
+
+- **[Start](../start/)'s Heute** gets the birthdays and anniversaries of the next 14 days
+  (`GET /api/link/today`), and its search across the apps finds people here
+  (`GET /api/link/search?q=`), by the same rules as the app's own search.
+- **[Termine](../termine/)** shows the birthdays and anniversaries in its calendar
+  (`GET /api/link/calendar?from=&to=`).
+
+Each row opens the person here. Only names, the day, the age they turn or the years together,
+where someone lives and their small photo leave Stammbaum this way — no birth dates, notes or
+anything else of the file. The shapes are described in [`server/link.ts`](server/link.ts).
+
+These questions come from container to container over the shared Docker network, never
+through nginx or Authelia (the nginx example answers `api/link/` with a 404 from outside), so
+they are not checked against `AUTH_PROXY_SECRET`: a token is the key instead. With
+`HOMESTACK_LINK_SECRET` in `homestack.env` and Stammbaum in `HOMESTACK_APPS`, nothing else is
+needed; otherwise set `LINK_TOKEN` here and the same token as `STAMMBAUM_LINK_TOKEN` in Start
+and Termine. Either way the container joins the network `homestack` in its
+`docker-compose.override.yml` (the service is called `web`;
+[deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Without a token, `api/link/`
+isn't there.
 
 ## Editing in the app
 
@@ -412,9 +438,11 @@ the person view keep their own component classes in app.css.
 The frame is Vue, like the other homestack apps: tabs at the bottom on a phone (Baum,
 Geburtstage, Zahlen) and a bar across the top on a computer, the bar with search and who is looking
 above the page, and a settings page (`src/app/`). The addresses stay hash routes (`#/p/klaus`),
-so links, QR codes and the offline file keep working without a server. The pages themselves
-(the trees, a person, birthdays, numbers) are still drawn by `src/views/*.ts`, into `<main>`,
-whenever the address or the family changes; they can move into Vue components one at a time.
+so links, QR codes and the offline file keep working without a server. Each page is a Vue
+component in `src/views/`, drawn again from the store whenever the address or the family
+changes. The tree is the exception inside: built once per family and kept alive, so coming
+back lands where one left it, it is drawn and driven by plain TypeScript (`src/tree/`), and
+`TreeView.vue` only puts it on screen, with its chip and switches.
 
 ```
 data/                   your family and its history/ — ignored here
@@ -440,12 +468,15 @@ src/ui/sheet.ts         every other sheet
 src/ui/lightbox.ts      photos full screen, with pinch zoom
 src/ui/qr.ts            a QR code encoder of its own
 src/ui/share.ts         the "share this page" QR sheet
-src/views/overview.ts   the gesture-driven SVG tree
-src/views/person.ts     one person and their first-degree relatives
-src/views/relation.ts   how two people are related, and the path between them
-src/views/dates.ts      the birthdays and anniversaries coming up
-src/views/stats.ts      the numbers as tiles
-src/views/missing.ts    the checklist for whoever keeps the file
+src/tree/overview.ts    the gesture-driven SVG tree; tree-menu.ts, tree-bar.ts: what can be done on it
+src/views/TreeView.vue  puts a tree on screen: the whole family, ancestors, descendants, a path
+src/views/PersonView.vue one person and their first-degree relatives; wires.ts draws the connectors
+src/views/RelationView.vue how two people are related, and the path between them
+src/views/DatesView.vue the birthdays and anniversaries coming up
+src/views/StatsView.vue the numbers as tiles
+src/views/MissingView.vue the checklist for whoever keeps the file
+src/views/SourceView.vue family.md, line by line
+src/views/PersonBubble.vue, PersonTile.vue  a person's bubble, and the tile around it
 src/styles/base.css     the kit palette under daisyUI's old names, buttons, badges, dialogs
 src/styles/app.css      every component rule
 src/styles/shell.css    the tabs and the bar at the top, as in the kit

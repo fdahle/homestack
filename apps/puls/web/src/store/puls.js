@@ -14,6 +14,7 @@ import { isoDate } from '../kit/util.js';
 import { dayTarget, foodKey, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, latestWeight, mealKey, mealLibrary, NUTRIENTS, onePart, slotFor } from '../lib/food.js';
 import { bySessionTime, sessionDefaults, sportOrder } from '../lib/training.js';
 import { doneDates, lastWeighIn, streak } from '../lib/habits.js';
+import { trendData } from '../lib/trends.js';
 
 const off = createOffline({
   name: 'puls',
@@ -267,11 +268,23 @@ watch(() => [off.state.ready, off.state.lastSync, store.settings.ai, liveFoods.v
 export const weight = computed(() => latestWeight([...store.measurements.values()]));
 export const weighIn = computed(() => lastWeighIn([...store.measurements.values()]));
 
-export function logWeight(value, date = today.value) {
-  // One weight per day: a second one that day replaces the first
-  const same = [...store.measurements.values()].find((m) => !m.deleted_at && m.kind === 'weight' && m.date === date);
-  if (same) return update('measurement', store.measurements, same.id, { value });
-  return add('measurement', store.measurements, { date, kind: 'weight', value, source: 'manual' });
+export const liveMeasurements = computed(() => [...store.measurements.values()].filter((m) => !m.deleted_at && m.date));
+
+// A body measurement (weight in kg, waist in cm, … lib/trends.js BODY_KINDS). One per day and
+// kind: a second one that day replaces the first (and becomes yours, if Garmin's was there).
+export function logMeasurement(kind, value, date = today.value) {
+  const same = [...store.measurements.values()].find((m) => !m.deleted_at && m.kind === kind && m.date === date);
+  if (same) return update('measurement', store.measurements, same.id, { value, source: 'manual' });
+  return add('measurement', store.measurements, { date, kind, value, source: 'manual' });
+}
+
+export const logWeight = (value, date = today.value) => logMeasurement('weight', value, date);
+
+export const updateMeasurement = (id, changes) => update('measurement', store.measurements, id, changes);
+
+export function deleteMeasurement(id) {
+  updateMeasurement(id, { deleted_at: now() });
+  showToast(t('body.deleted'), { label: t('undo'), run: () => updateMeasurement(id, { deleted_at: null }) });
 }
 
 // --- habits: set up by you, ticked once a day ---
@@ -325,6 +338,17 @@ export const garminSync = () => garminCall('sync');
 
 export const targetOn = (date) => dayTarget(store.settings.target, weight.value, garminBurn(garminDays.value, date));
 export const target = computed(() => targetOn(today.value));
+
+// --- the week and the trends (lib/trends.js): everything gathered once, by date ---
+
+export const trendInput = computed(() => trendData({
+  meals: liveMeals.value,
+  sessions: liveSessions.value,
+  days: garminDays.value,
+  measurements: liveMeasurements.value,
+  ticks: [...store.ticks.values()],
+  habits: habits.value,
+}));
 
 export async function saveTarget(changes) {
   const settings = await api('/settings', { method: 'PATCH', body: { target: changes } });

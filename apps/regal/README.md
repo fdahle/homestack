@@ -9,7 +9,7 @@ A self-hosted list of your books, with covers: what you're reading, what you've 
 - **What's still unread at a glance** (optional, in the settings, per device): under *Alle* the books you haven't read yet are grey and pale until you point at them.
 - **Stats:** books and pages read, per year, your most-read authors, your rating distribution, top-rated books and, if you set one, how your yearly reading goal is going.
 - **Lesehilfe** for the books you choose (needs an EPUB in Calibre and a Gemini key): ask questions about the book, read what happened so far, look up who's who and what a term means, search the text. It never shows or says anything past where you are (details below).
-- German and English interface, JSON export, installable on the phone's home screen.
+- German and English interface, JSON export and restore, installable on the phone's home screen.
 
 ## Calibre
 
@@ -93,6 +93,14 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 **Update:** `docker compose up -d --build`. The data lives in the `regal-data` volume (`regal.db` plus `covers/`). Changes to the data happen once, at the first start of a new version: with *Ungelesen*, books from Calibre still on *Will ich lesen* moved there.
 
 **Backup:** back up `regal.db` with `sqlite3 regal.db ".backup …"`, along with the `covers/` folder from the volume. Covers copied from Calibre come back with the next sync anyway.
+
+**Restore from the app:** *Sicherung zurückholen* in the settings takes a file from *Export* (`POST /api/restore`). Calibre stays in charge of what it brings, so only Regal's own part comes back:
+
+- A book from Calibre that is here gets your status, rating, dates, page and notes from the file. Title, authors, formats and cover stay as the last sync brought them. A Calibre book that isn't here (a fresh start) comes back whole, and the next sync links it and copies its cover; with `CALIBRE_LIBRARY` set, that sync starts right after the restore.
+- The books you added yourself are **replaced**: afterwards they are exactly the file's. The same book (same id and title) keeps its cover, the others come back without one, and your own books that aren't in the file are deleted, with their Lesehilfe.
+- Calibre books that aren't in the file stay as they are, and so do the Lesehilfe of the books that stay, the reading goal and the other settings.
+
+Ids stay as in the file where they are free, so Start's links still work. A file of another app or a damaged one is turned away before anything changes.
 
 ## Configuration
 

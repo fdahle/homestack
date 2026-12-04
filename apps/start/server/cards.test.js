@@ -78,3 +78,41 @@ test('a birthday row carries the friend and the day, for the gift', () => {
   const card = cardFor({ app: 'stammtisch', data: { events: [], birthdays: [{ id: 3, name: 'Anna Schmidt', date: '2026-12-20', age: 36, path: '/friend/3' }] } }, null, '2026-12-03');
   assert.deepEqual(card.rows[0].gift, { id: 3, name: 'Anna Schmidt', date: '2026-12-20' });
 });
+
+test('Watchlist: an aired episode can be ticked seen, one still to come can\'t', () => {
+  const episodes = [
+    { id: 11, show_id: 1, show: 'Neu', season: 2, episode: 3, title: 'Pilot', air_date: '2026-12-01', aired: true, poster: null, path: '/serien/1' },
+    { id: 12, show_id: 2, show: 'Bald', season: 1, episode: 1, title: null, air_date: '2026-12-05', aired: false, poster: null, path: '/serien/2' },
+    { show_id: 3, show: 'Alt', season: 1, episode: 2, title: null, air_date: '2026-12-02', aired: true, poster: null, path: '/serien/3' },
+  ];
+  const card = cardFor({ app: 'watchlist', data: { episodes } }, null, '2026-12-03');
+  assert.deepEqual(card.rows.map((r) => r.tick), [11, null, null]);
+});
+
+test('Stammbaum: the family\'s birthdays and anniversaries by day, each opening the person, no gift', () => {
+  const data = {
+    birthdays: [{ id: 'anna', name: 'Anna Berg', date: '2026-12-10', age: 36, path: '/#/p/anna' }],
+    anniversaries: [{ id: 'anna+ben', names: 'Anna Berg & Ben Berg', date: '2026-12-05', years: 11, kind: 'married', path: '/#/p/anna' }],
+  };
+  const card = cardFor({ app: 'stammbaum', data }, 'https://family.example.org', '2026-12-03');
+  assert.deepEqual(card.rows.map((r) => [r.title, r.detail, r.icon, r.href]), [
+    ['Anna Berg & Ben Berg', 'Hochzeitstag, 11 Jahre', 'heart', 'https://family.example.org/#/p/anna'],
+    ['Anna Berg', 'Geburtstag, wird 36', 'cake', 'https://family.example.org/#/p/anna'],
+  ]);
+  assert.ok(card.rows.every((r) => !r.gift));
+});
+
+test('Termine: a meeting opens its call, the rest open in Termine on that day', () => {
+  const events = [
+    { uid: 'a#1', title: 'Stand-up', start: '2026-12-03T09:30', end: '2026-12-03T09:45', all_day: false, meeting: 'https://teams.microsoft.com/l/meetup-join/x', path: '/?day=2026-12-03&event=a%231' },
+    { uid: 'b#1', title: 'Zahnarzt', start: '2026-12-04T16:00', end: '2026-12-04T17:00', all_day: false, meeting: null, path: '/?day=2026-12-04&event=b%231' },
+    { uid: 'c#1', title: 'Ohne Pfad', start: '2026-12-04T18:00', end: '2026-12-04T19:00', all_day: false, meeting: null },
+  ];
+  const card = cardFor({ app: 'termine', data: { today: '2026-12-03', events } }, 'https://calendar.example.org', '2026-12-03');
+  assert.deepEqual(card.rows.map((r) => r.href), [
+    'https://teams.microsoft.com/l/meetup-join/x',
+    'https://calendar.example.org/?day=2026-12-04&event=b%231',
+    'https://calendar.example.org',
+  ]);
+  assert.equal(cardFor({ app: 'termine', data: { events } }, null, '2026-12-03').rows[1].href, null);
+});

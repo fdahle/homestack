@@ -8,6 +8,9 @@ import MealView from './views/MealView.vue';
 import SettingsView from './views/SettingsView.vue';
 import TrainingView from './views/TrainingView.vue';
 import SessionView from './views/SessionView.vue';
+import WeekView from './views/WeekView.vue';
+import TrendsView from './views/TrendsView.vue';
+import BodyView from './views/BodyView.vue';
 
 // No lazy loading: every page has to be on the device for offline use (see web/sw.js)
 
@@ -22,6 +25,10 @@ export const router = createRouter({
     { path: '/food', name: 'food', component: FoodView, children: [{ path: 'meal/:id', name: 'meal', component: MealView, props: true }] },
     // Training: one tap starts a session; it opens beside the weeks on a computer
     { path: '/training', name: 'training', component: TrainingView, children: [{ path: 'session/:id', name: 'session', component: SessionView, props: true }] },
+    // Woche: the week at a glance (?w=<its Monday>), the trends over months (?range=), the body
+    { path: '/week', name: 'week', component: WeekView },
+    { path: '/trends', name: 'trends', component: TrendsView },
+    { path: '/body', name: 'body', component: BodyView },
     // The settings as a list, their bigger parts as pages beside it on a computer
     {
       path: '/settings',

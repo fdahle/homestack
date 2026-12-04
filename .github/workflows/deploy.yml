@@ -1,6 +1,8 @@
 # Tells the server that something was pushed. The server then fetches the
 # repository itself and rebuilds the apps that changed (deploy/README.md).
 # The SSH key in DEPLOY_SSH_KEY can only start that deploy: no shell, no docker.
+# First the checks from ci.yml (the kit's copies, the tests and builds of the apps
+# that changed): when one fails, nothing is deployed.
 name: Deploy
 
 on:
@@ -16,7 +18,13 @@ concurrency:
 permissions: {}
 
 jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   deploy:
+    needs: check
     # Forks have no server to deploy to.
     if: github.repository == 'fdahle/homestack'
     runs-on: ubuntu-latest

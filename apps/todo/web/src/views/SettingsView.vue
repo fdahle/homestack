@@ -2,13 +2,14 @@
 import { computed, onMounted } from 'vue';
 import { t } from '../i18n.js';
 import { online } from '../util.js';
-import { areas, loadSettings, store } from '../store/tasks.js';
+import { areas, loadSettings, store, sync } from '../store/tasks.js';
 import TopBar from '../kit/components/TopBar.vue';
 import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
 import DeviceRow from '../kit/components/DeviceRow.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // The settings as a list; areas, reminders, the calendar and this device open as a page,
 // beside the list on a computer
@@ -20,6 +21,8 @@ const reminders = computed(() => {
   return n ? { state: 'ok', value: n === 1 ? t('settings.devicesOne') : t('settings.devicesMany', { n }) } : { state: 'off', value: t('settings.off') };
 });
 const areaCount = computed(() => areas.list.value.length || null);
+// What the question before a restore says (kit/components/RestoreRow.vue)
+const restoreWhat = (backup) => t('settings.restoreWhat', { tasks: backup.tasks?.length ?? 0, lists: backup.lists?.length ?? 0 });
 </script>
 
 <template>
@@ -39,6 +42,7 @@ const areaCount = computed(() => areas.list.value.length || null);
         <DeviceRow :store="store" />
         <SettingsRow v-if="online" icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
         <SettingsRow v-else icon="download" :label="t('settings.export')" :hint="t('settings.offlineOnly')" />
+        <RestoreRow v-if="online" app="todo" :what="restoreWhat" @restored="sync()" />
       </GeneralSettings>
     </main>
   </SplitView>

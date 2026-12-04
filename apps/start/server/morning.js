@@ -1,5 +1,6 @@
 // The morning summary: once a day at the time you chose (prefs.morning), a push to your devices
-// with what's on: the appointments (Termine), the tasks (To-do), birthdays and plans (Stammtisch).
+// with what's on: the appointments (Termine), the tasks (To-do), birthdays and plans (Stammtisch),
+// the family's birthdays and anniversaries (Stammbaum).
 // Put together from the same answers as Heute (today.js), for the mode of the day: work on the
 // days of your work hours (prefs.schedule), private otherwise. Nothing goes out without a device
 // signed up, and on a day with nothing on, nothing goes out at all.
@@ -33,6 +34,7 @@ const TEXT = {
     allDay: 'ganztägig',
     tasks: (n, overdue) => `${n === 1 ? '1 Aufgabe' : `${n} Aufgaben`} fällig${overdue ? `, ${overdue} überfällig` : ''}`,
     birthday: (name, age) => `Geburtstag: ${name}${age ? ` (wird ${age})` : ''}`,
+    anniversary: (names, years, kind) => `${kind === 'married' ? 'Hochzeitstag' : 'Jahrestag'}: ${names} (${years} ${years === 1 ? 'Jahr' : 'Jahre'})`,
     plan: (title, time) => `Heute: ${title}${time ? ` um ${time}` : ''}`,
     quiet: 'Heute steht nichts an.',
   },
@@ -42,6 +44,7 @@ const TEXT = {
     allDay: 'all day',
     tasks: (n, overdue) => `${n === 1 ? '1 task' : `${n} tasks`} due${overdue ? `, ${overdue} overdue` : ''}`,
     birthday: (name, age) => `Birthday: ${name}${age ? ` (turns ${age})` : ''}`,
+    anniversary: (names, years, kind) => `${kind === 'married' ? 'Wedding anniversary' : 'Anniversary'}: ${names} (${years} ${years === 1 ? 'year' : 'years'})`,
     plan: (title, time) => `Today: ${title}${time ? ` at ${time}` : ''}`,
     quiet: 'Nothing on today.',
   },
@@ -70,8 +73,16 @@ export function morningMessage(sections, { today, lang = 'de', dateText = today 
   const due = (Number(todo?.today) || 0) + (Number(todo?.overdue) || 0);
   if (due) lines.push(T.tasks(due, Number(todo.overdue) || 0));
 
+  // Birthdays from Stammtisch (friends) and Stammbaum (family), someone in both once
   const stammtisch = data('stammtisch');
-  for (const b of (stammtisch?.birthdays || []).filter((b) => b.date === today)) lines.push(T.birthday(b.name, b.age));
+  const named = new Set();
+  for (const b of [...(stammtisch?.birthdays || []), ...(data('stammbaum')?.birthdays || [])].filter((b) => b.date === today)) {
+    const key = String(b.name).trim().toLowerCase();
+    if (named.has(key)) continue;
+    named.add(key);
+    lines.push(T.birthday(b.name, b.age));
+  }
+  for (const a of (data('stammbaum')?.anniversaries || []).filter((a) => a.date === today)) lines.push(T.anniversary(a.names, a.years, a.kind));
   for (const e of (stammtisch?.events || []).filter((e) => e.date === today)) lines.push(T.plan(e.title, e.time ? String(e.time).slice(0, 5) : ''));
 
   if (!lines.length) return null;
