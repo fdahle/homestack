@@ -6,7 +6,7 @@
  */
 
 import { shallowReactive, shallowRef } from 'vue';
-import { fetchChanges, saveEdits, uploadPhoto, uploadThumb } from '@source';
+import { fetchChanges, loadApps, loadPeople, replaceFamily, restoreVersion, saveEdits, uploadPhoto, uploadThumb } from '@source';
 import { photosWithoutThumb, readFamily } from '../data';
 import { makeThumb } from '../edit/photos';
 import { openEditor, openNewPerson, type EditorContext } from '../edit/editor';
@@ -98,11 +98,15 @@ export function familyTitle(): string {
 /** Stored when someone says they are none of the people in the file. */
 const NOBODY = '-';
 
-/** Who the captions are written for: whoever was chosen on this device, else the file's `me` line. */
+/**
+ * Who the captions are written for: whoever was chosen on this device, else whom the share
+ * link was made for, else the file's `me` line.
+ */
 export function viewer(): string | undefined {
   const chosen = readStored('stammbaum-me');
   if (chosen === NOBODY) return undefined;
   if (chosen && family.person(chosen)) return chosen;
+  if (source.viewer && family.person(source.viewer)) return source.viewer;
   return family.graph.me;
 }
 
@@ -148,6 +152,8 @@ export async function chooseViewer(): Promise<void> {
  */
 export function welcome(): void {
   if (readStored('stammbaum-me') !== null || readStored('stammbaum-asked') !== null) return;
+  // A link made for Tante Eva already knows who is looking.
+  if (source.viewer && family.person(source.viewer)) return;
   if (family.people().length < 2) return;
   writeStored('stammbaum-asked', 'yes');
   void chooseViewer();
@@ -185,7 +191,8 @@ export async function findRelation(): Promise<void> {
 // ---- routing --------------------------------------------------------------
 
 export type Route =
-  | { kind: 'tree' | 'dates' | 'stats' | 'missing' | 'file' | 'settings' }
+  | { kind: 'tree' | 'dates' | 'stats' | 'missing' | 'file' | 'settings' | 'history' }
+  | { kind: 'people'; filter: string }
   | { kind: 'up' | 'down' | 'person'; person: Person }
   | { kind: 'relation' | 'path'; a: Person; b: Person };
 
@@ -194,7 +201,8 @@ export const DATES_SPAN = 30;
 
 /**
  * `#/`, `#/p/klaus`, `#/up/klaus`, `#/down/klaus`, `#/r/jonas/jakob`,
- * `#/path/jonas/jakob`, `#/dates`, `#/file`, `#/settings`.
+ * `#/path/jonas/jakob`, `#/dates`, `#/file`, `#/settings`, `#/history`, `#/people` — or
+ * `#/people/<filter>`, everyone the numbers page counted (PeopleView.vue).
  */
 export function parseRoute(hash: string): Route | undefined {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -207,7 +215,14 @@ export function parseRoute(hash: string): Route | undefined {
   });
   const [kind] = parts;
   if (kind === undefined) return { kind: 'tree' };
-  if ((kind === 'dates' || kind === 'stats' || kind === 'missing' || kind === 'file' || kind === 'settings') && parts.length === 1) return { kind };
+  if ((kind === 'dates' || kind === 'stats' || kind === 'missing' || kind === 'file' || kind === 'settings' || kind === 'history') && parts.length === 1) return { kind };
+  if (kind === 'people' && parts.length <= 2) {
+    try {
+      return { kind, filter: decodeURIComponent(parts[1] ?? '') };
+    } catch {
+      return undefined;
+    }
+  }
   if (people.some((p) => !p)) return undefined;
   const [a, b] = people as Person[];
   if ((kind === 'p' || kind === 'up' || kind === 'down') && a && !b) {
@@ -338,10 +353,17 @@ export const treePage = shallowRef<TreeShown | undefined>();
  */
 export function show(route: Route): string {
   const title = enter(route);
-  // The settings page saves the tree one came from as a picture.
-  if (route.kind !== 'settings') lastTree = shownTree ? { overview: shownTree, title } : undefined;
+  // The settings page saves the tree one came from as a picture, and shows that page as a QR code.
+  if (route.kind !== 'settings') {
+    lastTree = shownTree ? { overview: shownTree, title } : undefined;
+    lastPage = location.href;
+  }
   return title;
 }
+
+/** The address of the page last on screen before the settings — what "Diese Seite teilen" shows. */
+let lastPage: string | undefined;
+export const pageBeforeSettings = (): string => lastPage ?? location.href.replace(/#.*$/, '#/');
 
 /** The tree last on screen and its title, for saving it as a picture. */
 let lastTree: { overview: OverviewView; title: string } | undefined;
@@ -378,6 +400,10 @@ function enter(route: Route): string {
       return `family.md — ${familyTitle()}`;
     case 'settings':
       return `${t().menu} — ${familyTitle()}`;
+    case 'history':
+      return `${t().history} — ${familyTitle()}`;
+    case 'people':
+      return `${t().everyone} — ${familyTitle()}`;
     case 'tree':
       if (family.people().length === 0) {
         // A family that does not exist yet starts with its first person.
@@ -575,6 +601,75 @@ function useSource(next: FamilySource): void {
   subtrees.clear();
   lastTree = undefined;
   refresh();
+}
+
+/** An earlier version put back (HistoryView.vue): on screen at once, like a save. */
+export async function restore(name: string): Promise<boolean> {
+  generation++;
+  try {
+    useSource(await restoreVersion(name));
+    toast(t().restored, 'success');
+    return true;
+  } catch (error) {
+    console.error(error);
+    toast(t().saveError);
+    return false;
+  }
+}
+
+/** A whole family in place of this one (a GEDCOM file); the old one stays in the history. */
+export async function replaceAll(markdown: string, message: string): Promise<boolean> {
+  generation++;
+  try {
+    useSource(await replaceFamily(markdown, message));
+    toast(t().saved, 'success');
+    return true;
+  } catch (error) {
+    console.error(error);
+    toast(t().saveError);
+    return false;
+  }
+}
+
+// ---- the other homestack apps: Fernweh's map, People's contacts --------------------
+
+/** The other apps the server knows (for the switcher), and People's contacts by name — asked once. */
+export const links = shallowReactive({
+  apps: [] as Array<{ id: string; url: string }>,
+  peopleUrl: null as string | null,
+  /** People's contact ids by name, folded (see fold). */
+  people: new Map<string, string | number>(),
+});
+let linksAsked = false;
+export function askLinks(): void {
+  if (linksAsked) return;
+  linksAsked = true;
+  void loadApps().then((apps) => (links.apps = apps));
+  // Only the owner, who may edit, has People; a share link is turned away there anyway.
+  if (source.editable) {
+    void loadPeople().then(({ url, people }) => {
+      links.peopleUrl = url;
+      links.people = new Map(people.map((p) => [fold(p.name), p.id]));
+    });
+  }
+}
+
+/** Case, accents and umlauts don't count: "Jürgen Müller" is "jurgen muller", as People's search has it. */
+export function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ').trim();
+}
+
+/** Fernweh's map with a place searched, when Fernweh is there. */
+export function mapLink(place: string): string | undefined {
+  const fernweh = links.apps.find((app) => app.id === 'fernweh');
+  return fernweh ? `${fernweh.url}/?q=${encodeURIComponent(place)}` : undefined;
+}
+
+/** The same person as a contact in People, by their full name. */
+export function peopleLink(person: Person): string | undefined {
+  if (!links.peopleUrl) return undefined;
+  const id = links.people.get(fold(person.name));
+  return id === undefined ? undefined : `${links.peopleUrl}/friend/${encodeURIComponent(String(id))}`;
 }
 
 /** Someone else may have saved while this tab was in the background. */

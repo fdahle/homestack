@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// The family's records as tiles: how many, how old, how long (#/stats).
+// The family's records as tiles: how many, how old, how long (#/stats). A tile about one person
+// opens them; one that counts people opens them on the people page (#/people/…, directory.ts),
+// and a tile listing places, countries or names opens each on its own.
 import { computed } from 'vue';
 import { countryLabel } from '../countries';
 import { t } from '../i18n';
@@ -13,9 +15,15 @@ interface Tile {
   label: string;
   value: string;
   detail?: string | undefined;
-  /** The tile links to them. */
-  person?: Person | undefined;
+  /** Where the tile leads: the person it names, or the people it counts. */
+  href?: string | undefined;
+  /** Several values, each its own link, in place of the detail (or of the value, with `inValue`). */
+  links?: Array<{ text: string; href: string }> | undefined;
+  inValue?: boolean;
 }
+
+const personHref = (person: Person | undefined) => (person ? `#/p/${encodeURIComponent(person.id)}` : undefined);
+const peopleHref = (filter: string) => `#/people/${encodeURIComponent(filter)}`;
 
 const words = computed(() => (state.version, t()));
 
@@ -24,10 +32,10 @@ const records = computed((): Tile[] => {
   const stats = familyStats(getFamily(), today());
   const w = t();
   const list: Tile[] = [];
-  const add = (label: string, value: string, detail?: string, person?: Person) => list.push({ label, value, detail, person });
+  const add = (label: string, value: string, detail?: string, person?: Person) => list.push({ label, value, detail, href: personHref(person) });
   const couple = (people: Person[]) => people.map(shortName).join(' & ');
 
-  add(w.statPeople, String(stats.people), w.statPeopleDetail(stats.living, stats.deceased));
+  list.push({ label: w.statPeople, value: String(stats.people), detail: w.statPeopleDetail(stats.living, stats.deceased), href: '#/people' });
   add(w.statGenerations, String(stats.generations));
   add(w.statCouples, String(stats.couples));
   if (stats.oldestLiving) {
@@ -51,13 +59,25 @@ const records = computed((): Tile[] => {
     else add(w.statMostChildren, w.childCount(count), w.couplesTied(couples.length));
   }
   // A tie names every winner: "Bauer, Keller, Schmitt — 6-mal".
-  if (stats.birthplace) add(w.statBirthplace, stats.birthplace.values.map((p) => placeName(p)).join(', '), w.times(stats.birthplace.count));
-  if (stats.birthCountries) add(w.statBirthCountries, String(stats.birthCountries.length), stats.birthCountries.map((c) => countryLabel(c)).join(', '));
-  if (stats.homeCountries) add(w.statHomeCountries, String(stats.homeCountries.length), stats.homeCountries.map((c) => countryLabel(c)).join(', '));
-  if (stats.surname) add(w.statSurname, stats.surname.values.join(', '), w.times(stats.surname.count));
+  const each = <T,>(values: T[], text: (value: T) => string, filter: (value: T) => string) =>
+    values.map((value) => ({ text: text(value), href: peopleHref(filter(value)) }));
+  if (stats.birthplace) {
+    const { values, count } = stats.birthplace;
+    list.push({ label: w.statBirthplace, value: '', detail: w.times(count), inValue: true, links: each(values, (p) => placeName(p), (p) => `birthplace:${p}`) });
+  }
+  if (stats.birthCountries) {
+    list.push({ label: w.statBirthCountries, value: String(stats.birthCountries.length), links: each(stats.birthCountries, (c) => countryLabel(c), (c) => `birthcountry:${c}`) });
+  }
+  if (stats.homeCountries) {
+    list.push({ label: w.statHomeCountries, value: String(stats.homeCountries.length), links: each(stats.homeCountries, (c) => countryLabel(c), (c) => `country:${c}`) });
+  }
+  if (stats.surname) {
+    const { values, count } = stats.surname;
+    list.push({ label: w.statSurname, value: '', detail: w.times(count), inValue: true, links: each(values, (name) => name, (name) => `surname:${name}`) });
+  }
   if (stats.birthMonth) {
-    const months = stats.birthMonth.values.map((m) => w.months[m - 1] ?? String(m));
-    add(w.statBirthMonth, months.join(', '), w.times(stats.birthMonth.count));
+    const { values, count } = stats.birthMonth;
+    list.push({ label: w.statBirthMonth, value: '', detail: w.times(count), inValue: true, links: each(values, (m) => w.months[m - 1] ?? String(m), (m) => `month:${m}`) });
   }
   return list;
 });
@@ -67,15 +87,17 @@ const records = computed((): Tile[] => {
   <article class="page-view">
     <h1 class="page-title">{{ words.stats }}</h1>
     <div class="records">
-      <component
-        :is="record.person ? 'a' : 'div'"
-        v-for="record in records"
-        :key="record.label"
-        class="record"
-        :href="record.person ? `#/p/${encodeURIComponent(record.person.id)}` : undefined"
-      >
+      <component :is="record.href ? 'a' : 'div'" v-for="record in records" :key="record.label" class="record" :href="record.href">
         <span class="record-label">{{ record.label }}</span>
-        <span class="record-value">{{ record.value }}</span>
+        <span :class="['record-value', { 'record-links': record.inValue }]">
+          <template v-if="record.inValue && record.links">
+            <template v-for="(link, index) in record.links" :key="link.href">{{ index ? ', ' : '' }}<a :href="link.href">{{ link.text }}</a></template>
+          </template>
+          <template v-else>{{ record.value }}</template>
+        </span>
+        <span v-if="record.links && !record.inValue" class="record-detail record-links">
+          <template v-for="(link, index) in record.links" :key="link.href">{{ index ? ', ' : '' }}<a :href="link.href">{{ link.text }}</a></template>
+        </span>
         <span v-if="record.detail" class="record-detail">{{ record.detail }}</span>
       </component>
     </div>

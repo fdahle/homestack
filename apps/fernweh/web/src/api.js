@@ -1,4 +1,9 @@
+import { ref } from 'vue'
 import { t } from './i18n.js'
+
+// True while the places shown are the copy the service worker kept for when there is no
+// connection (web/public/sw.js marks such answers); App.vue says so.
+export const offlineCopy = ref(false)
 
 // The server answers in English (its logs and tests read the same texts). The ones a person can
 // meet are shown in the app's language here; any other text passes through unchanged.
@@ -35,7 +40,7 @@ const SERVER_MESSAGES = {
   'filter is required': 'errors.filterRequired',
   'Password must be text and at most 72 bytes': 'errors.sharePasswordLong',
   'Expiry must be a date, or a date and time with a time zone': 'errors.badExpiry',
-  'The Stammtisch import is not set up': 'errors.stammtischOff',
+  'The People import is not set up': 'errors.stammtischOff',
   'Restore failed': 'errors.restoreFailed',
   'Unsupported backup file': 'errors.badBackup',
   'Could not save this marker': 'errors.markerNotSaved',
@@ -92,6 +97,8 @@ function proxyLoginExpired() {
 export async function apiFetch(url, { retryRateLimit = false, onRetry, ...options } = {}) {
   for (;;) {
     const response = await fetch(url, { redirect: 'manual', ...options })
+    if (response.headers?.get?.('X-Fernweh-Offline-Copy')) offlineCopy.value = true
+    else if (response.ok && /^\/api\/(markers|collections)$/.test(url)) offlineCopy.value = false
     if (response.type === 'opaqueredirect') {
       proxyLoginExpired()
       throw new Error(t('errors.proxyExpired'))

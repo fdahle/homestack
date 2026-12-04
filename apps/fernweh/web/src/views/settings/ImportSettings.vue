@@ -7,6 +7,8 @@ import { useCategoriesStore } from '../../stores/categories.js'
 import { useCollectionsStore } from '../../stores/collections.js'
 import { usePersonsStore } from '../../stores/persons.js'
 import { useImportExport } from '../../composables/useImportExport.js'
+import { useTrackImport } from '../../composables/useTrackImport.js'
+import { ref } from 'vue'
 import TopBar from '../../kit/components/TopBar.vue'
 import Icon from '../../kit/components/Icon.vue'
 
@@ -19,6 +21,17 @@ const {
   fileInput, importFile, importMarkers, importError, importStatus,
   importing, importProgress, importFailed, onFileSelected, doImport,
 } = useImportExport(useMarkersStore(), useCategoriesStore(), useCollectionsStore(), usePersonsStore())
+
+// A GPX or KML track as a new trip, shown on the map once it is there
+const trackInput = ref(null)
+const { importing: trackImporting, error: trackError, importTrack } = useTrackImport()
+async function onTrackSelected(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  const id = await importTrack(file)
+  if (id != null) map.showCollection(id)
+}
 
 // Leaving stops a running import (its requests end with the page)
 onBeforeRouteLeave(() => !(importing.value || restoring.value) || confirm(t('settings.leaveRunning')))
@@ -49,6 +62,16 @@ onBeforeRouteLeave(() => !(importing.value || restoring.value) || confirm(t('set
       <div class="row-buttons">
         <button class="btn small" @click="map.openPlacesImport()"><Icon name="pin" />{{ t('settings.placesButton') }}</button>
       </div>
+    </section>
+
+    <section class="card form">
+      <h2>{{ t('settings.track') }}</h2>
+      <p class="muted small">{{ t('settings.trackHint') }}</p>
+      <input ref="trackInput" type="file" accept=".gpx,.kml,.kmz" hidden @change="onTrackSelected" />
+      <div class="row-buttons">
+        <button class="btn small" :disabled="trackImporting" @click="trackInput.click()"><Icon name="route" />{{ trackImporting ? t('settings.trackRunning') : t('settings.trackButton') }}</button>
+      </div>
+      <p v-if="trackError" class="error small">{{ trackError }}</p>
     </section>
 
     <section class="card form">

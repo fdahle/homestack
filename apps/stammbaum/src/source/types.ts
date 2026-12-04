@@ -16,6 +16,8 @@ export interface FamilySource {
   stamp: { updated?: string; commit?: string };
   /** Whether whoever is looking may change the family. */
   editable: boolean;
+  /** Opened through a share link made for someone: whose eyes the captions start from. */
+  viewer?: string | undefined;
 }
 
 export interface Saved {

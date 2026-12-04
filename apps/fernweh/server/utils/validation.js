@@ -1,5 +1,5 @@
 import { validDate, validateDates, parseDate } from '../../shared/dates.js'
-import { validLatLng } from '../../shared/markers.js'
+import { OWN_PHOTO, validLatLng } from '../../shared/markers.js'
 
 export const SHARE_PASSWORD_MIN = 6
 
@@ -45,7 +45,7 @@ export function validateMarker(marker, only = null) {
   }
   if (check('color') && marker.color && !/^#[\da-f]{6}$/i.test(marker.color)) throw invalid('Color must be a six-digit hex color')
   for (const field of ['image_url', 'external_url']) {
-    if (check(field) && marker[field]) {
+    if (check(field) && marker[field] && !(field === 'image_url' && OWN_PHOTO.test(marker[field]))) {
       let url
       try { url = new URL(marker[field]) } catch { throw invalid(`${field} must be an HTTP(S) URL`) }
       if (!['http:', 'https:'].includes(url.protocol)) throw invalid(`${field} must be an HTTP(S) URL`)
@@ -73,6 +73,7 @@ export function normalizeLegacyMarker(marker, { dropInvalid = false } = {}) {
   for (const field of ['image_url', 'external_url']) {
     const value = marker[field]?.trim()
     if (!value) { if (marker[field] != null) marker[field] = null; continue }
+    if (field === 'image_url' && OWN_PHOTO.test(value)) continue
     const httpUrl = candidate => { try { return ['http:', 'https:'].includes(new URL(candidate).protocol) } catch { return false } }
     if (httpUrl(value)) continue
     fix(field, /^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(value) && httpUrl('https://' + value) ? 'https://' + value : null)

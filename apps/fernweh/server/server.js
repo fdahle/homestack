@@ -26,6 +26,9 @@ import publicShareRoutes from './routes/publicShare.js'
 import backupRoutes from './routes/backup.js'
 import linkRoutes from './routes/links.js'
 import stammtischRoutes from './routes/stammtisch.js'
+import photoRoutes from './routes/photos.js'
+import stammbaumRoutes from './routes/stammbaum.js'
+import { prunePhotos } from './utils/photos.js'
 import { scheduleStammtischSync } from './utils/stammtisch.js'
 import { proxySecret } from './middleware/auth.js'
 import { auth, users } from './accounts.js'
@@ -123,6 +126,8 @@ app.use('/api/public/share', publicShareRoutes)
 app.use('/api/backup', applyWriteLimiter, backupRoutes)
 app.use('/api/links', linkRoutes)
 app.use('/api/stammtisch', applyWriteLimiter, stammtischRoutes)
+app.use('/api/photos', applyWriteLimiter, photoRoutes)
+app.use('/api/stammbaum', stammbaumRoutes)
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }))
 // The same as every homestack app has, for Docker's health check
@@ -155,3 +160,7 @@ export const server = app.listen(PORT, () => {
   console.log(`Fernweh API running on http://localhost:${server.address().port}${proxySecret() ? ' (sign-in through the server’s login)' : ''}`)
 })
 scheduleStammtischSync()
+// Photos no place names any more go, a minute after the start and then once a day (utils/photos.js)
+const prune = () => { try { prunePhotos(db) } catch (err) { console.error('Removing unused photos failed:', err.message) } }
+setTimeout(prune, 60_000).unref()
+setInterval(prune, 86_400_000).unref()

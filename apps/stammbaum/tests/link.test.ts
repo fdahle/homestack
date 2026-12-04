@@ -11,7 +11,7 @@ const FAMILY = [
   '```family',
   'person anna  "Anna Berg"     born=1990-12-10 lives=Lindau photo=anna.jpg',
   'person ben   "Ben Berg"      born=1988-12-03',
-  'person carl  "Carl Müller"   born=1950-12-20 died=2020-01-01',
+  'person carl  "Carl Müller"   born=1950-12-20 died=2020-01-01 birthplace=Ulm note="secret"',
   'person dora  "Dora Straße"   born=1961-01-05 photo=dora.jpg',
   'person emil  "Emil Berg"     born=1987',
   'anna + ben married=2015-12-12',
@@ -103,6 +103,18 @@ describe('the link for Start and Termine', () => {
     for (const q of ['', 'a', 'x'.repeat(101)]) {
       expect(await ask(`/api/link/search?q=${q}`)).toEqual({ status: 400, body: { error: 'bad_query' } });
     }
+  });
+
+  it('places: everyone with a place for Fernweh, where they live or else were born, and nothing more', async () => {
+    const { status, body } = await ask('/api/link/places');
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      people: [
+        { id: 'anna', name: 'Anna Berg', place: 'Lindau', years: '*1990', path: '/#/p/anna' },
+        { id: 'carl', name: 'Carl Müller', place: 'Ulm', years: '1950–2020', path: '/#/p/carl' },
+      ],
+    });
+    expect(JSON.stringify(body)).not.toContain('secret');
   });
 
   it('only reads', async () => {

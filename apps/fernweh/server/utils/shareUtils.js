@@ -16,7 +16,7 @@ export function parseShareFilter(json) {
   } catch { return null }
 }
 
-// A person's home (their address marker, e.g. from the Stammtisch import) carries a friend's full
+// A person's home (their address marker, e.g. from the People import) carries a friend's full
 // name and address. "All markers", a category or a collection such as "Freunde" leave it out; it is
 // shared only when the link selects that person (not possible with "All markers"), or names the
 // marker itself. The parameter is the selected persons.

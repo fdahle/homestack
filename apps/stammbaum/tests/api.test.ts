@@ -583,3 +583,126 @@ describe('tidying photos/', () => {
     expect(await api.tidyPhotos()).toEqual([]);
   });
 });
+
+describe('the history page', () => {
+  async function fresh() {
+    const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-history-'));
+    folders.push(folder);
+    await writeFile(path.join(folder, 'family.md'), FILE);
+    const served = await serve({ dataDir: folder });
+    others.push(served.server);
+    return { folder, at: served.base };
+  }
+  const as = (init: RequestInit = {}) => ({ ...init, headers: { 'Remote-User': 'anna', ...init.headers } });
+
+  it('lists the earlier versions and the log, newest first, shows one, and puts it back', async () => {
+    const { folder, at } = await fresh();
+    expect(await (await fetch(`${at}/api/history`, as())).json()).toEqual({ versions: [], log: [] });
+    const changed = FILE.replace('born=1950', 'born=1951');
+    expect((await edit({ edits: [{ kind: 'person', id: 'anna', set: { born: '1951' } }], message: 'Anna: Angaben geändert' }, {}, at)).status).toBe(200);
+    const history = await (await fetch(`${at}/api/history`, as())).json();
+    expect(history.versions).toHaveLength(1);
+    expect(history.versions[0].name).toMatch(/^family-.*Z\.md$/);
+    expect(history.log).toMatchObject([{ user: 'anna', message: 'Anna: Angaben geändert' }]);
+    const { name } = history.versions[0];
+    expect(await (await fetch(`${at}/api/history/${name}`, as())).json()).toEqual({ name, markdown: FILE });
+    expect((await fetch(`${at}/api/history/..%2Ffamily.md`, as())).status).toBe(404);
+    expect(await readFile(path.join(folder, 'family.md'), 'utf8')).toBe(changed);
+
+    // Only from the app, only for an editor
+    expect((await fetch(`${at}/api/history/${name}/restore`, as({ method: 'POST' }))).status).toBe(403);
+    expect((await fetch(`${at}/api/history/${name}/restore`, { method: 'POST', headers: { 'X-Stammbaum': 'edit', 'Remote-User': 'cousin' } })).status).toBe(403);
+    const back = await fetch(`${at}/api/history/${name}/restore`, as({ method: 'POST', headers: { 'X-Stammbaum': 'edit' } }));
+    expect(back.status).toBe(200);
+    expect((await back.json()).family.markdown).toBe(FILE);
+    expect(await readFile(path.join(folder, 'family.md'), 'utf8')).toBe(FILE);
+    // What was there before putting it back went into the history too: it can be undone.
+    const after = await (await fetch(`${at}/api/history`, as())).json();
+    expect(after.versions).toHaveLength(2);
+    expect(after.log[0].message).toMatch(/^Version vom \d{4}-\d{2}-\d{2} \d{2}:\d{2} zurückgeholt$/);
+  });
+
+  it('takes a whole family from the app (GEDCOM), keeping the old one', async () => {
+    const { folder, at } = await fresh();
+    const post = (body: unknown, headers: Record<string, string> = { 'X-Stammbaum': 'edit' }) =>
+      fetch(`${at}/api/import`, as({ method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }));
+    expect((await post({ markdown: 'x' }, {})).status).toBe(403);
+    expect((await post({ markdown: '  ' })).status).toBe(400);
+    const other = '# Neu\n\n```family\nperson zoe "Zoe"\n```\n';
+    expect((await post({ markdown: other, message: 'GEDCOM eingelesen: neu.ged' })).status).toBe(200);
+    expect(await readFile(path.join(folder, 'family.md'), 'utf8')).toBe(other);
+    const history = await (await fetch(`${at}/api/history`, as())).json();
+    expect(history.log[0]).toMatchObject({ user: 'anna', message: 'GEDCOM eingelesen: neu.ged' });
+    expect(await (await fetch(`${at}/api/history/${history.versions[0].name}`, as())).json()).toMatchObject({ markdown: FILE });
+  });
+});
+
+describe('the calendar feed', () => {
+  it('has a secret address, made on asking, renewed from the app only; a wrong one gets a 404', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-ics-'));
+    folders.push(folder);
+    await writeFile(path.join(folder, 'family.md'), '```family\nperson anna "Anna Berg" born=1990-12-10\n```\n');
+    const { server: own, base: at } = await serve({ dataDir: folder, loginRequired: true, users: ['anna'] });
+    others.push(own);
+    expect((await fetch(`${at}/api/calendar`)).status).toBe(401);
+    const { path: feed } = await (await fetch(`${at}/api/calendar`, { headers: { 'Remote-User': 'anna' } })).json();
+    expect(feed).toMatch(/^ics\/[A-Za-z0-9_-]{32}\.ics$/);
+    expect((await (await fetch(`${at}/api/calendar`, { headers: { 'Remote-User': 'anna' } })).json()).path).toBe(feed);
+    // Without a login: calendar apps have none
+    const calendar = await fetch(`${at}/${feed}`);
+    expect(calendar.status).toBe(200);
+    expect(calendar.headers.get('content-type')).toBe('text/calendar; charset=utf-8');
+    expect(await calendar.text()).toContain('SUMMARY:Anna Berg wird');
+    expect((await fetch(`${at}/ics/${'x'.repeat(32)}.ics`)).status).toBe(404);
+
+    expect((await fetch(`${at}/api/calendar`, { method: 'POST', headers: { 'Remote-User': 'anna' } })).status).toBe(403);
+    const renewed = await (await fetch(`${at}/api/calendar`, { method: 'POST', headers: { 'Remote-User': 'anna', 'X-Stammbaum': 'edit' } })).json();
+    expect(renewed.path).not.toBe(feed);
+    expect((await fetch(`${at}/${feed}`)).status).toBe(404);
+  });
+});
+
+describe('share links that end, are for someone, and leave things out', () => {
+  it('leaves out notes and causes of death, opens with the viewer, and stops after its last day', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-share-options-'));
+    folders.push(folder);
+    const family = '```family\nperson anna "Anna Berg" note="nur für uns" died=2020 deathcause=Krebs\nperson ben "Ben Berg" note=privat\n```\n';
+    await writeFile(path.join(folder, 'family.md'), family);
+    const { server: own, base: at } = await serve({ dataDir: folder, editors: [] });
+    others.push(own);
+    const make = (body: unknown) =>
+      fetch(`${at}/api/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Stammbaum': 'edit', 'Remote-User': 'anna' }, body: JSON.stringify(body) });
+    expect((await make({ label: 'x', expires: '2026-02-30' })).status).toBe(400);
+    expect((await make({ label: 'x', viewer: 5 })).status).toBe(400);
+
+    const { share } = await (await make({ label: 'Tante Eva', viewer: 'ben', hideNotes: true, hideCauses: true, expires: '2999-12-31' })).json();
+    expect(share).toMatchObject({ label: 'Tante Eva', viewer: 'ben', hideNotes: true, hideCauses: true, expires: '2999-12-31' });
+    expect(share.token).toBeUndefined();
+    const shown = await (await fetch(`${at}/${share.path}api/family`)).json();
+    expect(shown.share).toEqual({ viewer: 'ben' });
+    expect(shown.editable).toBe(false);
+    expect(shown.markdown).toBe('```family\nperson anna "Anna Berg" died=2020\nperson ben "Ben Berg"\n```\n');
+    // The family itself keeps them
+    expect(await readFile(path.join(folder, 'family.md'), 'utf8')).toBe(family);
+
+    const plain = (await (await make({ label: 'alles' })).json()).share;
+    expect((await (await fetch(`${at}/${plain.path}api/family`)).json()).markdown).toBe(family);
+
+    const over = (await (await make({ label: 'gestern', expires: '2000-01-01' })).json()).share;
+    expect((await fetch(`${at}/${over.path}api/family`)).status).toBe(404);
+    expect((await fetch(`${at}/${over.path}`)).status).toBe(404);
+  });
+});
+
+describe('People, for "In People öffnen"', () => {
+  it('answers what people.ts found, or an empty list without it', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-people-'));
+    folders.push(folder);
+    await writeFile(path.join(folder, 'family.md'), FILE);
+    const { server: without, base: plain } = await serve({ dataDir: folder });
+    const { server: linked, base: at } = await serve({ dataDir: folder, people: async () => ({ url: 'https://people.example.org', people: [{ id: 7, name: 'Anna Berg' }] }) });
+    others.push(without, linked);
+    expect(await (await fetch(`${plain}/api/people`)).json()).toEqual({ url: null, people: [] });
+    expect(await (await fetch(`${at}/api/people`)).json()).toEqual({ url: 'https://people.example.org', people: [{ id: 7, name: 'Anna Berg' }] });
+  });
+});

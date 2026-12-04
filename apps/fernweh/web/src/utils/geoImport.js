@@ -314,3 +314,98 @@ export async function readKmz(buffer) {
   if (entry.method !== 8) throw new Error(t('import.kmzCompression'))
   return new TextDecoder().decode(await inflateRaw(data, MAX_KMZ_BYTES))
 }
+
+// ── Tracks (a walk, hike or drive recorded or planned elsewhere) ──────────────
+
+// Every element below `el` (in document order) with that local name
+function descendants(el, name, out = []) {
+  for (const c of el.children) {
+    if (c.localName === name) out.push(c)
+    descendants(c, name, out)
+  }
+  return out
+}
+
+// The line of a GPX or KML file, for a trip: GPX tracks (all their segments, one after the other),
+// else its routes; KML LineStrings and gx:Tracks. → { name, points: [{ lat, lng }], date: 'YYYY-MM-DD' | null }.
+// Throws when the file has no line of at least two points.
+export function parseTrack(text, fileName = '', { DOMParser: DOMParserImpl = globalThis.DOMParser } = {}) {
+  const format = detectFormat(fileName, text)
+  if (format !== 'gpx' && format !== 'kml') throw new Error(t('import.trackFormat'))
+  const root = parseXml(text, DOMParserImpl)
+  const points = []
+  let name = null
+  let time = null
+  if (format === 'gpx') {
+    const tracks = descendants(root, 'trk')
+    const lines = tracks.length ? tracks : descendants(root, 'rte')
+    for (const line of lines) {
+      name ??= clean(kidText(line, 'name'))
+      for (const p of [...descendants(line, 'trkpt'), ...descendants(line, 'rtept')]) {
+        const c = point(p.getAttribute('lat'), p.getAttribute('lon'))
+        if (c) points.push(c)
+        time ??= kidText(p, 'time')
+      }
+    }
+    name ??= clean(kidText(kid(root, 'metadata') ?? root, 'name'))
+  } else {
+    for (const placemark of descendants(root, 'Placemark')) {
+      const lines = descendants(placemark, 'LineString')
+      const tracks = descendants(placemark, 'Track')
+      if (!lines.length && !tracks.length) continue
+      name ??= clean(kidText(placemark, 'name'))
+      for (const line of lines) {
+        for (const tuple of String(kidText(line, 'coordinates') ?? '').trim().split(/\s+/)) {
+          const [lng, lat] = tuple.split(',')
+          const c = lat != null ? point(lat, lng) : null
+          if (c) points.push(c)
+        }
+      }
+      for (const track of tracks) {
+        time ??= kidText(track, 'when')
+        for (const coord of kids(track, 'coord')) {
+          const [lng, lat] = coord.textContent.trim().split(/\s+/)
+          const c = point(lat, lng)
+          if (c) points.push(c)
+        }
+      }
+    }
+    name ??= clean(kidText(kid(root, 'Document') ?? root, 'name'))
+  }
+  if (points.length < 2) throw new Error(t('import.noTrack'))
+  const date = /^\d{4}-\d{2}-\d{2}/.exec(String(time ?? '').trim())?.[0] ?? null
+  return { name: name || fileName.replace(/\.[^.]+$/, '') || null, points, date }
+}
+
+// At most `max` points of a line, keeping its shape (Douglas–Peucker, with the tolerance raised
+// until few enough are left); the first and last point always stay.
+export function simplifyTrack(points, max = 100) {
+  if (points.length <= max) return points
+  const k = Math.cos((points[0].lat * Math.PI) / 180)
+  const dist = (p, a, b) => {
+    const dx = (b.lng - a.lng) * k, dy = b.lat - a.lat
+    const px = (p.lng - a.lng) * k, py = p.lat - a.lat
+    const len = dx * dx + dy * dy
+    const s = len ? Math.max(0, Math.min(1, (px * dx + py * dy) / len)) : 0
+    return Math.hypot(px - s * dx, py - s * dy)
+  }
+  const keep = (tolerance) => {
+    const kept = new Uint8Array(points.length)
+    kept[0] = kept[points.length - 1] = 1
+    const stack = [[0, points.length - 1]]
+    while (stack.length) {
+      const [from, to] = stack.pop()
+      let best = -1, bestDist = tolerance
+      for (let i = from + 1; i < to; i++) {
+        const d = dist(points[i], points[from], points[to])
+        if (d > bestDist) { best = i; bestDist = d }
+      }
+      if (best > 0) { kept[best] = 1; stack.push([from, best], [best, to]) }
+    }
+    return points.filter((_, i) => kept[i])
+  }
+  let tolerance = 0.00001
+  let result = keep(tolerance)
+  while (result.length > max) result = keep((tolerance *= 1.5))
+  return result
+}

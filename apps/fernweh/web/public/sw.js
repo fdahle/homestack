@@ -3,8 +3,16 @@
 // - Hashed build assets: cache first (their URLs change on every build); assets of older builds
 //   are pruned whenever a new index.html arrives.
 // - Icons and manifest: stale-while-revalidate, so a changed icon shows up on the next visit.
-// - API calls, map tiles and other sites: never cached here.
+// - Your places, categories, collections, persons and trip legs (GET /api/markers and the like):
+//   network first, the last answer kept for when there is no connection, marked with
+//   X-Fernweh-Offline-Copy so the app can say it shows a saved copy. Your own photos (/api/photos/…,
+//   a new name for every picture): cache first. Signing out deletes this copy (stores/auth.js), and
+//   so does a 401 or 403 from the server. Changes need the connection.
+// - Other API calls, map tiles and other sites: never cached here.
 const CACHE = 'fernweh-v2'
+const DATA = 'fernweh-data' // read by stores/auth.js too
+const DATA_PATHS = /^\/api\/(markers|categories|collections|persons|collections\/\d+\/segments)$/
+const PHOTO_PATH = /^\/api\/photos\/[\w-]+\.(jpg|png|webp)$/
 const STATIC = ['/manifest.webmanifest', '/theme-init.js', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-180.png', '/icon-maskable-512.png']
 
 self.addEventListener('install', (event) => {
@@ -14,7 +22,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== DATA).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   )
 })
@@ -38,10 +46,42 @@ async function updateShell(response) {
   }
 }
 
+// Network first; without a connection the saved copy, marked as one
+async function dataFirst(request) {
+  try {
+    const response = await fetch(request)
+    if (response.ok) {
+      const copy = response.clone()
+      caches.open(DATA).then((cache) => cache.put(request, copy)).catch(() => {})
+    } else if (response.status === 401 || response.status === 403) {
+      await caches.delete(DATA)
+    }
+    return response
+  } catch (err) {
+    const cached = await (await caches.open(DATA)).match(request)
+    if (!cached) throw err
+    const headers = new Headers(cached.headers)
+    headers.set('X-Fernweh-Offline-Copy', '1')
+    return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers })
+  }
+}
+
+async function photoFirst(request) {
+  const cache = await caches.open(DATA)
+  const cached = await cache.match(request)
+  if (cached) return cached
+  const response = await fetch(request)
+  if (response.ok) await cache.put(request, response.clone())
+  return response
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   const url = new URL(request.url)
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return
+  if (DATA_PATHS.test(url.pathname)) { event.respondWith(dataFirst(request)); return }
+  if (PHOTO_PATH.test(url.pathname)) { event.respondWith(photoFirst(request)); return }
+  if (url.pathname.startsWith('/api/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(

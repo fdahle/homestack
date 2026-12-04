@@ -23,11 +23,16 @@ services:
       - AUTH_PROXY_SECRET=${AUTH_PROXY_SECRET:-}
       # Only these homestack logins (comma-separated) may use it; * for whoever Authelia lets through, empty for nobody
       - AUTH_PROXY_USERS=${AUTH_PROXY_USERS:-}
-      # Friends and their addresses from Stammtisch; off while STAMMTISCH_URL or STAMMTISCH_LINK_TOKEN is empty (README.md)
-      - STAMMTISCH_URL=${STAMMTISCH_URL:-}
-      - STAMMTISCH_LINK_TOKEN=${STAMMTISCH_LINK_TOKEN:-}
-      - STAMMTISCH_PUBLIC_URL=${STAMMTISCH_PUBLIC_URL:-}
-      - STAMMTISCH_SYNC_HOURS=${STAMMTISCH_SYNC_HOURS:-6}
+      # Contacts and their addresses from People; off while PEOPLE_URL or PEOPLE_LINK_TOKEN is empty (README.md).
+      # A .env from before the rename still has STAMMTISCH_*: those count where PEOPLE_* is empty.
+      - PEOPLE_URL=${PEOPLE_URL:-${STAMMTISCH_URL:-}}
+      - PEOPLE_LINK_TOKEN=${PEOPLE_LINK_TOKEN:-${STAMMTISCH_LINK_TOKEN:-}}
+      - PEOPLE_PUBLIC_URL=${PEOPLE_PUBLIC_URL:-${STAMMTISCH_PUBLIC_URL:-}}
+      - PEOPLE_SYNC_HOURS=${PEOPLE_SYNC_HOURS:-${STAMMTISCH_SYNC_HOURS:-6}}
+      # Relatives from Stammbaum as a layer on the map (README.md); with HOMESTACK_LINK_SECRET not needed
+      - STAMMBAUM_URL=${STAMMBAUM_URL:-}
+      - STAMMBAUM_LINK_TOKEN=${STAMMBAUM_LINK_TOKEN:-}
+      - STAMMBAUM_PUBLIC_URL=${STAMMBAUM_PUBLIC_URL:-}
       - TZ=${TZ:-Europe/Berlin}
     init: true
     # Hardening: the server (Node, as the user node) needs no Linux capabilities and can't gain

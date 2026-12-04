@@ -58,7 +58,7 @@ export function proxyUsers(env: NodeJS.ProcessEnv): string[] {
 }
 
 /** The homestack apps there are, as kit/server/links.js knows them. */
-const APP_IDS = ['backlog', 'checkpoint', 'fernweh', 'notizbuch', 'puls', 'regal', 'stammbaum', 'stammtisch', 'stapel', 'start', 'todo', 'watchlist'];
+const APP_IDS = ['backlog', 'checkpoint', 'fernweh', 'notizbuch', 'people', 'puls', 'regal', 'stammbaum', 'stapel', 'start', 'termine', 'todo', 'watchlist'];
 
 /**
  * The other homestack apps for the app switcher, from HOMESTACK_APPS in homestack.env
@@ -91,4 +91,13 @@ export function megabytes(value: string | undefined, fallback: number): number |
   if (text === '') return fallback * 1024 * 1024;
   const number = Number(text);
   return Number.isFinite(number) && number > 0 ? Math.round(number * 1024 * 1024) : undefined;
+}
+
+/**
+ * The apps with Fernweh at FERNWEH_URL, when that is set: places on a person's page link to
+ * its map. Without it, Fernweh's address in HOMESTACK_APPS, if it is there.
+ */
+export function withFernweh(apps: Array<{ id: string; url: string }>, value: string | undefined): Array<{ id: string; url: string }> {
+  const [fernweh] = homestackApps(value ? `fernweh=${value.trim()}` : '');
+  return fernweh ? [...apps.filter((app) => app.id !== 'fernweh'), fernweh] : apps;
 }

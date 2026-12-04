@@ -24,6 +24,13 @@ access_control:
         - '^/share/'
       policy: bypass
 
+    # The birthday calendar: calendar apps fetch ics/<token>.ics on their own, without a login.
+    # The server checks the secret address (calendar.json) and answers nothing else below ics/.
+    - domain: family.fdahle.de
+      resources:
+        - '^/ics/'
+      policy: bypass
+
     # Only you.
     - domain: family.fdahle.de
       policy: two_factor

@@ -16,7 +16,13 @@ enhancement. Three screens, one markdown file:
 - **Geburtstage & Jahrestage** — the birthdays and anniversaries of the next
   30 days (`#/dates`), to check before walking in.
 - **Familie in Zahlen** — how many, how many generations, the oldest and the
-  youngest, the longest marriage, the most common surname (`#/stats`).
+  youngest, the longest marriage, the most common surname (`#/stats`). Each tile
+  opens what it counts: the person, or the people on the next page.
+- **Personen** — everyone as a list, by surname (`#/people`): narrowed by what is
+  typed, by the living or the dead, or by a tile of the numbers — the Bauers, everyone
+  born in Köln, in April, living in Portugal (`#/people/surname:Bauer`).
+- **Verlauf** — who changed what, and every earlier version of the file to compare
+  with today's and put back (`#/history`; see [Editing in the app](#editing-in-the-app)).
 - **Was fehlt noch?** — a checklist for whoever keeps the file (`#/missing`):
   the file's warnings, and everyone without a date of birth, a `sex=`, a photo,
   or a link to the rest of the family, each with the line to edit. Something
@@ -31,7 +37,7 @@ network — and the single file mailed around leaves the entry out, since a
 Everyone is captioned with what they are to whoever is looking — *Tante*,
 *Cousine 2. Grades* — and search finds people by name, place, job, year of
 birth or by that relation ("tante", "cousin"); "mueller" and "strasse" find
-*Müller* and *Straße*. The app speaks German and English; the settings switch
+*Müller* and *Straße*; `/` jumps to the search from anywhere. The app speaks German and English; the settings switch
 between them. They also save the tree last on screen as a PNG or SVG, with the
 family's name on top and always in light colours — for a poster, or to send
 around.
@@ -92,7 +98,9 @@ is logged in.
 | `STAMMBAUM_READONLY=1` | Nobody may edit (`true`, `yes`, `on` say the same) |
 | `STAMMBAUM_MAX_PHOTOS_MB=2048` | How much `photos/` may hold; an upload past it is turned away with a message in the app |
 | `AUTH_PROXY_SECRET` | A long random value the proxy sends along as `X-Auth-Proxy-Secret`, as in the other homestack apps (the old names `STAMMBAUM_PROXY_SECRET` and `X-Stammbaum-Proxy` still work, for now) (see [`deploy/`](deploy/)) — `openssl rand -hex 32`. The server answers nobody else, not even another program on the host. Required: the container does not start without it |
-| `LINK_TOKEN` | Tokens [Start](../start/) and [Termine](../termine/) ask with — see [In Start and Termine](#in-start-and-termine). Not needed with `HOMESTACK_LINK_SECRET` in `homestack.env` |
+| `LINK_TOKEN` | Tokens [Start](../start/), [Termine](../termine/) and [Fernweh](../fernweh/) ask with — see [With the other apps](#with-the-other-apps). Not needed with `HOMESTACK_LINK_SECRET` in `homestack.env` |
+| `FERNWEH_URL` | Fernweh's address, for *Auf der Karte* on a person's places. Empty: Fernweh's in `HOMESTACK_APPS` |
+| `PEOPLE_URL`, `PEOPLE_LINK_TOKEN`, `PEOPLE_PUBLIC_URL` | [People](../people/), for *In People öffnen* — see [With the other apps](#with-the-other-apps). Empty: People in `HOMESTACK_APPS` with `HOMESTACK_LINK_SECRET` |
 | `STAMMBAUM_UID`, `STAMMBAUM_GID` | Whose files the server writes (1000:1000) — make them yours, so `data/` stays yours to edit and back up |
 
 Put them into `.env` next to `docker-compose.yml` ([`.env.example`](.env.example) has
@@ -112,12 +120,18 @@ the tree, the people and their photos, the dates and numbers, and "Wer bist du?"
 captions fit whoever is looking. Nothing can be changed through it. Whoever has a link can
 pass it on, so delete it once it's done its job: from then on it leads nowhere.
 
+A link can also be made to end on its own (*Gültig bis*: after that day it leads nowhere, and
+the list says *abgelaufen*), to open as seen by the one it is for (*Für wen?* — Tante Eva sees
+everyone captioned from her side, without being asked who she is), and to leave out the notes
+or the causes of death. Those are taken out of the family before it leaves the server, so they
+are not in the file the link can show either.
+
 The links live in `data/shares.json` (backed up with the rest of `data/`), and
 `history/changes.log` notes each one made or deleted. A link is `share/<token>/` below the
 app's address; behind Authelia it needs a bypass rule for `^/share/`
 ([`deploy/authelia.yml`](deploy/authelia.yml)), and the server itself checks the token.
 
-## In Start and Termine
+## With the other apps
 
 Where the other homestack apps run too, Stammbaum's dates and people show up there, without
 the family being entered twice:
@@ -127,10 +141,18 @@ the family being entered twice:
   (`GET /api/link/search?q=`), by the same rules as the app's own search.
 - **[Termine](../termine/)** shows the birthdays and anniversaries in its calendar
   (`GET /api/link/calendar?from=&to=`).
+- **[Fernweh](../fernweh/)** can put relatives on its map (`GET /api/link/places`): their
+  names, the years they lived and one place — where they live or lived, else where they were born.
 
 Each row opens the person here. Only names, the day, the age they turn or the years together,
 where someone lives and their small photo leave Stammbaum this way — no birth dates, notes or
-anything else of the file. The shapes are described in [`server/link.ts`](server/link.ts).
+anything else of the file.
+
+The other way round, a person's page links out: each of their places opens on **Fernweh**'s
+map (*Auf der Karte*, `?q=<place>`), and a relative who is a contact in **[People](../people/)**
+under the same full name (case and accents don't matter) gets *In People öffnen*. For that the
+server asks People's `GET /api/link/people` — names and ids only reach the page, and the answer
+is kept five minutes. Both links show only for the owner, and only when the address is known. The shapes are described in [`server/link.ts`](server/link.ts).
 
 These questions come from container to container over the shared Docker network, never
 through nginx or Authelia (the nginx example answers `api/link/` with a 404 from outside), so
@@ -218,8 +240,28 @@ versions out:
 2026-10-14T11:40:31.535Z	jonas	Lea Bauer als Kind von Jonas & Sara eingetragen
 ```
 
-To undo anything, copy an earlier file from `history/` back over `family.md`.
-Backing up `data/` backs up its history with it.
+To undo anything, the settings' **Verlauf** lists the changes and the earlier versions: each
+can be compared with the file as it is now — what was taken out in red, what is new in green —
+and put back. Putting one back is a save like any other, so the version it replaces goes into
+`history/` too and can be put back in turn. Copying a file from `history/` over `family.md`
+by hand works as well. Backing up `data/` backs up its history with it.
+
+**GEDCOM**, the file every genealogy program reads and writes (Gramps, MyHeritage, Ancestry),
+goes both ways under *Austausch* in the settings: *Als GEDCOM speichern* gives the whole family
+as `stammbaum.ged` (the single file can do that too), and *GEDCOM einlesen* replaces the family
+with one from such a file — after asking, and with the old one kept in the history. What both
+know goes across: names, nicknames and maiden names, sex, birth and death with date, place and
+cause, job, where someone lives, notes, partnerships with their wedding, divorce, start or end,
+and children. Photos, countries and whatever a program keeps of its own stay behind.
+
+**Birthdays in a calendar app**: *Geburtstage im Kalender* gives a secret address
+(`ics/<token>.ics`) to subscribe to — the birthdays of the living and the anniversaries of
+lasting couples, from the start of last year to the end of next, each saying the age they turn.
+*Mit Erinnerung am Vortag* adds a reminder at 9 o'clock the day before, for calendars that take
+reminders from a subscription (Apple's do); that is the reminder Stammbaum has, rather than push
+messages of its own. *Neue Kalender-Adresse* makes a new one, and the old stops working. Behind
+Authelia the address needs the bypass rule for `^/ics/` ([`deploy/authelia.yml`](deploy/authelia.yml));
+the server itself checks the secret (`data/calendar.json`).
 
 When two relatives edit at once, both changes land as long as they are about
 different things. If both change the same field, the second one is told that

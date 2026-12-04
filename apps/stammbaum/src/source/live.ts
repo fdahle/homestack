@@ -1,5 +1,5 @@
 import type { Edit } from '../parser/write';
-import type { FamilyPayload, ShareInfo } from '../../server/api';
+import type { FamilyPayload, HistoryEntry, HistoryVersion, PeopleLinks, ShareInfo, ShareOptions } from '../../server/api';
 import { PhotosFull, SaveConflict, UnsupportedImage, type FamilySource, type Saved } from './types';
 
 /** Relative to the page, so the app also works below a sub-path. */
@@ -38,6 +38,7 @@ function toSource(payload: FamilyPayload): FamilySource {
     version: payload.version,
     stamp: payload.updated ? { updated: payload.updated } : {},
     editable: payload.editable,
+    viewer: payload.share?.viewer,
   };
 }
 
@@ -147,11 +148,11 @@ export async function listShares(): Promise<ShareInfo[]> {
   return ((await response.json()) as { shares: ShareInfo[] }).shares;
 }
 
-export async function createShare(label: string): Promise<ShareInfo> {
+export async function createShare(label: string, options: ShareOptions = {}): Promise<ShareInfo> {
   const response = await call('api/shares', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Stammbaum': 'edit' },
-    body: JSON.stringify({ label }),
+    body: JSON.stringify({ label, ...options }),
   });
   if (!response.ok) throw new Error(`api/shares: ${response.status}`);
   return ((await response.json()) as { share: ShareInfo }).share;
@@ -160,4 +161,58 @@ export async function createShare(label: string): Promise<ShareInfo> {
 export async function deleteShare(id: string): Promise<void> {
   const response = await call(`api/shares/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'X-Stammbaum': 'edit' } });
   if (!response.ok && response.status !== 404) throw new Error(`api/shares: ${response.status}`);
+}
+
+// --- the history: earlier versions of family.md, and who changed what ---
+
+export async function loadHistory(): Promise<{ versions: HistoryVersion[]; log: HistoryEntry[] }> {
+  const response = await call('api/history', { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`api/history: ${response.status}`);
+  return (await response.json()) as { versions: HistoryVersion[]; log: HistoryEntry[] };
+}
+
+export async function loadVersion(name: string): Promise<string> {
+  const response = await call(`api/history/${encodeURIComponent(name)}`, { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`api/history: ${response.status}`);
+  return ((await response.json()) as { markdown: string }).markdown;
+}
+
+/** Puts an earlier version back; the family as it is now goes into the history first. */
+export async function restoreVersion(name: string): Promise<FamilySource> {
+  saves++;
+  const response = await call(`api/history/${encodeURIComponent(name)}/restore`, { method: 'POST', headers: { 'X-Stammbaum': 'edit' } });
+  const body = (await response.json().catch(() => ({}))) as { family?: FamilyPayload; error?: string };
+  if (!response.ok || !body.family) throw new Error(body.error ?? `api/history: ${response.status}`);
+  etag = null;
+  return toSource(body.family);
+}
+
+/** A whole family.md in place of the one there is — a GEDCOM file brought in; the old one goes into the history. */
+export async function replaceFamily(markdown: string, message: string): Promise<FamilySource> {
+  saves++;
+  const response = await call('api/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Stammbaum': 'edit' },
+    body: JSON.stringify({ markdown, message }),
+  });
+  const body = (await response.json().catch(() => ({}))) as { family?: FamilyPayload; error?: string };
+  if (!response.ok || !body.family) throw new Error(body.error ?? `api/import: ${response.status}`);
+  etag = null;
+  return toSource(body.family);
+}
+
+// --- the calendar feed, and People ---
+
+/** The feed's secret address, absolute; `renew` makes a new one and the old one stops working. */
+export async function calendarUrl(renew = false): Promise<string> {
+  const response = await call('api/calendar', renew ? { method: 'POST', headers: { 'X-Stammbaum': 'edit' } } : { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`api/calendar: ${response.status}`);
+  return url(((await response.json()) as { path: string }).path);
+}
+
+/** People's address and its contacts' names — none when People isn't linked. */
+export async function loadPeople(): Promise<PeopleLinks> {
+  const response = await call('api/people', { cache: 'no-cache' }).catch(() => undefined);
+  if (!response?.ok) return { url: null, people: [] };
+  return (await response.json()) as PeopleLinks;
 }

@@ -75,6 +75,7 @@ export const useAuthStore = defineStore('auth', {
         // must not send the user to a login page that cannot work either; the view's own
         // requests show what failed, and a real 401 there still redirects.
         if (err.status === 401) {
+          globalThis.caches?.delete('fernweh-data').catch(() => {})
           this.isAuthenticated = false
           this.offline = false
           return false
@@ -100,6 +101,8 @@ export const useAuthStore = defineStore('auth', {
     // The kit's sign-out ends the sessions on every device
     async logout() {
       await send('/api/logout', 'POST')
+      // The copy of your places kept for offline use (web/public/sw.js) goes too
+      await globalThis.caches?.delete('fernweh-data').catch(() => {})
       this.isAuthenticated = false
       this._sessionChecked = false
       this.user = null

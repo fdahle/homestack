@@ -20,8 +20,11 @@ const router = createRouter({
             { path: 'map-style', component: () => import('../views/settings/StyleSettings.vue') },
             { path: 'nearby', component: () => import('../views/settings/NearbySettings.vue') },
             { path: 'trash', component: () => import('../views/settings/TrashSettings.vue') },
+            { path: 'duplicates', component: () => import('../views/settings/DuplicatesSettings.vue') },
             { path: 'routing', component: () => import('../views/settings/RoutingSettings.vue') },
-            { path: 'stammtisch', component: () => import('../views/settings/StammtischSettings.vue') },
+            { path: 'people', component: () => import('../views/settings/StammtischSettings.vue') },
+            // Its address while People was called Stammtisch
+            { path: 'stammtisch', redirect: '/settings/people' },
             { path: 'import', component: () => import('../views/settings/ImportSettings.vue') },
             { path: 'export', component: () => import('../views/settings/ExportSettings.vue') },
             { path: 'account', component: () => import('../kit/components/AccountPage.vue') },

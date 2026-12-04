@@ -19,18 +19,35 @@
           <span class="stat-label">{{ t('stats.notVisited') }}</span>
           <span class="stat-value">{{ stats.unvisited }}</span>
         </div>
-        <div v-if="stats.visited > 0" class="stat-row">
-          <span class="stat-label">
-            {{ t('stats.countriesVisited') }}
+
+        <!-- Clicking a row shows its places on the map -->
+        <template v-if="stats.visited > 0">
+          <div class="stat-divider" />
+          <div class="stat-section-label">
+            {{ t('stats.countriesVisited') }} · {{ stats.countries.length }}
             <span v-if="geocoding" class="geocoding-hint">{{ t('stats.lookingUp', { n: geocodeRemaining }) }}</span>
-          </span>
-          <span class="stat-value">{{ stats.countriesVisited }}</span>
-        </div>
+          </div>
+          <button v-for="row in stats.countries" :key="row.name" type="button" class="stat-row clickable" @click="showPlaces(row.ids)">
+            <span class="stat-label">{{ row.name }}</span>
+            <span class="stat-value">{{ row.ids.length }}</span>
+          </button>
+        </template>
+
+        <template v-if="stats.byYear.length">
+          <div class="stat-divider" />
+          <div class="stat-section-label">{{ t('stats.byYear') }}</div>
+          <button v-for="row in stats.byYear" :key="row.year" type="button" class="stat-row clickable year-row" :disabled="!row.ids.length" @click="showPlaces(row.ids)">
+            <span class="stat-label year">{{ row.year }}</span>
+            <span class="bar-track"><span class="bar" :style="{ width: `${(row.ids.length / maxPerYear) * 100}%` }" /></span>
+            <span class="stat-value">{{ row.ids.length }}</span>
+          </button>
+          <p v-if="stats.undated" class="stat-sub undated">{{ t('stats.undated', { n: stats.undated }) }}</p>
+        </template>
 
         <template v-if="stats.byCategory.length">
           <div class="stat-divider" />
           <div class="stat-section-label">{{ t('stats.byCategory') }}</div>
-          <div v-for="row in stats.byCategory" :key="row.name" class="stat-row">
+          <button v-for="row in stats.byCategory" :key="row.id" type="button" class="stat-row clickable" @click="showGroup('category', row.id)">
             <span class="stat-label">
               <span class="dot" :style="{ background: row.color }" />
               {{ row.name }}
@@ -42,13 +59,13 @@
                 <span class="stat-pct">{{ t('stats.pct', { n: pct(row.visited, row.total) }) }}</span>
               </span>
             </span>
-          </div>
+          </button>
         </template>
 
         <template v-if="stats.byCollection.length">
           <div class="stat-divider" />
           <div class="stat-section-label">{{ t('stats.byCollection') }}</div>
-          <div v-for="row in stats.byCollection" :key="row.name" class="stat-row">
+          <button v-for="row in stats.byCollection" :key="row.id" type="button" class="stat-row clickable" @click="showGroup('collection', row.id)">
             <span class="stat-label">
               <span class="dot" :style="{ background: row.color }" />
               {{ row.name }}
@@ -60,7 +77,7 @@
                 <span class="stat-pct">{{ t('stats.pct', { n: pct(row.visited, row.total) }) }}</span>
               </span>
             </span>
-          </div>
+          </button>
         </template>
 
         <p v-if="!stats.total" class="empty">{{ t('stats.empty') }}</p>
@@ -82,9 +99,11 @@ import { useMarkersStore } from '../stores/markers.js'
 import { reverseGeocode, countryName } from '../utils/nominatim.js'
 import AppIcon from './AppIcon.vue'
 import { useDialog } from '../composables/useDialog.js'
+import { placeStats } from '../utils/stats.js'
 import { t } from '../i18n.js'
 
-const emit = defineEmits(['close'])
+// show: { ids } (places to fit the map to) or { filter: { type, id } } (a category or collection as the filter)
+const emit = defineEmits(['close', 'show'])
 const dialogEl = ref(null)
 const { requestClose, onOverlayMousedown, onOverlayClick } = useDialog(dialogEl, { close: () => emit('close') })
 
@@ -92,38 +111,11 @@ const markersStore = useMarkersStore()
 const geocoding = ref(false)
 const geocodeRemaining = ref(0)
 
-const stats = computed(() => {
-  const markers = markersStore.items
-  const visited = markers.filter((m) => m.visited_at).length
+const stats = computed(() => placeStats(markersStore.items))
+const maxPerYear = computed(() => Math.max(1, ...stats.value.byYear.map((row) => row.ids.length)))
 
-  const visitedCountries = new Set(
-    markers.filter((m) => m.visited_at && m.country).map((m) => m.country)
-  )
-
-  const catMap = {}
-  const collectionMap = {}
-  for (const m of markers) {
-    for (const c of m.categories ?? []) {
-      if (!catMap[c.id]) catMap[c.id] = { name: c.name, color: c.color, total: 0, visited: 0 }
-      catMap[c.id].total++
-      if (m.visited_at) catMap[c.id].visited++
-    }
-    for (const c of m.collections ?? []) {
-      if (!collectionMap[c.id]) collectionMap[c.id] = { name: c.name, color: c.color, total: 0, visited: 0 }
-      collectionMap[c.id].total++
-      if (m.visited_at) collectionMap[c.id].visited++
-    }
-  }
-
-  return {
-    total: markers.length,
-    visited,
-    unvisited: markers.length - visited,
-    countriesVisited: visitedCountries.size,
-    byCategory: Object.values(catMap).sort((a, b) => b.total - a.total),
-    byCollection: Object.values(collectionMap).sort((a, b) => b.total - a.total),
-  }
-})
+const showPlaces = (ids) => emit('show', { ids })
+const showGroup = (type, id) => emit('show', { filter: { type, id } })
 
 function pct(n, total) {
   if (!total) return 0
@@ -180,7 +172,7 @@ onMounted(async () => {
   background: var(--surface);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  width: 380px;
+  width: 420px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 64px);
   max-height: calc(100dvh - 32px);
@@ -227,6 +219,12 @@ h2 { font-size: 16px; font-weight: 700; }
 }
 
 .stat-row {
+  width: 100%;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -234,6 +232,14 @@ h2 { font-size: 16px; font-weight: 700; }
   padding: 4px 0;
   gap: 8px;
 }
+
+.stat-row.clickable { cursor: pointer; border-radius: 6px; padding-inline: 6px; margin-inline: -6px; width: calc(100% + 12px); }
+.stat-row.clickable:hover:not(:disabled) { background: var(--surface-2); }
+.stat-row.clickable:disabled { cursor: default; opacity: 0.55; }
+.year-row .year { width: 3.2em; font-variant-numeric: tabular-nums; }
+.bar-track { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.bar { display: block; height: 100%; background: var(--accent, #7b3fa0); border-radius: 4px; }
+.undated { margin: 2px 0 0; }
 
 .stat-label {
   display: flex;
