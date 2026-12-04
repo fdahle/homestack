@@ -11,7 +11,7 @@ export const MODES = ['films', 'series'];
 
 // Each mode's pages; switching modes keeps you on the same kind of page
 export const PATHS = {
-  films: { library: '/filme', add: '/filme/neu', stats: '/filme/statistik' },
+  films: { library: '/filme', add: '/filme/neu', stats: '/filme/statistik', tonight: '/filme/heute-abend' },
   series: { library: '/serien', add: '/serien/neu', stats: '/serien/statistik', upnext: '/serien/weiter' },
 };
 
@@ -109,6 +109,12 @@ export function yearRows(counts) {
 }
 
 export const byTitle = (a, b) => compareText(a.title, b.title);
+
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for searching
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
+// Whether a title is on one of your streaming services (settings) with a subscription or for free
+export const onMyServices = (item, mine) => (item.stream_providers || []).some((name) => mine.includes(name));
 
 // --- the server's settings (TMDB on or off, streaming country), asked for once ---
 

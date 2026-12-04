@@ -35,8 +35,11 @@ services:
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
       # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
       AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
-      # Start: the token it asks for today's episodes with (one per app, separated by spaces; README.md)
+      # Start and Termine: the tokens they ask with (one per app, separated by spaces; README.md)
       LINK_TOKEN: ${LINK_TOKEN:-}
+      # People, for "Empfohlen von" and "Gesehen mit" (README.md#people)
+      PEOPLE_URL: ${PEOPLE_URL:-}
+      PEOPLE_LINK_TOKEN: ${PEOPLE_LINK_TOKEN:-}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - watchlist-data:/data

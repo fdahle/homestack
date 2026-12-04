@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { errorText, formatNumber, hasText, relativeDay, showToast } from '../util.js';
+import { errorText, fold, formatNumber, hasText, relativeDay, showToast } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 
@@ -14,6 +14,10 @@ const busy = ref(''); // '', 'sync', 'import'
 const picked = ref(new Set());
 const showHidden = ref(false);
 const q = ref('');
+// What the games become: 'auto' (the backlog, or "playing" when played the last two weeks), or
+// one status for all of them, e.g. "finished" for games you played through long ago
+const IMPORT_AS = ['auto', 'backlog', 'playing', 'finished', 'completed', 'dropped'];
+const importAs = ref('auto');
 
 function take(d) {
   data.value = d;
@@ -30,8 +34,8 @@ onMounted(async () => {
 });
 
 const games = computed(() => {
-  const needle = q.value.trim().toLowerCase();
-  return (data.value?.games || []).filter((g) => !!g.hidden === showHidden.value && (!needle || g.name.toLowerCase().includes(needle)));
+  const needle = fold(q.value.trim());
+  return (data.value?.games || []).filter((g) => !!g.hidden === showHidden.value && (!needle || fold(g.name).includes(needle)));
 });
 const hiddenCount = computed(() => (data.value?.games || []).filter((g) => g.hidden).length);
 const playedOnes = computed(() => games.value.filter((g) => g.minutes > 0));
@@ -63,7 +67,7 @@ async function sync() {
 async function bringIn() {
   busy.value = 'import';
   try {
-    const result = await api('/steam/import', { method: 'POST', body: { appids: [...picked.value] } });
+    const result = await api('/steam/import', { method: 'POST', body: { appids: [...picked.value], status: importAs.value } });
     take(result);
     showToast(t('steam.imported', { n: result.added + result.linked }));
   } catch (err) {
@@ -146,6 +150,9 @@ async function setHidden(g, hidden) {
         <p v-if="!games.length" class="muted center">{{ showHidden ? t('steam.noHidden') : t('steam.noMatch') }}</p>
 
         <div v-if="!showHidden && picked.size" class="steam-bar">
+          <select v-model="importAs" :aria-label="t('steam.importAs')" :title="t('steam.importAs')">
+            <option v-for="s in IMPORT_AS" :key="s" :value="s">{{ s === 'auto' ? t('steam.importAuto') : t('steam.importAsStatus', { status: t(`status.${s}`) }) }}</option>
+          </select>
           <button class="btn primary" :disabled="!!busy" @click="bringIn">
             <Icon name="download" />{{ busy === 'import' ? t('steam.importing') : t('steam.import', { n: picked.size }) }}
           </button>

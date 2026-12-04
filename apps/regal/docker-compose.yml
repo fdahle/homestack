@@ -41,6 +41,8 @@ services:
       GEMINI_PRICE_EMBED: ${GEMINI_PRICE_EMBED:-}
       # Start: the token it asks for what you're reading with (one per app, separated by spaces)
       LINK_TOKEN: ${LINK_TOKEN:-}
+      PEOPLE_URL: ${PEOPLE_URL:-}
+      PEOPLE_LINK_TOKEN: ${PEOPLE_LINK_TOKEN:-}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
       # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide

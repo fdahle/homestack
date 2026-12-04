@@ -6,26 +6,60 @@ import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
 import { bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
-import { BadRequest, cleanBookInput, datesForStatusChange, datesInOrder, STATUSES } from './books.js';
+import { BadRequest, cleanBookInput, datesForStatusChange, datesInOrder, FORMATS, STATUSES } from './books.js';
 import { bookDetails, CatalogError, fetchImage, GOOGLE_KEY_SET, search, thumbUrl } from './catalog.js';
 import { CALIBRE_LIBRARY, CALIBRE_SYNC_HOURS, CALIBRE_WEB_URL, defaultStatus, lastSync, syncCalibre, syncRunning } from './sync.js';
 import * as reader from './reader.js';
 import { gemini, GeminiError, geminiPrices } from './gemini.js';
 import { EpubError } from './epub.js';
 import { mountLinkApi } from './link.js';
+import { readExport } from './imports.js';
+import { askLink, linkTarget } from './kit/links.js';
 
 const PORT = Number(process.env.PORT || 3072);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
 // A backup to put back may be big: up to 50 MB, read only after the login check
-const app = createApp({ bigBodies: ['/api/restore'] });
+const app = createApp({ bigBodies: ['/api/restore', '/api/import'] });
 const auth = createAuth({ users: store.users, cookie: 'regal_session' });
 
-// Start asks for what you're reading and searches the books (link.js); before the login, the token is the key
-mountLinkApi(app, { books: store.readingNow, search: store.searchBooks });
+// Start asks for what you're reading, searches the books and sets the page (link.js); before the
+// login, the token is the key
+mountLinkApi(app, {
+  books: store.readingNow,
+  search: store.searchBooks,
+  setPage: (bookId, page) => {
+    const book = store.setReadingPage(bookId, page);
+    if (book) reader.pageChanged(bookId);
+    return book;
+  },
+});
 
 // Login, logout, /api/me; everything under /api and /covers after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/covers'] });
+
+// --- people from People, for "Verliehen an" and "Empfohlen von" (PEOPLE_URL, PEOPLE_LINK_TOKEN) ---
+
+// → { people: [{ id, name, nickname, archived }] }, or { people: null } when People isn't set
+// up. Kept for a few minutes; when People can't be reached, the last list (stale: true).
+const peopleApp = linkTarget('PEOPLE', 'People');
+let people = null;
+let peopleAt = 0;
+app.get('/api/people', route(async (req, res) => {
+  if (!peopleApp.enabled) return res.json({ people: null });
+  if (!people || Date.now() - peopleAt > 5 * 60_000) {
+    try {
+      const data = await askLink(peopleApp, '/api/link/people');
+      people = (Array.isArray(data.people) ? data.people : []).map((p) => ({ id: p.id, name: p.name, nickname: p.nickname || null, archived: Boolean(p.archived) }));
+      peopleAt = Date.now();
+    } catch (err) {
+      console.warn(`People: ${err.message}`);
+      if (!people) return res.status(502).json({ error: 'link_failed' });
+      return res.json({ people, stale: true });
+    }
+  }
+  res.json({ people });
+}));
 
 // --- settings ---
 
@@ -87,10 +121,60 @@ const runSync = () => syncCalibre({ ignored: new Set(ignoredUuids()) });
 // A backup put back (db.js, restoreBooks). With Calibre set up, a sync follows in the background:
 // it links the Calibre books the backup brought back and gives them their covers.
 app.post('/api/restore', bigJson('50mb'), route(async (req, res) => {
-  const { books, removedCovers } = store.restoreBooks(req.body, STATUSES);
+  const { books, reads, removedCovers } = store.restoreBooks(req.body, STATUSES, FORMATS);
   await Promise.all(removedCovers.map(removeCover));
-  res.json({ books });
+  res.json({ books, reads });
   if (CALIBRE_LIBRARY) runSync().catch((err) => console.warn(`Calibre sync after a restore: ${err.message}`));
+  fetchMissingCovers().catch((err) => console.warn(`Covers after a restore: ${err.message}`));
+}));
+
+// --- import from Goodreads or The StoryGraph (imports.js) ---
+
+// POST /api/import { text: the CSV file } → { source, added, skipped, total }. A book already in
+// Regal (one of its ISBNs, or the same title and first author) is left out; the others come in as
+// your own books, with your status, rating, dates, format, shelves as tags, review as notes and
+// the earlier reads. Their covers come from Open Library afterwards, by ISBN.
+const sameBookKey = (title, authors) => `${store.fold(title).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}|${store.fold(authors?.[0] || '')}`;
+app.post('/api/import', bigJson('20mb'), route(async (req, res) => {
+  if (typeof req.body?.text !== 'string' || !req.body.text.trim()) throw new BadRequest('bad_file');
+  let parsed;
+  try {
+    parsed = readExport(req.body.text);
+  } catch (err) {
+    if (err.code === 'bad_file') throw new BadRequest('bad_file');
+    throw err;
+  }
+  const inLibrary = store.libraryIndex();
+  const known = new Set(store.listBooks().map((b) => sameBookKey(b.title, b.authors)));
+  let added = 0;
+  const skipped = [];
+  store.transaction(() => {
+    for (const entry of parsed.books) {
+      let fields;
+      try {
+        fields = cleanBookInput(entry);
+      } catch {
+        skipped.push(entry.title);
+        continue;
+      }
+      const key = sameBookKey(fields.title, fields.authors);
+      if (!fields.title || known.has(key) || (fields.isbns?.length && inLibrary(fields))) {
+        skipped.push(entry.title);
+        continue;
+      }
+      if (!datesInOrder(fields.started_on, fields.finished_on)) fields.started_on = null;
+      const coverUrl = fields.isbns?.[0] ? openLibraryCover(fields.isbns[0]) : null;
+      const bookId = store.insertBook({ ...fields, source: 'manual', cover_url: coverUrl });
+      for (const read of entry.reads || []) {
+        const ok = datesInOrder(read.startedOn, read.finishedOn);
+        store.insertRead(bookId, { started_on: ok ? read.startedOn : null, finished_on: read.finishedOn });
+      }
+      known.add(key);
+      added++;
+    }
+  });
+  res.json({ source: parsed.source, added, skipped: skipped.length, skippedTitles: skipped.slice(0, 50), total: parsed.books.length });
+  if (added) fetchMissingCovers().catch((err) => console.warn(`Covers after an import: ${err.message}`));
 }));
 
 // --- covers ---
@@ -121,6 +205,26 @@ async function fetchCatalogCover(bookId) {
   if (!current || current.cover_source === 'photo' || current.cover_source === 'calibre' || current.cover_url !== book.cover_url) return removeCover(file);
   store.updateBook(bookId, { cover_file: file, cover_source: 'catalog' }, { touch: false });
   await removeCover(current.cover_file);
+}
+
+const openLibraryCover = (isbn) => `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`;
+
+// Your own books without a cover (after a restore or an import) get the catalog's again: the
+// address they had, else Open Library's by ISBN. One at a time, in the background.
+let fetchingCovers = false;
+async function fetchMissingCovers() {
+  if (fetchingCovers) return;
+  fetchingCovers = true;
+  try {
+    for (const b of store.booksWithoutCover()) {
+      const url = b.cover_url || (b.isbns[0] ? openLibraryCover(b.isbns[0]) : null);
+      if (!url) continue;
+      if (!b.cover_url) store.updateBook(b.id, { cover_url: url }, { touch: false });
+      await fetchCatalogCover(b.id);
+    }
+  } finally {
+    fetchingCovers = false;
+  }
 }
 
 // --- catalog search ---
@@ -154,7 +258,14 @@ app.get('/api/books', (req, res) => res.json({ books: store.listBooks(), ...extr
 app.get('/api/books/:id', (req, res) => {
   const book = store.getBook(id(req.params.id));
   if (!book) return res.status(404).json({ error: 'not_found' });
-  res.json({ book, series: store.seriesBooks(book.series), reader: reader.readerInfo(book), ...extras() });
+  res.json({
+    book,
+    series: store.seriesBooks(book.series),
+    reads: store.listReads(book.id),
+    allTags: store.allTags(),
+    reader: reader.readerInfo(book),
+    ...extras(),
+  });
 });
 
 // From a catalog: { source: 'openlibrary', work, edition, status } or { source: 'google', volume, status }.
@@ -178,7 +289,7 @@ app.post('/api/books', route(async (req, res) => {
   const existing = fields.isbns?.length && inLibrary(fields);
   if (existing) return res.status(409).json({ error: 'already_added', id: existing });
   // With an ISBN, Open Library may have the cover
-  const coverUrl = fields.isbns?.[0] ? `https://covers.openlibrary.org/b/isbn/${fields.isbns[0]}-L.jpg?default=false` : null;
+  const coverUrl = fields.isbns?.[0] ? openLibraryCover(fields.isbns[0]) : null;
   const bookId = store.insertBook({ ...fields, source: 'manual', cover_url: coverUrl });
   if (coverUrl) await fetchCatalogCover(bookId);
   res.status(201).json({ id: bookId });
@@ -197,7 +308,26 @@ app.patch('/api/books/:id', (req, res) => {
   // …and so does finishing it (a position set for reading it again ends there)
   const justFinished = changes.status === 'read' && book.status !== 'read';
   if (justFinished || (changes.current_page !== undefined && changes.current_page !== book.current_page)) reader.pageChanged(book.id);
-  res.json({ book: store.getBook(book.id) });
+  const updated = store.getBook(book.id);
+  res.json({ book: updated, series: store.seriesBooks(updated.series), allTags: store.allTags() });
+});
+
+// All earlier reads, for the stats
+app.get('/api/reads', (req, res) => res.json({ reads: store.allReads() }));
+
+app.post('/api/books/:id/reread', (req, res) => {
+  const book = store.getBook(id(req.params.id));
+  if (!book) return res.status(404).json({ error: 'not_found' });
+  const result = store.startReread(book.id, store.localDate());
+  reader.pageChanged(book.id);
+  res.json({ ...result, series: store.seriesBooks(result.book.series) });
+});
+
+app.delete('/api/books/:id/reads/:readId', (req, res) => {
+  const book = store.getBook(id(req.params.id));
+  if (!book) return res.status(404).json({ error: 'not_found' });
+  if (!store.deleteRead(book.id, id(req.params.readId))) return res.status(404).json({ error: 'not_found' });
+  res.json({ reads: store.listReads(book.id) });
 });
 
 app.delete('/api/books/:id', route(async (req, res) => {
@@ -222,7 +352,8 @@ app.post('/api/books/:id/refresh', route(async (req, res) => {
   const coverChanged = details.cover_url !== book.cover_url || !book.cover_file;
   store.updateBook(book.id, details, { touch: false });
   if (coverChanged) await fetchCatalogCover(book.id);
-  res.json({ book: store.getBook(book.id) });
+  const updated = store.getBook(book.id);
+  res.json({ book: updated, series: store.seriesBooks(updated.series) });
 }));
 
 // Your own cover photo (a JPEG made small in the browser). It is never replaced by a catalog's or Calibre's.

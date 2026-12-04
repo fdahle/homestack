@@ -65,6 +65,7 @@ test('bringing in a waiting game, and a deleted one stays away', async () => {
   const portal = byName('Portal 2');
   // Played long ago: the backlog, with where it was played
   assert.deepEqual([portal.steam_appid, portal.status, portal.played_on, portal.steam_minutes], [620, 'backlog', ['PC'], 600]);
+  assert.deepEqual(portal.owned_on, ['PC']);
   assert.equal(store.steamWaitingCount(), 0);
 
   // Deleting it in Checkpoint hides it (the server does this on delete)
@@ -96,4 +97,16 @@ test('two Steam games for the same game: the first is linked, the second stays h
   assert.deepEqual([added.length, linked], [0, 1]);
   assert.equal(store.getGame(id).steam_appid, 2280);
   assert.equal(store.steamWaiting().find((g) => g.appid === 379720).hidden, 1);
+});
+
+test('bringing games in with a status you pick: finished long ago, without a day', async () => {
+  store.saveSteamLibrary([
+    { appid: 400, name: 'Portal', minutes: 240, deck_minutes: 0, last_played: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) },
+    { appid: 70, name: 'Half-Life', minutes: 0, deck_minutes: 0, last_played: null },
+  ]);
+  const { added } = await importSteam([400, 70], { status: 'finished' });
+  assert.equal(added.length, 2);
+  // Played yesterday, but you said finished: no "playing", and no start day made up
+  assert.deepEqual([byName('Portal').status, byName('Portal').started_on, byName('Portal').finished_on], ['finished', null, null]);
+  assert.deepEqual([byName('Half-Life').status, byName('Half-Life').owned_on], ['finished', ['PC']]);
 });

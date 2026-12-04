@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BadRequest, cleanGameInput, datesForStatusChange, datesInOrder, fromIgdb, igdbLink, isPartialDate, searchHit } from './games.js';
+import { BadRequest, cleanGameInput, datesForStatusChange, datesInOrder, fromIgdb, igdbKind, igdbLink, isPartialDate, searchHit } from './games.js';
 
 test('partial dates', () => {
   for (const ok of ['2020', '2020-02', '2020-02-29', '1985-12-31']) assert.ok(isPartialDate(ok), ok);
@@ -96,4 +96,41 @@ test('search hit', () => {
   assert.deepEqual(searchHit({ id: 7, name: 'Celeste', first_release_date: 1516665600, platforms: [{ abbreviation: 'Switch' }], game_type: { type: 'Main Game' } }), {
     igdbId: 7, name: 'Celeste', year: 2018, platforms: ['Switch'], coverId: null, type: 'Main Game',
   });
+});
+
+test('your own play time, time to beat and Steam game', () => {
+  assert.deepEqual(cleanGameInput({ manualMinutes: '90', hoursMain: '12,5', steamAppid: 'https://store.steampowered.com/app/1145360/Hades/' }), {
+    manual_minutes: 90, hours_main: 12.5, hours_main_own: 1, steam_appid: 1145360,
+  });
+  // Empty: back to Steam's play time and IGDB's time to beat
+  assert.deepEqual(cleanGameInput({ manualMinutes: '', hoursMain: null, steamAppid: '' }), { manual_minutes: null, hours_main: null, hours_main_own: 0, steam_appid: null });
+  for (const bad of [{ manualMinutes: -1 }, { manualMinutes: 'viel' }, { hoursMain: 0 }, { steamAppid: 'hades' }, { steamAppid: 1.5 }]) {
+    assert.throws(() => cleanGameInput(bad), BadRequest, JSON.stringify(bad));
+  }
+});
+
+test('owned on, and people from People', () => {
+  assert.deepEqual(cleanGameInput({ ownedOn: ['Switch', 'Switch'] }), { owned_on: ['Switch'] });
+  assert.deepEqual(cleanGameInput({ playedWith: [{ id: 3, name: ' Anna ' }, { id: 3, name: 'Anna again' }, { id: 9, name: 'Ben', city: 'Köln' }], recommendedBy: null }), {
+    played_with: [{ id: 3, name: 'Anna' }, { id: 9, name: 'Ben' }], recommended_by: [],
+  });
+  for (const bad of [{ playedWith: 'Anna' }, { playedWith: [{ id: 'x', name: 'Anna' }] }, { recommendedBy: [{ name: 'Anna' }] }]) {
+    assert.throws(() => cleanGameInput(bad), BadRequest, JSON.stringify(bad));
+  }
+});
+
+test('a game you start playing is played where you have it', () => {
+  const today = '2026-12-04';
+  assert.deepEqual(datesForStatusChange({ status: 'backlog', played_on: [], owned_on: ['Switch'] }, 'playing', today), { started_on: today, played_on: ['Switch'] });
+  assert.deepEqual(datesForStatusChange({ status: 'backlog', played_on: ['PC'], owned_on: ['Switch'] }, 'playing', today), { started_on: today });
+  assert.deepEqual(datesForStatusChange({ status: 'wishlist', played_on: [], owned_on: ['PS5'] }, 'backlog', today), {});
+});
+
+test('a DLC knows its game; a main game has no kind', () => {
+  assert.deepEqual(igdbKind({ game_type: { type: 'DLC' }, parent_game: 1942 }), { game_type: 'DLC', parent_igdb_id: 1942 });
+  assert.deepEqual(igdbKind({ game_type: { type: 'Main Game' }, parent_game: 5 }), { game_type: null, parent_igdb_id: null });
+  assert.deepEqual(igdbKind({ game_type: { type: 'Remaster' } }), { game_type: 'Remaster', parent_igdb_id: null });
+  assert.deepEqual(igdbKind({}), { game_type: null, parent_igdb_id: null });
+  const dlc = fromIgdb({ id: 7, name: 'Blood and Wine', game_type: { type: 'Expansion' }, parent_game: 1942 });
+  assert.deepEqual([dlc.game_type, dlc.parent_igdb_id], ['Expansion', 1942]);
 });

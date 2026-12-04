@@ -61,8 +61,11 @@ async function matchIgdb() {
 
 // Brings Steam games into Checkpoint: with IGDB's details where IGDB knows them, else by name.
 // A game you already have (same IGDB game) is linked instead of added twice.
+// status: 'auto' (backlog, or playing when played in the last two weeks) or the one you picked
+// for all of them (finished: games you played through long ago).
 // → { added: [game ids, for their covers], linked: n }
-export async function importSteam(appids) {
+export async function importSteam(appids, { status = 'auto' } = {}) {
+  const chosenStatus = status && status !== 'auto' ? status : null;
   const waiting = new Set(store.steamWaiting().map((g) => g.appid));
   const rows = store.steamGames(appids.filter((a) => waiting.has(a)));
   const today = store.localDate();
@@ -88,8 +91,14 @@ export async function importSteam(appids) {
       continue;
     }
     const base = details.get(s.igdb_id) || { name: s.name };
-    const fresh = { status: 'backlog', played_on: [] };
-    const id = store.insertGame({ ...base, ...fresh, ...steamChanges(fresh, s, today) });
+    // A Steam game is one you have on the PC, played or not
+    const fresh = { status: chosenStatus || 'backlog', played_on: [], owned_on: ['PC'] };
+    const changes = steamChanges(fresh, s, today);
+    if (chosenStatus) {
+      changes.status = chosenStatus;
+      if (chosenStatus !== 'playing') delete changes.started_on;
+    }
+    const id = store.insertGame({ ...base, ...fresh, ...changes });
     added.push(id);
     // Two Steam games for the same IGDB game: the second is the copy above
     if (base.igdb_id) known.set(base.igdb_id, { id, steam_appid: s.appid });

@@ -15,6 +15,9 @@ import PartialDate from '../kit/components/PartialDate.vue';
 import HeroPoster from '../components/HeroPoster.vue';
 import Providers from '../components/Providers.vue';
 import CountryPicker from '../components/CountryPicker.vue';
+import PeopleField from '../components/PeopleField.vue';
+import FactList from '../components/FactList.vue';
+import { factLinks } from '../facts.js';
 
 const props = defineProps({ id: String });
 const router = useRouter();
@@ -28,7 +31,7 @@ const showOverview = ref(false);
 const today = isoDate();
 
 const form = ref({});
-const fromSeries = (s) => ({ status: s.status, rating: s.rating, notes: s.notes || '', shuffle: Boolean(s.shuffle) });
+const fromSeries = (s) => ({ status: s.status, rating: s.rating, notes: s.notes || '', shuffle: Boolean(s.shuffle), specials: Boolean(s.specials) });
 
 function setSeries(s, { changed = true, keepNotes = false } = {}) {
   const notes = form.value.notes;
@@ -107,11 +110,13 @@ const manual = computed(() => !series.value?.tmdb_id);
 const isAired = (e) => (e.air_date ? e.air_date <= today : manual.value);
 const episodes = computed(() => (series.value?.episodes || []).filter((e) => e.season > 0));
 const aired = computed(() => episodes.value.filter(isAired));
+// The specials (season 0), when the series has them fetched: last, and never counted
+const specials = computed(() => (series.value?.specials ? (series.value.episodes || []).filter((e) => e.season === 0) : []));
 
 const seasons = computed(() => {
   const info = new Map((series.value?.seasons || []).map((s) => [s.number, s]));
   const groups = new Map();
-  for (const e of episodes.value) {
+  for (const e of [...episodes.value, ...specials.value]) {
     if (!groups.has(e.season)) groups.set(e.season, []);
     groups.get(e.season).push(e);
   }
@@ -119,7 +124,7 @@ const seasons = computed(() => {
     const airedHere = list.filter(isAired);
     return {
       number,
-      name: info.get(number)?.name || t('series.season', { n: number }),
+      name: number === 0 ? t('series.specials') : info.get(number)?.name || t('series.season', { n: number }),
       episodes: list,
       watched: list.filter((e) => e.watched).length,
       aired: airedHere.length,
@@ -180,11 +185,15 @@ function toggleOverview(id) {
 
 const percent = (watched, total) => (total ? Math.round((watched / total) * 100) : 0);
 
+// Catching up on old seasons: ticks without a date, so they don't count for this year's stats
+const undated = ref(false);
+
 async function tick(list, watched) {
   if (!list.length) return;
   ticking.value = true;
   try {
-    const data = await api(`/series/${series.value.id}/watch`, { method: 'POST', body: { episodes: list.map((e) => e.id), watched } });
+    const body = { episodes: list.map((e) => e.id), watched, ...(watched && undated.value ? { watchedOn: null } : {}) };
+    const data = await api(`/series/${series.value.id}/watch`, { method: 'POST', body });
     setSeries(data.series, { keepNotes: true });
     if (data.auto) {
       const { from, to } = data.auto;
@@ -228,6 +237,38 @@ function episodeMeta(e) {
   return parts.join(' · ');
 }
 
+// When you saw an episode you ticked: a day, a month, a year, or not known
+const editingEp = ref(null); // id of the episode whose date is open
+const watchedText = (e) => (e.watched_on ? t('series.watchedOn', { date: formatPartial(e.watched_on) }) : t('series.watchedUndated'));
+async function setEpisodeDate(e, value) {
+  if ((e.watched_on || '') === value) return;
+  try {
+    setSeries((await api(`/series/${series.value.id}/episodes/${e.id}`, { method: 'PATCH', body: { watchedOn: value || null } })).series, { keepNotes: true });
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+
+// --- watching it again: what you saw stays in the stats, every episode is unseen again ---
+
+const canRewatch = computed(() => series.value?.status === 'finished' && series.value.watched > 0);
+async function rewatch() {
+  if (!confirm(t('series.rewatchConfirm', { title: series.value.title }))) return;
+  try {
+    setSeries((await api(`/series/${series.value.id}/rewatch`, { method: 'POST' })).series, { keepNotes: true });
+    openSeasons.value = new Set([defaultSeason()]);
+    showToast(t('series.rewatchStarted'));
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+
+async function setSpecials() {
+  busy.value = true;
+  await save({ specials: form.value.specials });
+  busy.value = false;
+}
+
 // --- series entered by hand: seasons of numbered episodes ---
 
 const newSeason = ref(10);
@@ -252,20 +293,21 @@ async function removeSeason() {
   }
 }
 
-// --- facts ---
+// --- facts: creators, cast, genres and countries each open the library with them ---
 
 const facts = computed(() => {
   const s = series.value;
   if (!s) return [];
+  const links = factLinks('series');
   return [
     s.first_air_date && [t('series.firstAired'), formatPartial(s.first_air_date)],
     s.tmdb_status && [t('series.state'), stateLabel.value],
     s.next_air_date && [t('series.nextAir'), formatPartial(s.next_air_date)],
-    s.countries.length && [t('title.countries'), countriesText(s)],
+    s.countries.length && [t('title.countries'), links.countries(s.countries)],
     s.networks.length && [t('series.networks'), s.networks.join(', ')],
-    s.creators && [t('series.creators'), s.creators],
-    s.cast_names.length && [t('title.cast'), s.cast_names.join(', ')],
-    s.genres.length && [t('title.genres'), s.genres.join(', ')],
+    s.creators && [t('series.creators'), links.search(s.creators.split(', '))],
+    s.cast_names.length && [t('title.cast'), links.search(s.cast_names)],
+    s.genres.length && [t('title.genres'), links.genres(s.genres)],
     seasons.value.length && [t('series.size'), t('series.sizeValue', { seasons: seasons.value.length, episodes: episodes.value.length })],
     s.episode_runtime && [t('series.episodeRuntime'), formatRuntime(s.episode_runtime)],
   ].filter(Boolean);
@@ -341,10 +383,14 @@ async function remove() {
             <span v-if="stateLabel">{{ stateLabel }}</span>
           </p>
           <p v-if="series.creators" class="byline">{{ t('series.by', { name: series.creators }) }}</p>
-          <div v-if="series.genres.length" class="tags"><span v-for="g in series.genres" :key="g" class="tag">{{ g }}</span></div>
+          <div v-if="series.genres.length" class="tags">
+            <RouterLink v-for="g in series.genres" :key="g" :to="{ path: PATHS.series.library, query: { genre: g } }" class="tag">{{ g }}</RouterLink>
+          </div>
           <div v-if="series.total" class="hero-progress" :class="`st-${series.status}`">
             <div class="progress"><span :style="{ '--p': percent(series.watched, series.total) }"></span></div>
-            <small class="muted">{{ t('series.progress', { n: series.watched, total: series.total }) }}</small>
+            <small class="muted">
+              {{ t('series.progress', { n: series.watched, total: series.total }) }}<template v-if="series.rewatch"> · {{ t('series.rewatchRun', { n: series.rewatch + 1 }) }}</template>
+            </small>
           </div>
         </div>
       </section>
@@ -403,6 +449,18 @@ async function remove() {
           </label>
           <p class="muted small shuffle-hint">{{ t(series.spoilers == null ? 'series.spoilersSame' : 'series.spoilersOwn') }}</p>
         </div>
+        <div v-if="!manual">
+          <label class="check-label">
+            <input v-model="form.specials" type="checkbox" :disabled="busy" @change="setSpecials" />
+            {{ t('series.showSpecials') }}
+          </label>
+          <p class="muted small shuffle-hint">{{ t('series.specialsHint') }}</p>
+        </div>
+        <PeopleField :label="t('people.recommendedBy')" :model-value="series.recommended_by" @update:model-value="save({ recommendedBy: $event })" />
+        <PeopleField v-if="series.status !== 'watchlist'" :label="t('people.watchedWith')" :model-value="series.watched_with" @update:model-value="save({ watchedWith: $event })" />
+        <div v-if="canRewatch" class="row-buttons">
+          <button type="button" class="btn small" @click="rewatch"><Icon name="refresh" />{{ t('series.rewatch') }}</button>
+        </div>
         <label>
           <span>{{ t('title.notes') }}</span>
           <textarea v-model="form.notes" rows="3" :placeholder="t('series.notesHint')" @input="notesInput" @blur="saveNotes"></textarea>
@@ -411,6 +469,10 @@ async function remove() {
 
       <section v-if="seasons.length || manual" class="card seasons" :class="{ busy: ticking }">
         <h2 class="card-title">{{ t('series.seasons') }}</h2>
+        <label v-if="seasons.length" class="check-label undated">
+          <input v-model="undated" type="checkbox" />
+          <span>{{ t('series.undated') }} <small class="muted">{{ t('series.undatedHint') }}</small></span>
+        </label>
         <div v-for="season in seasons" :key="season.number" class="season" :class="{ open: openSeasons.has(season.number) }">
           <div class="season-head">
             <button class="season-toggle" :aria-expanded="openSeasons.has(season.number)" @click="toggleSeason(season.number)">
@@ -432,7 +494,7 @@ async function remove() {
             <li v-for="e in season.episodes" :key="e.id" class="episode" :class="{ watched: e.watched, future: !isAired(e), described: overviews[e.id] }">
               <button
                 class="ep-check" role="checkbox" :aria-checked="e.watched" :disabled="ticking"
-                :aria-label="`${episodeCode(e)} ${episodeName(e)}`" :title="e.watched && e.watched_on ? t('series.watchedOn', { date: formatDay(e.watched_on) }) : undefined"
+                :aria-label="`${episodeCode(e)} ${episodeName(e)}`" :title="e.watched ? watchedText(e) : undefined"
                 @click="toggle(e)"
               >
                 <Icon name="check" />
@@ -449,6 +511,13 @@ async function remove() {
               <button v-if="!e.watched && isAired(e) && hasGapBefore(e)" class="icon-btn small-btn" :disabled="ticking" :aria-label="t('series.upTo')" :title="t('series.upTo')" @click="tickUpTo(e)">
                 <Icon name="checks" />
               </button>
+              <button
+                v-if="e.watched" class="icon-btn small-btn ep-date-btn" :class="{ active: editingEp === e.id }" :aria-label="`${t('film.editDate')}: ${watchedText(e)}`"
+                :title="watchedText(e)" @click="editingEp = editingEp === e.id ? null : e.id"
+              >
+                <Icon name="calendar" />
+              </button>
+              <PartialDate v-if="editingEp === e.id && e.watched" class="ep-date" :model-value="e.watched_on || ''" @update:model-value="setEpisodeDate(e, $event)" />
             </li>
           </ol>
         </div>
@@ -461,12 +530,7 @@ async function remove() {
       </section>
 
       <section v-if="facts.length || series.overview" class="card">
-        <dl class="facts">
-          <template v-for="[label, value] in facts" :key="label">
-            <dt>{{ label }}</dt>
-            <dd>{{ value }}</dd>
-          </template>
-        </dl>
+        <FactList :facts="facts" />
         <template v-if="series.overview">
           <p class="summary" :class="{ clamped: !showOverview }">{{ series.overview }}</p>
           <button v-if="series.overview.length > 260" class="link-btn small" @click="showOverview = !showOverview">{{ showOverview ? t('less') : t('more') }}</button>

@@ -13,6 +13,8 @@ export const STATUSES = ['want', 'unread', 'reading', 'read', 'dropped'];
 export const NOT_STARTED = ['want', 'unread'];
 // Statuses that mean you are done with the book, so it gets a finish date
 export const DONE_STATUSES = ['read', 'dropped'];
+// How you read/listen to the book (optional user tag)
+export const FORMATS = ['physical', 'ebook', 'audiobook'];
 
 // 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD', as precise as you remember it
 export function isPartialDate(v) {
@@ -52,6 +54,40 @@ function nameList(v, code) {
   return [...new Set(list.map((s) => String(s ?? '').trim().slice(0, 120)).filter(Boolean))].slice(0, 20);
 }
 
+// Tags as a list, or comma/semicolon-separated text (preserving '&' inside tags like "Sci-Fi & Fantasy")
+function tagList(v, code) {
+  if (v === undefined) return undefined;
+  const list = typeof v === 'string' ? v.split(/\s*[,;]\s*/) : v;
+  if (!Array.isArray(list)) throw new BadRequest(code);
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const t = String(raw ?? '').trim().slice(0, 60);
+    if (!t) continue;
+    const key = t.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+// People from People on a book ("Verliehen an", "Empfohlen von"): [{ id, name }], the name kept
+// so it still shows without People. At most a few, each person once.
+export function peopleList(v, code = 'bad_people') {
+  if (v === undefined) return undefined;
+  if (v === null) return [];
+  if (!Array.isArray(v) || v.length > 10) throw new BadRequest(code);
+  const out = [];
+  for (const p of v) {
+    if (!p || typeof p !== 'object' || !Number.isSafeInteger(p.id) || p.id < 1) throw new BadRequest(code);
+    if (out.some((x) => x.id === p.id)) continue;
+    out.push({ id: p.id, name: String(p.name ?? '').trim().slice(0, 200) });
+  }
+  return out;
+}
+
 // What you can change about a book: your own entries, and its details (for books
 // entered by hand, or where Open Library, Google or Calibre got something wrong).
 export function cleanBookInput(body) {
@@ -60,11 +96,19 @@ export function cleanBookInput(body) {
     if (!STATUSES.includes(body.status)) throw new BadRequest('bad_status');
     out.status = body.status;
   }
+  if (body.format !== undefined) {
+    const f = body.format === null || body.format === '' ? null : String(body.format);
+    if (f !== null && !FORMATS.includes(f)) throw new BadRequest('bad_format');
+    out.format = f;
+  }
   out.rating = whole(body.rating, 1, 10, 'bad_rating');
   out.started_on = partialDate(body.startedOn, 'bad_date');
   out.finished_on = partialDate(body.finishedOn, 'bad_date');
   out.current_page = whole(body.currentPage, 0, 100_000, 'bad_page');
   out.notes = text(body.notes, 20_000);
+  out.tags = tagList(body.tags, 'bad_tags');
+  out.lent_to = peopleList(body.lentTo);
+  out.recommended_by = peopleList(body.recommendedBy);
 
   if (body.title !== undefined) {
     out.title = text(body.title, 300);

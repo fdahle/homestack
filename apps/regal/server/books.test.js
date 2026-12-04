@@ -235,3 +235,19 @@ test('search hits from both catalogs, each book once', () => {
   ];
   assert.deepEqual(mergeHits(ol, google).map((h) => h.volume || h.work), ['OL82563W', 'zyTCAlFPjgYC']);
 });
+
+test('cleanBookInput: format, tags and people from People', () => {
+  assert.deepEqual(cleanBookInput({ format: 'audiobook' }), { format: 'audiobook' });
+  assert.deepEqual(cleanBookInput({ format: '' }), { format: null });
+  assert.throws(() => cleanBookInput({ format: 'scroll' }), { code: 'bad_format' });
+  // Tags: a list or text with commas, each once (any case), "&" stays inside a tag
+  assert.deepEqual(cleanBookInput({ tags: 'Sci-Fi & Fantasy, Klassiker; klassiker, ' }).tags, ['Sci-Fi & Fantasy', 'Klassiker']);
+  assert.deepEqual(cleanBookInput({ tags: [] }).tags, []);
+  assert.throws(() => cleanBookInput({ tags: 5 }), { code: 'bad_tags' });
+  // People: [{ id, name }], each once; null clears
+  assert.deepEqual(cleanBookInput({ lentTo: [{ id: 7, name: ' Anna ', phone: '123' }, { id: 7, name: 'Anna' }] }).lent_to, [{ id: 7, name: 'Anna' }]);
+  assert.deepEqual(cleanBookInput({ recommendedBy: null }).recommended_by, []);
+  for (const bad of ['Anna', [{ name: 'Anna' }], [{ id: 0, name: 'x' }], [{ id: '7', name: 'x' }]]) {
+    assert.throws(() => cleanBookInput({ lentTo: bad }), { code: 'bad_people' }, JSON.stringify(bad));
+  }
+});

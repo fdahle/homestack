@@ -9,8 +9,9 @@ import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
 import RestoreRow from '../kit/components/RestoreRow.vue';
+import { people } from '../people.js';
 
-// The settings as a list; TMDB opens as a page, beside the list on a computer
+// The settings as a list; TMDB, your streaming services and the import open as pages, beside the list on a computer
 const settings = ref(null);
 const regions = ref([]);
 const setFade = (value) => (fade.value = value);
@@ -53,6 +54,11 @@ async function saveSettings(body) {
   }
 }
 
+const services = computed(() => {
+  const n = settings.value?.myProviders?.length || 0;
+  return n ? String(n) : t('settings.servicesAll');
+});
+
 const tmdb = computed(() => {
   if (!settings.value) return {};
   return settings.value.tmdb ? { state: 'ok', value: 'TMDB' } : { state: 'off', value: t('settings.off') };
@@ -79,13 +85,16 @@ const tmdb = computed(() => {
             <option v-for="r in regionChoices" :key="r.code" :value="r.code">{{ r.name }}</option>
           </select>
         </SettingsRow>
+        <SettingsRow v-if="settings?.tmdb" icon="bookmark" :label="t('settings.services')" :hint="t('settings.servicesShort')" :value="services" to="/einstellungen/dienste" />
       </SettingsGroup>
 
       <SettingsGroup :title="t('account.connections')">
         <SettingsRow icon="search" :label="t('settings.tmdb')" v-bind="tmdb" to="/einstellungen/tmdb" />
+        <SettingsRow icon="user" label="People" :hint="t('settings.peopleShort')" :state="people ? 'ok' : 'off'" :value="people ? t('settings.linked') : t('settings.off')" />
       </SettingsGroup>
 
       <GeneralSettings account="/einstellungen/konto">
+        <SettingsRow icon="upload" :label="t('import.title')" :hint="t('settings.importShort')" to="/einstellungen/import" />
         <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
         <RestoreRow app="watchlist" :what="(b) => t('settings.restoreWhat', { films: b.films?.length ?? 0, series: b.series?.length ?? 0 })" />
       </GeneralSettings>

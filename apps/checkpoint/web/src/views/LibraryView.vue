@@ -3,7 +3,9 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { byName, countBy, errorText, fade, gameChange, gamePlatforms, isDone, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
+import {
+  byName, countBy, dlcByParent, errorText, fade, fold, formatPartial, gameChange, gamePlatforms, isDone, rememberedRef, STATUS_ICONS, STATUSES, useShortcut,
+} from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -12,13 +14,16 @@ import GameTile from '../components/GameTile.vue';
 const route = useRoute();
 const router = useRouter();
 const games = ref(null);
+const today = ref('');
 const error = ref('');
 
-// Filters live in the address, so "back" from a game returns to the same view
+// Filters live in the address, so "back" from a game returns to the same view.
+// The sort order is also remembered on this device.
+const SORT_KEYS = ['recent', 'name', 'rating', 'finished', 'released', 'added'];
 const status = ref(String(route.query.status || 'all'));
 const platform = ref(String(route.query.platform || ''));
 const genre = ref(String(route.query.genre || ''));
-const sort = ref(String(route.query.sort || 'recent'));
+const sort = rememberedRef('checkpoint.sort', 'recent', { allowed: SORT_KEYS, initial: route.query.sort && String(route.query.sort) });
 const q = ref(String(route.query.q || ''));
 
 // Platform and genre sit behind the filter button; open when one of them is set
@@ -36,18 +41,25 @@ watch([status, platform, genre, sort, q], () => {
   router.replace({ query });
 });
 
-// Links like /?platform=… from the stats, while the list is already open
+// Links like /?platform=… from the stats or a game's page (a developer, a genre), while the list
+// is already open: they set all the filters, so one from before doesn't stay on unseen
 watch(() => route.query, (query) => {
   if (route.name !== 'library') return;
-  if (query.platform !== undefined) platform.value = String(query.platform);
-  if (query.genre !== undefined) genre.value = String(query.genre);
-  if (query.status !== undefined) status.value = String(query.status);
+  if (SORT_KEYS.includes(query.sort)) sort.value = query.sort;
+  if (!['status', 'platform', 'genre', 'q'].some((k) => query[k] !== undefined)) return;
+  status.value = String(query.status || 'all');
+  platform.value = String(query.platform || '');
+  genre.value = String(query.genre || '');
+  // What you're typing keeps its spaces (the address has it trimmed)
+  if (String(query.q || '') !== q.value.trim()) q.value = String(query.q || '');
   if (query.platform || query.genre) showFilters.value = true;
 });
 
 async function load() {
   try {
-    games.value = (await api('/games')).games;
+    const data = await api('/games');
+    today.value = data.today;
+    games.value = data.games;
   } catch (err) {
     error.value = errorText(err);
   }
@@ -75,7 +87,7 @@ const platforms = computed(() => countBy(games.value || [], gamePlatforms).map((
 const genres = computed(() => countBy(games.value || [], (g) => g.genres).map(([g]) => g).sort());
 const canFilter = computed(() => platforms.value.length > 1 || genres.value.length > 1);
 
-const SORTS = {
+const SORTS = { // the keys are SORT_KEYS
   recent: (a, b) => b.updated_at.localeCompare(a.updated_at),
   name: byName,
   rating: (a, b) => (b.rating || 0) - (a.rating || 0) || byName(a, b),
@@ -84,15 +96,31 @@ const SORTS = {
   added: (a, b) => b.created_at.localeCompare(a.created_at),
 };
 
-const shown = computed(() => {
-  const needle = q.value.trim().toLowerCase();
+// The search ignores case, accents and umlauts ("pokemon" finds Pokémon)
+const matching = computed(() => {
+  const needle = fold(q.value.trim());
   return (games.value || [])
     .filter((g) => status.value === 'all' || g.status === status.value)
     .filter((g) => !platform.value || gamePlatforms(g).includes(platform.value))
     .filter((g) => !genre.value || g.genres.includes(genre.value))
-    .filter((g) => !needle || [g.name, g.developer, g.franchise].some((s) => s?.toLowerCase().includes(needle)))
-    .sort(SORTS[sort.value] || SORTS.recent);
+    .filter((g) => !needle || [g.name, g.developer, g.franchise].some((s) => fold(s).includes(needle)));
 });
+// A DLC whose game is shown too sits with it (the game's page lists it)
+const dlcCounts = computed(() => dlcByParent(matching.value));
+const shown = computed(() => matching.value
+  .filter((g) => !(g.parent_igdb_id && dlcCounts.value.has(g.parent_igdb_id)))
+  .sort(SORTS[sort.value] || SORTS.recent));
+
+// Release radar, above the wishlist: what comes out next (soonest first) and what came out in
+// the last month
+const radar = computed(() => {
+  if (status.value !== 'wishlist' || !today.value) return [];
+  const monthAgo = new Date(Date.parse(`${today.value}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
+  return (games.value || [])
+    .filter((g) => g.status === 'wishlist' && g.release_date && g.release_date.length === 10 && g.release_date >= monthAgo)
+    .sort((a, b) => a.release_date.localeCompare(b.release_date));
+});
+const radarNote = (g) => (g.release_date <= today.value ? t('library.outNow') : formatPartial(g.release_date));
 
 // Faded covers (settings) only where they tell something apart: under "All"
 const fading = computed(() => fade.value === 'undone' && status.value === 'all');
@@ -174,8 +202,18 @@ function resetFilters() {
           </button>
         </div>
 
+        <section v-if="radar.length && !q.trim()" class="radar">
+          <h2 class="section">{{ t('library.radar') }}</h2>
+          <div class="shelf">
+            <GameTile v-for="g in radar" :key="g.id" :game="g" hide-status :note="radarNote(g)" :selected="String(g.id) === route.params.id" />
+          </div>
+        </section>
+
         <div v-if="shown.length" class="grid">
-          <GameTile v-for="g in shown" :key="g.id" :game="g" :hide-status="status !== 'all'" :selected="String(g.id) === route.params.id" :class="{ faded: fading && !isDone(g) }" />
+          <GameTile
+            v-for="g in shown" :key="g.id" :game="g" :hide-status="status !== 'all'" :selected="String(g.id) === route.params.id"
+            :dlc="g.igdb_id ? dlcCounts.get(g.igdb_id) || 0 : 0" :class="{ faded: fading && !isDone(g) }"
+          />
         </div>
         <div v-else class="empty">
           <p>{{ t('library.noMatch') }}</p>

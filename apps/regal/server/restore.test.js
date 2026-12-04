@@ -33,6 +33,26 @@ test('a backup comes back as it was exported', () => {
   assert.equal(byTitle('Kochbuch').id, own, 'the same id where it is free');
 });
 
+test('re-read history and format round-trip through export and restore', () => {
+  store.updateBook(own, { format: 'physical', started_on: '2024-01', finished_on: '2024-02', rating: 8 });
+  const r = store.startReread(own, '2026-12-04');
+  assert.equal(r.book.status, 'reading');
+  assert.equal(r.reads.length, 1);
+  assert.equal(r.reads[0].finished_on, '2024-02');
+  const backup = exported();
+  assert.equal(backup.reads.length, 1);
+
+  store.deleteBook(own);
+  restore(backup);
+  const restored = byTitle('Kochbuch');
+  assert.equal(restored.format, 'physical');
+  assert.equal(store.listReads(restored.id).length, 1);
+  assert.equal(store.listReads(restored.id)[0].finished_on, '2024-02');
+  // Put back original state for subsequent tests
+  store.deleteRead(restored.id, store.listReads(restored.id)[0].id);
+  store.updateBook(restored.id, { status: 'read', format: null, started_on: null, finished_on: null });
+});
+
 test('a Calibre book takes only your part from the backup; your own same book keeps its cover', () => {
   const backup = exported();
   store.updateBook(fromCalibre, { title: 'Der Schwarm (Neuausgabe)', formats: ['EPUB', 'PDF'], cover_file: 'neu.jpg', cover_source: 'calibre', status: 'read', current_page: 900 }, { touch: false });
@@ -56,4 +76,27 @@ test('a broken backup changes nothing', () => {
   assert.throws(() => restore({ app: 'regal', books: [book, book] }), { code: 'bad_backup' });
   assert.throws(() => restore({ app: 'regal', books: [{ id: 99, status: 'want' }] }), { code: 'bad_backup' }, 'no title');
   assert.deepEqual(exported().books, before);
+});
+
+test('people from People and the catalog cover address come back; a restored own book is one to fetch a cover for', () => {
+  const anna = [{ id: 7, name: 'Anna' }];
+  store.updateBook(own, { lent_to: anna, recommended_by: [{ id: 9, name: 'Ben' }], cover_url: 'https://covers.openlibrary.org/b/id/1-L.jpg' });
+  const backup = exported();
+  assert.deepEqual(backup.books.find((b) => b.id === own).lent_to, anna);
+  store.deleteBook(own);
+  const { removedCovers } = restore(backup);
+  assert.deepEqual(removedCovers, []);
+  const back = byTitle('Kochbuch');
+  assert.deepEqual([back.lent_to, back.recommended_by], [anna, [{ id: 9, name: 'Ben' }]]);
+  assert.equal(back.cover_file, null);
+  assert.deepEqual(store.booksWithoutCover().map((b) => [b.id, b.cover_url]), [[back.id, 'https://covers.openlibrary.org/b/id/1-L.jpg']]);
+  // A Calibre book's people are yours too, so they come back as well
+  const calibre = backup.books.find((b) => b.calibre_uuid === 'u-7');
+  restore({ ...backup, books: backup.books.map((b) => (b === calibre ? { ...b, lent_to: anna } : b)) });
+  assert.deepEqual(store.getBook(fromCalibre).lent_to, anna);
+
+  const [book] = backup.books;
+  assert.throws(() => restore({ app: 'regal', books: [{ ...book, lent_to: ['Anna'] }] }), { detail: 'books 1: lent_to' });
+  assert.throws(() => restore({ app: 'regal', books: [{ ...book, recommended_by: [{ id: 'x', name: 'A' }] }] }), { detail: 'books 1: recommended_by' });
+  assert.throws(() => restore({ app: 'regal', books: [{ ...book, cover_url: 'javascript:alert(1)' }] }), { detail: 'books 1: cover_url' });
 });

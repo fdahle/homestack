@@ -44,7 +44,7 @@ for (const status of ['wishlist', 'backlog', 'finished', 'completed', 'dropped']
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function start({ token = TOKEN } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, games: store.playingNow, search: store.searchGames });
+  mountLinkApi(app, { token, games: store.playingNow, search: store.searchGames, calendar: store.wishlistReleases });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'checkpoint_session' }), users: store.users, protect: ['/api', '/covers'] });
   app.get('/api/games', (req, res) => res.json(store.listGames()));
   app.use(errorHandler());
@@ -158,4 +158,49 @@ test('search: no, too short or too long a query is a 400; the token is still the
     }
     assert.equal((await search(call, 'x'.repeat(100))).status, 200);
     assert.equal((await search(call, 'knight', `Bearer ${'b'.repeat(64)}`)).status, 401);
+  }));
+
+test('search: developer and franchise find a game too, after the names', async () => {
+  const byName = store.insertGame({ name: 'Remedy Story', status: 'backlog' });
+  const byDev = store.insertGame({ name: 'Control', developer: 'Remedy Entertainment', status: 'finished' });
+  const bySeries = store.insertGame({ name: 'Breath of the Wild', franchise: 'The Legend of Zelda', status: 'completed' });
+  await withApp({}, async (call) => {
+    assert.deepEqual((await search(call, 'remedy')).body.hits.map((h) => h.id), [byName, byDev]);
+    assert.ok((await search(call, 'legend of zelda')).body.hits.some((h) => h.id === bySeries));
+  });
+});
+
+// --- Termine's calendar ---
+
+const calendar = async (call, query, authorization = `Bearer ${TOKEN}`) => {
+  const res = await call(`/api/link/calendar${query}`, { authorization });
+  return { status: res.status, body: await res.json() };
+};
+
+test('calendar: the wishlist games that come out in the range, soonest first', async () => {
+  const later = store.insertGame({ name: 'Hollow Knight: Silksong', status: 'wishlist', release_date: '2027-02-10', platforms: ['PC', 'Switch'] });
+  const soon = store.insertGame({ name: 'Metroid Prime 4', status: 'wishlist', release_date: '2027-01-15', platforms: ['Switch', 'Switch 2'], owned_on: ['Switch 2'] });
+  store.insertGame({ name: 'Out of range', status: 'wishlist', release_date: '2027-06-01' });
+  store.insertGame({ name: 'Only a year', status: 'wishlist', release_date: '2027' });
+  store.insertGame({ name: 'Bought already', status: 'backlog', release_date: '2027-01-20' });
+  await withApp({}, async (call) => {
+    const { status, body } = await calendar(call, '?from=2027-01-01&to=2027-03-31');
+    assert.equal(status, 200);
+    assert.deepEqual(body, { events: [
+      { id: `release-${soon}`, title: 'Metroid Prime 4', date: '2027-01-15', time: null, detail: 'Erscheint · Switch 2', path: `/game/${soon}` },
+      { id: `release-${later}`, title: 'Hollow Knight: Silksong', date: '2027-02-10', time: null, detail: 'Erscheint · PC, Switch', path: `/game/${later}` },
+    ] });
+    // Both ends count
+    assert.equal((await calendar(call, '?from=2027-01-15&to=2027-01-15')).body.events.length, 1);
+  });
+});
+
+test('calendar: a bad or too long range is a 400; the token is the key', () =>
+  withApp({}, async (call) => {
+    for (const q of ['', '?from=2027-01-01', '?from=2027-01-01&to=2026-12-31', '?from=2027-02-30&to=2027-03-01', '?from=2027-1-1&to=2027-02-01',
+      '?from=2027-01-01&to=2027-05-02']) {
+      assert.deepEqual(await calendar(call, q), { status: 400, body: { error: 'bad_range' } }, q);
+    }
+    assert.equal((await calendar(call, '?from=2027-01-01&to=2027-05-01')).status, 200, '120 days is fine');
+    assert.equal((await calendar(call, '?from=2027-01-01&to=2027-01-31', `Bearer ${'b'.repeat(64)}`)).status, 401);
   }));

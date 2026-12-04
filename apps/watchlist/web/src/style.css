@@ -132,8 +132,37 @@
 .ep-overview.open { display: block; }
 /* No spoilers: unseen episodes' descriptions stay blurred until tapped */
 .ep-overview.blurred { filter: blur(4px); user-select: none; }
+/* When you saw a ticked episode: its date opens under it */
+.episode { flex-wrap: wrap; }
+.ep-date-btn { color: var(--muted); opacity: 0.55; }
+.ep-date-btn:hover, .ep-date-btn.active { opacity: 1; }
+.ep-date { flex-basis: 100%; margin: 2px 0 6px 40px; max-width: calc(100% - 40px); }
+/* Ticking without a date, for catching up on old seasons */
+.check-label.undated { margin: 0 4px 6px; font-size: 0.88rem; align-items: flex-start; }
+.check-label.undated input { margin-top: 3px; }
 .add-season { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; padding: 10px 4px 6px; border-top: 1px solid var(--line); }
 .add-season label { min-width: 160px; }
+
+/* Facts and genres that open the library with them */
+.fact-link { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.fact-link:hover { color: var(--accent); text-decoration-color: currentColor; }
+a.tag:hover { border-color: var(--accent); color: var(--accent); }
+
+/* People from People on a title */
+.people-field { display: flex; flex-direction: column; gap: 4px; }
+.people-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tag.person { padding: 2px 4px 2px 10px; font-size: 0.85rem; color: var(--text); }
+.tag.person a { color: inherit; }
+.tag.person .link-btn { display: inline-flex; padding: 2px; color: var(--muted); }
+.tag.person .link-btn .icon { width: 13px; height: 13px; }
+.people-add { width: auto; min-height: 0; padding: 3px 10px; border-radius: 999px; font-size: 0.85rem; }
+
+/* The other films of its collection */
+.collection-list { list-style: none; margin: 0; padding: 0; }
+.collection-list a { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 8px; color: var(--text); }
+.collection-list a:hover { background: color-mix(in srgb, var(--line) 45%, transparent); }
+.collection-list .icon { width: 17px; height: 17px; color: var(--st); flex: none; }
+.collection-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Where to stream */
 .providers .card-title { display: flex; align-items: baseline; gap: 8px; }
@@ -170,7 +199,35 @@
 .soon-row .thumb { flex: 0 0 38px; border-radius: 5px; }
 .soon-row .thumb .cover-placeholder { font-size: 0.5rem; padding: 2px; }
 
+/* --- tonight: a film from the watchlist by chance --- */
+
+.next-filters { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.next-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.next-filter-row select { width: auto; flex: 1; max-width: 280px; }
+.pick { display: flex; gap: 18px; align-items: flex-start; padding: 18px; transition: opacity 0.25s, transform 0.25s; }
+.pick.rolling { opacity: 0.4; transform: scale(0.98); }
+.pick-cover { flex: 0 0 150px; }
+.pick-cover .cover { box-shadow: 0 4px 18px rgb(0 0 0 / 0.15); }
+.pick-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.pick-body h2 { margin: 0; font-size: 1.4rem; }
+.pick-body h2 a { color: var(--text); }
+.pick-body p { margin: 0; }
+.pick-body p .icon { width: 15px; height: 15px; vertical-align: -2px; }
+.pick-body .row-buttons { margin-top: 8px; }
+
 /* --- settings --- */
+
+.service-list { list-style: none; margin: 0; padding: 0; }
+.service-list li { border-top: 1px solid var(--line); }
+.service-list li:first-child { border-top: 0; }
+.service-list .check-label { display: flex; padding: 8px 0; }
+.service-list img { width: 28px; height: 28px; border-radius: 8px; }
+.service-list .grow { flex: 1; }
+.import-sources { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.import-sources strong { color: var(--text); }
+.file-btn { position: relative; align-self: flex-start; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-btn.disabled { opacity: 0.5; pointer-events: none; }
 
 code { font: 0.82rem ui-monospace, monospace; padding: 1px 5px; border-radius: 5px; background: var(--line); overflow-wrap: anywhere; }
 
@@ -184,6 +241,8 @@ code { font: 0.82rem ui-monospace, monospace; padding: 1px 5px; border-radius: 5
   .seen-btn span { display: none; }
   .seen-btn .icon { width: 22px; height: 22px; }
   .season-progress { display: none; }
+  .pick { flex-direction: column; align-items: stretch; }
+  .pick-cover { flex: none; width: 160px; align-self: center; }
 }
 
 @media (min-width: 1024px) {
@@ -191,4 +250,6 @@ code { font: 0.82rem ui-monospace, monospace; padding: 1px 5px; border-radius: 5
   .split.has-detail .next-list { grid-template-columns: 1fr; }
   .soon { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .next-poster { flex-basis: 72px; }
+  .pick-cover { flex-basis: 200px; }
+  .pick-body h2 { font-size: 1.7rem; }
 }

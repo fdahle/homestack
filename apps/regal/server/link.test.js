@@ -39,7 +39,7 @@ for (const status of ['want', 'unread', 'read', 'dropped']) store.insertBook({ t
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function start({ token = TOKEN } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, books: store.readingNow, search: store.searchBooks });
+  mountLinkApi(app, { token, books: store.readingNow, search: store.searchBooks, setPage: store.setReadingPage });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'regal_session' }), users: store.users, protect: ['/api', '/covers'] });
   app.get('/api/books', (req, res) => res.json(store.listBooks()));
   app.use(errorHandler());
@@ -48,6 +48,10 @@ async function start({ token = TOKEN } = {}) {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = (path, headers = {}) => fetch(base + path, { headers });
+  call.post = async (path, body, authorization = `Bearer ${TOKEN}`) => {
+    const res = await fetch(base + path, { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
   return { call, close: () => server.close() };
 }
 
@@ -83,15 +87,15 @@ test('the books being read, the last touched first, at most 8, with only these f
     const { books, ...rest } = await res.json();
     assert.deepEqual(rest, {});
     assert.deepEqual(books.map((b) => b.id), reading.slice(2).reverse());
-    for (const b of books) assert.deepEqual(Object.keys(b).sort(), ['authors', 'cover', 'id', 'path', 'progress', 'title']);
+    for (const b of books) assert.deepEqual(Object.keys(b).sort(), ['authors', 'cover', 'id', 'page', 'pages', 'path', 'progress', 'title']);
     // The Lesehilfe knows the chapter: 450 of 1000 words is in the second of four
     assert.deepEqual(books[0], {
       id: lesehilfe, title: 'Buch 10', authors: ['Ada Autorin'], cover: null, path: `/book/${lesehilfe}`,
-      progress: { percent: 45, chapter: 2, chapters: 4 },
+      progress: { percent: 45, chapter: 2, chapters: 4 }, page: 50, pages: 200,
     });
     // A cover Regal serves; no page count, no progress
     assert.deepEqual(books[1], {
-      id: reading[8], title: 'Buch 9', authors: ['Ada Autorin'], cover: '/covers/9-abc.jpg', path: `/book/${reading[8]}`, progress: null,
+      id: reading[8], title: 'Buch 9', authors: ['Ada Autorin'], cover: '/covers/9-abc.jpg', path: `/book/${reading[8]}`, progress: null, page: 50, pages: null,
     });
     // Otherwise the page: 50 of 200
     assert.deepEqual(books[2].progress, { percent: 25, chapter: null, chapters: null });
@@ -108,6 +112,38 @@ test('the link API sits before the login, and the token opens nothing else', () 
   withApp({}, async (call) => {
     assert.equal((await call('/api/books', { authorization: `Bearer ${TOKEN}` })).status, 401);
     assert.equal((await call('/covers/9-abc.jpg', { authorization: `Bearer ${TOKEN}` })).status, 401);
+  }));
+
+// --- Start setting the page ---
+
+test('page: Start sets the page of a book being read, and gets it back as /today has it', () =>
+  withApp({}, async (call) => {
+    const id = reading[2];
+    const { status, body } = await call.post('/api/link/page', { id, page: 120 });
+    assert.equal(status, 200);
+    assert.equal(body.book.id, id);
+    assert.equal(body.book.page, 120);
+    // The whole card comes back too, the changed book first
+    assert.equal(body.books[0].id, id);
+    assert.deepEqual(body.book.progress, { percent: 60, chapter: null, chapters: null });
+    assert.equal(store.getBook(id).current_page, 120);
+    // It is your change: the book moves to the front of /today
+    assert.equal(store.readingNow()[0].id, id);
+    assert.equal((await call.post('/api/link/page', { id, page: 200 })).status, 200, 'the last page is fine');
+    store.updateBook(id, { current_page: 50 });
+  }));
+
+test('page: past the end, not a whole number or no such book being read is refused; the token is the key', () =>
+  withApp({}, async (call) => {
+    const id = reading[3];
+    assert.deepEqual(await call.post('/api/link/page', { id, page: 201 }), { status: 400, body: { error: 'bad_page' } });
+    for (const page of [-1, 1.5, '12', null]) assert.deepEqual((await call.post('/api/link/page', { id, page })).body, { error: 'bad_page' }, `page: ${page}`);
+    assert.deepEqual((await call.post('/api/link/page', { id: 'x', page: 3 })).body, { error: 'bad_id' });
+    const done = store.insertBook({ title: 'Fertig', status: 'read' });
+    assert.deepEqual(await call.post('/api/link/page', { id: done, page: 3 }), { status: 404, body: { error: 'not_found' } });
+    assert.equal((await call.post('/api/link/page', { id: 999_999, page: 3 })).status, 404);
+    assert.equal((await call.post('/api/link/page', { id, page: 3 }, `Bearer ${'b'.repeat(64)}`)).status, 401);
+    assert.equal(store.getBook(id).current_page, 50, 'nothing changed');
   }));
 
 // --- Start's search ---

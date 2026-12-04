@@ -91,7 +91,7 @@ const setStatus = (episodeId, status) => store.updateSeries(store.episodeById(ep
 
 async function start({ token = TOKEN } = {}) {
   const app = createApp();
-  mountLinkApi(app, { token, episodes: () => store.linkToday(TODAY, { limit: 3 }), search: store.searchTitles, watch, setStatus });
+  mountLinkApi(app, { token, episodes: () => store.linkToday(TODAY, { limit: 3 }), calendar: store.linkCalendar, search: store.searchTitles, watch, setStatus });
   mountAccount(app, { auth: createAuth({ users: store.users, cookie: 'watchlist_session' }), users: store.users });
   app.get('/api/series', (req, res) => res.json([]));
   app.use(errorHandler());
@@ -239,4 +239,39 @@ test('undo on a finished show that still runs keeps it finished', () =>
     assert.equal(store.getSeries(s, TODAY).status, 'finished');
     await post(call, '/api/link/undo', { undo: done.body.undo });
     assert.deepEqual([store.episodeById(ep.id).watched, store.getSeries(s, TODAY).status], [false, 'finished']);
+  }));
+
+// --- Termine's calendar ---
+
+const calendar = async (call, query, authorization = `Bearer ${TOKEN}`) => {
+  const res = await call(`/api/link/calendar${query}`, { authorization });
+  return { status: res.status, body: await res.json() };
+};
+
+test('calendar: unseen episodes of the shows you follow and watchlist films coming out, by day', async () => {
+  const show1 = show('Kalender', 'watching', [[1, 1, '2027-03-01', true], [1, 2, '2027-03-08'], [0, 1, '2027-03-09'], [1, 3, '2027-04-30']]);
+  show('Kalender gemerkt', 'watchlist', [[1, 1, '2027-03-05']]);
+  show('Kalender vorbei', 'finished', [[1, 1, '2027-03-06']], { tmdb_status: 'Ended' });
+  const film = store.insertFilm({ title: 'Kinostart', release_date: '2027-03-04', director: 'Greta Gerwig', status: 'watchlist' });
+  store.insertFilm({ title: 'Schon gesehen', release_date: '2027-03-04', status: 'watched' });
+  store.insertFilm({ title: 'Nur ein Jahr', release_date: '2027', status: 'watchlist' });
+  const ep = store.episodesOf(show1).find((e) => e.season === 1 && e.number === 2);
+  await withApp({}, async (call) => {
+    const { status, body } = await calendar(call, '?from=2027-03-01&to=2027-03-31');
+    assert.equal(status, 200);
+    assert.deepEqual(body.events, [
+      { id: `film-${film}`, title: 'Kinostart', date: '2027-03-04', time: null, detail: 'Film · Greta Gerwig', kind: 'film', path: `/filme/${film}` },
+      { id: `ep-${ep.id}`, title: 'Kalender', date: '2027-03-08', time: null, detail: 'S1 E2 · Kalender 1x2', kind: 'episode', path: `/serien/${show1}` },
+    ]);
+    assert.deepEqual((await calendar(call, '?from=2027-03-02&to=2027-03-03')).body, { events: [] });
+  });
+});
+
+test('calendar: a bad or too long range is a 400; the token is still the key', () =>
+  withApp({}, async (call) => {
+    for (const q of ['', '?from=2027-03-01', '?from=2027-03-10&to=2027-03-01', '?from=2027-02-30&to=2027-03-01', '?from=2027-01-01&to=2027-06-01', '?from=heute&to=morgen']) {
+      assert.deepEqual(await calendar(call, q), { status: 400, body: { error: 'bad_range' } }, q);
+    }
+    assert.equal((await calendar(call, '?from=2027-01-01&to=2027-05-01')).status, 200);
+    assert.equal((await calendar(call, '?from=2027-01-01&to=2027-01-02', `Bearer ${'b'.repeat(64)}`)).status, 401);
   }));
