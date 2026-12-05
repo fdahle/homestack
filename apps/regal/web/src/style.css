@@ -315,7 +315,7 @@
 }
 
 
-/* People from People on a book: lent to, recommended by */
+/* People from Contacts on a book: lent to, recommended by */
 .people-field { display: flex; flex-direction: column; gap: 4px; }
 .people-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tag.person { padding: 2px 4px 2px 10px; font-size: 0.85rem; color: var(--text); }

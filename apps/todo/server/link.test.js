@@ -71,7 +71,7 @@ test("Start gets the day's tasks with a path and nothing private (?user= is igno
     }
   }));
 
-test("People's link answers, and the token opens nothing else", () =>
+test("Contacts' link answers, and the token opens nothing else", () =>
   withApp({}, async (call) => {
     assert.deepEqual(await (await call('/api/link/tasks?person=1', auth)).json(), { tasks: [] });
     assert.equal((await call('/api/link/tasks?person=x', auth)).status, 400);
@@ -143,7 +143,7 @@ test('Start ticks a task off and takes it back; a repeating one moves on and lea
     assert.equal((await call.post('/api/link/done', { id: 'nope' })).body.error, 'bad_task');
   }));
 
-test('Termine gets the open tasks due in a range; a bad range is refused', () =>
+test('Calendar gets the open tasks due in a range; a bad range is refused', () =>
   withApp({}, async (call) => {
     const body = await (await call('/api/link/calendar?from=2026-11-28&to=2026-11-30', auth)).json();
     assert.ok(body.events.some((e) => e.title === 'Müll' && e.time === '07:00' && e.date === '2026-11-30'));
@@ -168,7 +168,7 @@ test('Start adds a gift task about a friend, due on a set day, and not twice', (
     assert.equal((await call.post('/api/link/task', { ...body, people: [{ id: 'x' }] })).body.error, 'bad_people');
   }));
 
-test('"@Anna" in a line from Start links her from People; nobody asked without an @', async () => {
+test('"@Anna" in a line from Start links her from Contacts; nobody asked without an @', async () => {
   let asked = 0;
   const people = async () => {
     asked++;

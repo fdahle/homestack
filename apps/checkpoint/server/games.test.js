@@ -109,7 +109,7 @@ test('your own play time, time to beat and Steam game', () => {
   }
 });
 
-test('owned on, and people from People', () => {
+test('owned on, and people from Contacts', () => {
   assert.deepEqual(cleanGameInput({ ownedOn: ['Switch', 'Switch'] }), { owned_on: ['Switch'] });
   assert.deepEqual(cleanGameInput({ playedWith: [{ id: 3, name: ' Anna ' }, { id: 3, name: 'Anna again' }, { id: 9, name: 'Ben', city: 'Köln' }], recommendedBy: null }), {
     played_with: [{ id: 3, name: 'Anna' }, { id: 9, name: 'Ben' }], recommended_by: [],

@@ -35,7 +35,7 @@ function watchEpisodes(series, ids, watched, watchedOn = store.localDate()) {
 }
 
 // Start asks for today's episodes, searches the films and series, and ticks an aired episode
-// seen; Termine asks for the coming air dates and film releases. With LINK_TOKEN (link.js), before the login
+// seen; Calendar asks for the coming air dates and film releases. With LINK_TOKEN (link.js), before the login
 mountLinkApi(app, {
   episodes: () => store.linkToday(store.localDate()),
   calendar: store.linkCalendar,
@@ -105,11 +105,11 @@ app.patch('/api/settings', (req, res) => {
   res.json(settings());
 });
 
-// --- people from People, for "recommended by" and "watched with" (PEOPLE_URL, PEOPLE_LINK_TOKEN) ---
+// --- people from Contacts, for "recommended by" and "watched with" (CONTACTS_URL, CONTACTS_LINK_TOKEN) ---
 
-// → { people: [{ id, name, nickname, archived }] }, or { people: null } when People isn't set
-// up. Kept for a few minutes; when People can't be reached, the last list (stale: true).
-const peopleApp = linkTarget('PEOPLE', 'People');
+// → { people: [{ id, name, nickname, archived }] }, or { people: null } when Contacts isn't set
+// up. Kept for a few minutes; when Contacts can't be reached, the last list (stale: true).
+const peopleApp = linkTarget('CONTACTS', 'Contacts');
 let people = null;
 let peopleAt = 0;
 app.get('/api/people', route(async (req, res) => {
@@ -120,7 +120,7 @@ app.get('/api/people', route(async (req, res) => {
       people = (Array.isArray(data.people) ? data.people : []).map((p) => ({ id: p.id, name: p.name, nickname: p.nickname || null, archived: Boolean(p.archived) }));
       peopleAt = Date.now();
     } catch (err) {
-      console.warn(`People: ${err.message}`);
+      console.warn(`Contacts: ${err.message}`);
       if (!people) return res.status(502).json({ error: 'link_failed' });
       return res.json({ people, stale: true });
     }

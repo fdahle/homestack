@@ -9,8 +9,8 @@ import { isRealDate } from '../lib/dates.js';
 
 // /new#hs=… : what another homestack app handed over (kit/links.js: Notizbuch's "Als Aufgabe")
 // becomes a task and opens, to give it a date. Its checklist is the subtasks, a label names the
-// list (else the area's first list), and the note ends with a link back. From People's
-// "Aufgabe hinzufügen": an empty task about that friend, starting in its title. From Termine's
+// list (else the area's first list), and the note ends with a link back. From Contacts'
+// "Aufgabe hinzufügen": an empty task about that friend, starting in its title. From Calendar's
 // "Aufgabe in To-do": a follow-up to a meeting, due on its day (?due=). Without
 // anything handed over: back to Today.
 // Any page can link here, so nothing is saved until you say so: it shows as a draft first.
@@ -30,7 +30,7 @@ onMounted(async () => {
   if (!handed) return router.replace('/');
   const fields = handoffToTask(handed, { lists: lists.value, fallbackList: areaListId.value, appName: APPS[handed.from.app]?.name });
   if (handed.people.length) fields.people = handed.people;
-  // Termine's "Aufgabe in To-do": due on the meeting's day (/new?due=YYYY-MM-DD)
+  // Calendar's "Aufgabe in To-do": due on the meeting's day (/new?due=YYYY-MM-DD)
   if (isRealDate(String(route.query.due || ''))) fields.due_date = String(route.query.due);
   draft.value = fields;
   title.value = fields.title;

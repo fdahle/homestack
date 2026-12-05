@@ -310,7 +310,7 @@ h2.section .section-link { display: inline-flex; align-items: center; gap: 4px; 
   .split-detail .task-page { padding-top: 12px; }
 }
 
-/* Friends from People: on a task, in a row, and the list to pick from ("@An…", "Person …") */
+/* Friends from Contacts: on a task, in a row, and the list to pick from ("@An…", "Person …") */
 .people-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .person-chip { gap: 4px; padding-right: 4px; }
 .person-chip a { color: var(--accent); font-weight: 550; }

@@ -22,7 +22,7 @@ const auth = createAuth({ users: store.users, cookie: 'todo_session' });
 app.get('/ics/:file', (req, res) => {
   if (!store.isIcsToken(String(req.params.file).replace(/\.ics$/, ''))) return res.status(404).type('text').send('Not found');
   const origin = `${req.protocol}://${req.get('host')}`;
-  // Your tasks: no copy in any cache on the way (like People's feed). With an area picked in the
+  // Your tasks: no copy in any cache on the way (like Contacts' feed). With an area picked in the
   // settings, only the tasks in its lists (a work phone gets the work area only).
   const area = store.icsArea() && store.tasks.liveAreas().find((a) => a.id === store.icsArea());
   const members = area ? new Set(area.members) : null;
@@ -31,13 +31,13 @@ app.get('/ics/:file', (req, res) => {
   res.send(buildCalendar({ tasks, lists: store.tasks.listNames(), origin, name: area ? `To-do · ${area.name}` : 'To-do' }));
 });
 
-// --- contacts from People, for "@Anna" (PEOPLE_URL, PEOPLE_LINK_TOKEN; People was Stammtisch,
+// --- contacts from Contacts, for "@Anna" (CONTACTS_URL, CONTACTS_LINK_TOKEN; Contacts was Stammtisch,
 // so STAMMTISCH_URL / STAMMTISCH_LINK_TOKEN still work) ---
 
-// → [{ id, name, nickname, archived }], or null when People isn't set up. Kept for a few minutes;
-// when People can't be reached, the last list (stale: true), or throws without one.
-const peopleTarget = linkTarget('PEOPLE', 'People');
-const peopleApp = peopleTarget.enabled ? peopleTarget : linkTarget('STAMMTISCH', 'People');
+// → [{ id, name, nickname, archived }], or null when Contacts isn't set up. Kept for a few minutes;
+// when Contacts can't be reached, the last list (stale: true), or throws without one.
+const peopleTarget = linkTarget('CONTACTS', 'Contacts');
+const peopleApp = peopleTarget.enabled ? peopleTarget : linkTarget('STAMMTISCH', 'Contacts');
 let friends = null;
 let friendsAt = 0;
 async function loadFriends() {
@@ -49,14 +49,14 @@ async function loadFriends() {
     friendsAt = Date.now();
     return { people: friends };
   } catch (err) {
-    console.warn(`Contacts from People: ${err.message}`);
+    console.warn(`Contacts from Contacts: ${err.message}`);
     if (!friends) throw err;
     return { people: friends, stale: true };
   }
 }
 
-// People (a person's tasks) and Start (the day's tasks) ask with their own tokens (server/link.js);
-// Start's quick capture links "@Anna" with the list from People
+// Contacts (a person's tasks) and Start (the day's tasks) ask with their own tokens (server/link.js);
+// Start's quick capture links "@Anna" with the list from Contacts
 mountLinkApi(app, { store, people: async () => (await loadFriends().catch(() => ({ people: null }))).people || [] });
 
 // Login, logout, /api/me; everything under /api after this needs a login

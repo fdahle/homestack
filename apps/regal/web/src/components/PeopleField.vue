@@ -4,8 +4,8 @@ import { t } from '../i18n.js';
 import { people, personUrl, pickable } from '../people.js';
 import Icon from '../kit/components/Icon.vue';
 
-// People from People on a book ("Verliehen an", "Empfohlen von"): a chip each, and a menu to add
-// one. Only there once People is linked; names already noted still show without it.
+// Contacts from Contacts on a book ("Verliehen an", "Empfohlen von"): a chip each, and a menu to add
+// one. Only there once Contacts is linked; names already noted still show without it.
 const props = defineProps({ label: { type: String, required: true }, modelValue: { type: Array, default: () => [] } });
 const emit = defineEmits(['update:modelValue']);
 

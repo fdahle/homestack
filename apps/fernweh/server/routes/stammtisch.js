@@ -12,8 +12,8 @@ router.get('/', (_req, res) => res.json(stammtischStatus()))
 // `running` is false. Geocoding takes a second per new address.
 router.post('/sync', (_req, res) => {
   const config = stammtischConfig()
-  if (!config.enabled) return res.status(404).json({ error: 'The People import is not set up' })
-  startStammtischSync({ config }).catch((err) => console.error('People sync failed:', err))
+  if (!config.enabled) return res.status(404).json({ error: 'The Contacts import is not set up' })
+  startStammtischSync({ config }).catch((err) => console.error('Contacts sync failed:', err))
   res.status(202).json(stammtischStatus(config))
 })
 

@@ -170,7 +170,7 @@ test('search: developer and franchise find a game too, after the names', async (
   });
 });
 
-// --- Termine's calendar ---
+// --- Calendar ---
 
 const calendar = async (call, query, authorization = `Bearer ${TOKEN}`) => {
   const res = await call(`/api/link/calendar${query}`, { authorization });

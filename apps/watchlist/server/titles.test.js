@@ -124,7 +124,7 @@ test('the collection a film belongs to', () => {
   assert.equal(fromTmdbMovie({ id: 1, title: 'X', belongs_to_collection: { id: 9, name: 'Reihe' } }).collection_id, 9);
 });
 
-test('people from People: recommended by, watched with', () => {
+test('people from Contacts: recommended by, watched with', () => {
   assert.deepEqual(cleanFilmInput({ recommendedBy: [{ id: 3, name: ' Anna ' }, { id: 3, name: 'Anna again' }], watchedWith: [] }), {
     recommended_by: [{ id: 3, name: 'Anna' }], watched_with: [],
   });

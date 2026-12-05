@@ -1,0 +1,52 @@
+services:
+  calendar:
+    build: .
+    container_name: calendar
+    restart: unless-stopped
+    # Only reachable through nginx on the same machine (see deploy/)
+    ports:
+      - "127.0.0.1:${PORT:-3076}:3000"
+    # A small init as PID 1, so `docker stop` shuts the server down cleanly
+    init: true
+    # Hardening: the server (Node, as the user node) needs no Linux capabilities and can't gain
+    # any through setuid; a ceiling on processes and memory, and logs that don't fill the disk
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 200
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # The other homestack apps (HOMESTACK_APPS) and HOMESTACK_LINK_SECRET, listed once for all apps in
+    # homestack.env at the top of the repository (deploy/README.md)
+    env_file:
+      - path: ../../homestack.env
+        required: false
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Set to log in through Authelia instead of the own account (kit/README.md)
+      AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
+      # Your calendars are fetched again every FEED_MINUTES; FETCH_FEEDS=0: never
+      FEED_MINUTES: ${FEED_MINUTES:-15}
+      # The homestack apps in the calendar and Start's card (with HOMESTACK_LINK_SECRET not needed)
+      LINK_TOKEN: ${LINK_TOKEN:-}
+      TODO_LINK_TOKEN: ${TODO_LINK_TOKEN:-}
+      CONTACTS_LINK_TOKEN: ${CONTACTS_LINK_TOKEN:-}
+      STAMMTISCH_LINK_TOKEN: ${STAMMTISCH_LINK_TOKEN:-}
+      STAMMBAUM_LINK_TOKEN: ${STAMMBAUM_LINK_TOKEN:-}
+      FERNWEH_LINK_TOKEN: ${FERNWEH_LINK_TOKEN:-}
+      WATCHLIST_LINK_TOKEN: ${WATCHLIST_LINK_TOKEN:-}
+      CHECKPOINT_LINK_TOKEN: ${CHECKPOINT_LINK_TOKEN:-}
+      NOTIZBUCH_LINK_TOKEN: ${NOTIZBUCH_LINK_TOKEN:-}
+      # Meeting reminders: the push services' contact (else Calendar's own https address)
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - calendar-data:/data
+
+volumes:
+  calendar-data:

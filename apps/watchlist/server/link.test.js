@@ -241,7 +241,7 @@ test('undo on a finished show that still runs keeps it finished', () =>
     assert.deepEqual([store.episodeById(ep.id).watched, store.getSeries(s, TODAY).status], [false, 'finished']);
   }));
 
-// --- Termine's calendar ---
+// --- Calendar ---
 
 const calendar = async (call, query, authorization = `Bearer ${TOKEN}`) => {
   const res = await call(`/api/link/calendar${query}`, { authorization });

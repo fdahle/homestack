@@ -75,7 +75,7 @@ test('Stapel and Backlog rows can be ticked; Backlog links to the post, never to
 });
 
 test('a birthday row carries the friend and the day, for the gift', () => {
-  const card = cardFor({ app: 'people', data: { events: [], birthdays: [{ id: 3, name: 'Anna Schmidt', date: '2026-12-20', age: 36, path: '/friend/3' }] } }, null, '2026-12-03');
+  const card = cardFor({ app: 'contacts', data: { events: [], birthdays: [{ id: 3, name: 'Anna Schmidt', date: '2026-12-20', age: 36, path: '/friend/3' }] } }, null, '2026-12-03');
   assert.deepEqual(card.rows[0].gift, { id: 3, name: 'Anna Schmidt', date: '2026-12-20' });
 });
 
@@ -103,17 +103,17 @@ test('Stammbaum: the family\'s birthdays and anniversaries by day, each opening 
   assert.deepEqual(card.rows[1].gift, { id: 'anna', name: 'Anna Berg', date: '2026-12-10' });
 });
 
-test('Termine: a meeting opens its call, the rest open in Termine on that day', () => {
+test('Calendar: a meeting opens its call, the rest open in Calendar on that day', () => {
   const events = [
     { uid: 'a#1', title: 'Stand-up', start: '2026-12-03T09:30', end: '2026-12-03T09:45', all_day: false, meeting: 'https://teams.microsoft.com/l/meetup-join/x', path: '/?day=2026-12-03&event=a%231' },
     { uid: 'b#1', title: 'Zahnarzt', start: '2026-12-04T16:00', end: '2026-12-04T17:00', all_day: false, meeting: null, path: '/?day=2026-12-04&event=b%231' },
     { uid: 'c#1', title: 'Ohne Pfad', start: '2026-12-04T18:00', end: '2026-12-04T19:00', all_day: false, meeting: null },
   ];
-  const card = cardFor({ app: 'termine', data: { today: '2026-12-03', events } }, 'https://calendar.example.org', '2026-12-03');
+  const card = cardFor({ app: 'calendar', data: { today: '2026-12-03', events } }, 'https://calendar.example.org', '2026-12-03');
   assert.deepEqual(card.rows.map((r) => r.href), [
     'https://teams.microsoft.com/l/meetup-join/x',
     'https://calendar.example.org/?day=2026-12-04&event=b%231',
     'https://calendar.example.org',
   ]);
-  assert.equal(cardFor({ app: 'termine', data: { events } }, null, '2026-12-03').rows[1].href, null);
+  assert.equal(cardFor({ app: 'calendar', data: { events } }, null, '2026-12-03').rows[1].href, null);
 });

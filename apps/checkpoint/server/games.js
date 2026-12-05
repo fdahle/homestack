@@ -65,7 +65,7 @@ function cleanSteamAppid(v) {
   return n;
 }
 
-// People from People: [{ id, name }], at most 20; the name is kept so it shows without People
+// Contacts from Contacts: [{ id, name }], at most 20; the name is kept so it shows without Contacts
 function cleanPeople(v) {
   if (v === undefined) return undefined;
   if (v === null) return [];

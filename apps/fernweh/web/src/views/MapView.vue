@@ -521,13 +521,14 @@ function takeSharedText() {
   history.replaceState(history.state, '', location.pathname + (query ? `?${query}` : '') + location.hash)
   return shared
 }
-// People links here as /?people=<contact id> (Stammtisch, its older name, as /?stammtisch=): show their address pin. Nothing happens
+// Contacts links here as /?contacts=<contact id> (People and Stammtisch, its older names, as /?people= and /?stammtisch=): show their address pin. Nothing happens
 // when no person is linked to the friend or they have no address pin.
 function focusStammtischFriend() {
   if (!globalThis.location?.search) return
   const params = new URLSearchParams(location.search)
-  const friendId = params.get('people') ?? params.get('stammtisch')
+  const friendId = params.get('contacts') ?? params.get('people') ?? params.get('stammtisch')
   if (friendId == null) return
+  params.delete('contacts')
   params.delete('people')
   params.delete('stammtisch')
   const query = params.toString()
@@ -586,7 +587,7 @@ function showCollection(id) {
   if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 14 })
 }
 
-// People (an event's place) and Stammbaum (a relative's places) link here as /?q=<text>: the text
+// Contacts (an event's place) and Stammbaum (a relative's places) link here as /?q=<text>: the text
 // goes into the search field and is searched at once, your own places first, then OpenStreetMap.
 function searchFromUrl() {
   if (!globalThis.location?.search) return

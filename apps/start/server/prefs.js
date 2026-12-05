@@ -41,10 +41,13 @@ export const DEFAULT_PREFS = {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // [ids] from `allowed`, each once; anything else is refused (lenient: left out, for what was
-// saved before an app id went away)
+// saved before an app id went away, or under an app's older name)
+// Apps that were renamed: their old id → the new one
+const RENAMED = { stammtisch: 'contacts', people: 'contacts', termine: 'calendar' };
+
 function ids(value, allowed, lenient) {
   if (!Array.isArray(value)) throw new BadRequest('bad_layout');
-  const mapped = lenient ? value.map((id) => (id === 'stammtisch' ? 'people' : id)) : value;
+  const mapped = lenient ? value.map((id) => RENAMED[id] ?? id) : value;
   const known = mapped.filter((id) => allowed.includes(id));
   if (!lenient && (known.length < value.length || value.length > allowed.length)) throw new BadRequest('bad_layout');
   return [...new Set(known)];

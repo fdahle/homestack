@@ -201,7 +201,7 @@ export async function replaceFamily(markdown: string, message: string): Promise<
   return toSource(body.family);
 }
 
-// --- the calendar feed, and People ---
+// --- the calendar feed, and Contacts ---
 
 /** The feed's secret address, absolute; `renew` makes a new one and the old one stops working. */
 export async function calendarUrl(renew = false): Promise<string> {
@@ -210,7 +210,7 @@ export async function calendarUrl(renew = false): Promise<string> {
   return url(((await response.json()) as { path: string }).path);
 }
 
-/** People's address and its contacts' names — none when People isn't linked. */
+/** Contacts' address and its contacts' names — none when Contacts isn't linked. */
 export async function loadPeople(): Promise<PeopleLinks> {
   const response = await call('api/people', { cache: 'no-cache' }).catch(() => undefined);
   if (!response?.ok) return { url: null, people: [] };

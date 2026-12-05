@@ -6,7 +6,7 @@
 //   "Zahnarzt Fr 14:30 !!"        → Friday 14:30, medium priority (! low, !! medium, !!! high)
 //   "Müll rausbringen jeden Montag #Haushalt" → repeats weekly on Monday, in the list Haushalt
 //   "Report 24.12. um 9"          → 24 December 09:00
-//   "Geschenk für @Anna"          → about Anna (a friend from People); the title keeps "Anna"
+//   "Geschenk für @Anna"          → about Anna (a friend from Contacts); the title keeps "Anna"
 //
 // Everything else is the title.
 
@@ -149,7 +149,7 @@ function time(h, min) {
 }
 
 // text → { title, fields: { due_date?, due_time?, priority?, list_id?, repeat?, people? }, chips: [{ kind, text, ...value }] }
-// skip: kinds to leave as text (chips the person tapped away). people: friends from People.
+// skip: kinds to leave as text (chips the person tapped away). people: friends from Contacts.
 export function parseQuick(text, { today, lists = [], skip = [], people = [] } = {}) {
   const ctx = { today, lists };
   const taken = []; // [start, end] of the words used

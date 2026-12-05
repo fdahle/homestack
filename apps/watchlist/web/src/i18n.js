@@ -255,7 +255,7 @@ const de = {
     servicesHint: 'Wähl die Dienste, die du hast: Bibliothek und „Heute Abend“ zeigen dann auf Wunsch nur, was dort im Abo oder kostenlos läuft. Zur Wahl stehen die Dienste, bei denen deine Titel laufen.',
     servicesNone: 'Noch keine Angebote bekannt. Sie kommen, wenn du Titel von TMDB öffnest.',
     servicesCount: '{n} Titel',
-    peopleShort: 'Für „Empfohlen von“ und „Gesehen mit“ (PEOPLE_URL).',
+    peopleShort: 'Für „Empfohlen von“ und „Gesehen mit“ (CONTACTS_URL).',
     linked: 'Verbunden',
     importShort: 'Letterboxd, IMDb, Watcharr',
   },
@@ -280,7 +280,7 @@ const de = {
     import_running: 'Es läuft schon ein Import.',
     import_failed: 'Der Import ist abgebrochen.',
     nothing_seen: 'Du hast noch keine Folge gesehen.',
-    link_failed: 'People ist gerade nicht erreichbar.',
+    link_failed: 'Contacts ist gerade nicht erreichbar.',
   },
 };
 
@@ -535,7 +535,7 @@ const en = {
     servicesHint: 'Pick the services you have: the library and "Tonight" can then show only what streams there with a subscription or for free. To choose from are the services your titles are on.',
     servicesNone: 'No offers known yet. They come when you open titles from TMDB.',
     servicesCount: '{n} titles',
-    peopleShort: 'For "Recommended by" and "Watched with" (PEOPLE_URL).',
+    peopleShort: 'For "Recommended by" and "Watched with" (CONTACTS_URL).',
     linked: 'Linked',
     importShort: 'Letterboxd, IMDb, Watcharr',
   },
@@ -560,7 +560,7 @@ const en = {
     import_running: 'An import is already running.',
     import_failed: 'The import stopped.',
     nothing_seen: "You haven't watched any episode yet.",
-    link_failed: "People can't be reached right now.",
+    link_failed: "Contacts can't be reached right now.",
   },
 };
 

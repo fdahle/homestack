@@ -495,7 +495,7 @@ const selectedCollections = computed(() =>
 const recent = recentPicks()
 const collectionChoices = computed(() => recentFirst(collectionsStore.items, recent.collection_ids))
 const categoryChoices = computed(() => recentFirst(categoriesStore.items, recent.category_ids))
-// The marker is the address of contacts from People: links to them there
+// The marker is the address of contacts from Contacts: links to them there
 const stammtischLinks = computed(() => props.marker?.id == null ? [] : personsStore.items
   .filter((p) => p.address_marker_id === props.marker.id)
   .map((p) => ({ name: p.name, url: stammtischFriendUrl(p) }))

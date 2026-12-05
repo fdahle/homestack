@@ -1,4 +1,4 @@
-// The import of contacts from People, called Stammtisch before (server/utils/stammtisch.js). Off and invisible unless the server
+// The import of contacts from Contacts, called Stammtisch before (server/utils/stammtisch.js). Off and invisible unless the server
 // has STAMMTISCH_URL and STAMMTISCH_LINK_TOKEN; the status is loaded once and shared.
 import { computed, ref } from 'vue'
 import { apiJson } from '../api.js'
@@ -21,7 +21,7 @@ export async function loadStammtischStatus() {
   return status.value
 }
 
-// Link to the contact's page in People, or null (not linked, gone from People, or no PEOPLE_PUBLIC_URL)
+// Link to the contact's page in Contacts, or null (not linked, gone from Contacts, or no CONTACTS_PUBLIC_URL)
 export function stammtischFriendUrl(person) {
   const base = status.value?.enabled && status.value.publicUrl
   if (!base || person?.stammtisch_friend_id == null || person.stammtisch_gone) return null

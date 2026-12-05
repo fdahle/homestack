@@ -24,7 +24,7 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Trip dates may be a year ('2026') or month ('2026-05') as well as 'YYYY-MM-DD': pad start to the
 // first day and end to the last day before comparing against 'YYYY-MM-DD' windows or sending to
-// Start and Termine (which format ISO calendar days).
+// Start and Calendar (which format ISO calendar days).
 function matchingTrips(db, from, to, { byName = false, limit = 100 } = {}) {
   const countPlaces = db.prepare('SELECT COUNT(*) AS places FROM marker_collections WHERE collection_id = ?')
   return db.prepare("SELECT id, name, start_date, end_date, color FROM collections WHERE start_date IS NOT NULL AND start_date != ''").all()
@@ -58,7 +58,7 @@ export function startToday(db, today) {
   }
 }
 
-// For Termine (GET /api/link/calendar?from=…&to=…): trips that overlap the range (date: the first
+// For Calendar (GET /api/link/calendar?from=…&to=…): trips that overlap the range (date: the first
 // day, end_date: the last) and places planned in it, the same few fields as above
 export function calendarBetween(db, from, to) {
   const trips = matchingTrips(db, from, to, { limit: 100 })

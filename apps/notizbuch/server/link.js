@@ -14,7 +14,7 @@
 //   POST /api/link/note  { text, title?, area? }  a new note with that text (and title), and the
 //   area's first label → the card above again, + added: { id, label, path }
 //
-//   GET /api/link/notes?ids=<id>,<id>   (Termine, the notes of its meetings; at most 50)
+//   GET /api/link/notes?ids=<id>,<id>   (Calendar, the notes of its meetings; at most 50)
 //   → { notes: [{ id, title, snippet, checks, archived, path }] }; notes in the trash or gone are left out
 //
 //   GET /api/link/search?q=<text>[&area=<name>]   (Start, its search across the apps; 2 to 100 characters)

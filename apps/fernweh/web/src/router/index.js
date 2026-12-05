@@ -22,9 +22,10 @@ const router = createRouter({
             { path: 'trash', component: () => import('../views/settings/TrashSettings.vue') },
             { path: 'duplicates', component: () => import('../views/settings/DuplicatesSettings.vue') },
             { path: 'routing', component: () => import('../views/settings/RoutingSettings.vue') },
-            { path: 'people', component: () => import('../views/settings/StammtischSettings.vue') },
-            // Its address while People was called Stammtisch
-            { path: 'stammtisch', redirect: '/settings/people' },
+            { path: 'contacts', component: () => import('../views/settings/StammtischSettings.vue') },
+            // Its addresses while Contacts was called Stammtisch, then People
+            { path: 'stammtisch', redirect: '/settings/contacts' },
+            { path: 'people', redirect: '/settings/contacts' },
             { path: 'import', component: () => import('../views/settings/ImportSettings.vue') },
             { path: 'export', component: () => import('../views/settings/ExportSettings.vue') },
             { path: 'account', component: () => import('../kit/components/AccountPage.vue') },

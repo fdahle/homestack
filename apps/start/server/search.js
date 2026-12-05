@@ -5,8 +5,8 @@
 //   → { results: [{ app, hits: [{ id, title, detail, path, image?, url?, kind? }], more }] | [{ app, error }] }
 //   In SOURCES order, apps without hits left out. Each app's answer is described in its README.
 //   In a mode: the apps hidden in that mode's layout aren't asked (work: no films, games or
-//   books), To-do and Notizbuch are asked for that mode's area, Termine and People with ?mode=
-//   (People: colleagues only at work).
+//   books), To-do and Notizbuch are asked for that mode's area, Calendar and Contacts with ?mode=
+//   (Contacts: colleagues only at work).
 
 import { BadRequest } from './kit/errors.js';
 import { askLink } from './kit/links.js';

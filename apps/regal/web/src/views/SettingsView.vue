@@ -67,7 +67,7 @@ const reader = computed(() => {
           icon="search" :label="t('settings.catalogs')" :value="t('settings.catalogSources')"
           :state="settings ? (settings.google ? 'ok' : 'warn') : undefined" to="/settings/catalogs"
         />
-        <SettingsRow icon="user" label="People" :hint="t('settings.peopleShort')" :state="people ? 'ok' : 'off'" :value="people ? t('settings.linked') : t('settings.off')" />
+        <SettingsRow icon="user" label="Contacts" :hint="t('settings.peopleShort')" :state="people ? 'ok' : 'off'" :value="people ? t('settings.linked') : t('settings.off')" />
       </SettingsGroup>
 
       <GeneralSettings>

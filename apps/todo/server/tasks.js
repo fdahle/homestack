@@ -38,8 +38,8 @@ const TASKS_SCHEMA = `
   --   Ticking off a repeating task moves it to its next date (and keeps a done copy).
   -- priority: 0 none, 1 low, 2 medium, 3 high. subtasks: JSON [{ id, title, done }].
   -- remind: 1 = a push at due_time. done_at / deleted_at: when (NULL: not).
-  -- people: JSON [{ id, name }], friends from People ("@Anna"); the name is kept so it
-  --   still shows without People.
+  -- people: JSON [{ id, name }], friends from Contacts ("@Anna"); the name is kept so it
+  --   still shows without Contacts.
   CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
     list_id TEXT,
@@ -141,7 +141,7 @@ export function createTaskStore(db) {
                 AND due_time IS NOT NULL AND (due_date || 'T' || due_time) > ? AND (due_date || 'T' || due_time) <= ?`)
       .all(from, to).map(taskOut);
 
-  // For People (link.js, /api/link/tasks): a friend's tasks, open ones first, then the
+  // For Contacts (link.js, /api/link/tasks): a friend's tasks, open ones first, then the
   // last few done
   function tasksAbout(personId) {
     const about = `deleted_at IS NULL AND purged = 0
@@ -174,7 +174,7 @@ export function createTaskStore(db) {
     };
   }
 
-  // For Termine (link.js, /api/link/calendar): open tasks due between `from` and `to`, by date and time
+  // For Calendar (link.js, /api/link/calendar): open tasks due between `from` and `to`, by date and time
   const dueBetween = (from, to) =>
     db.prepare(`SELECT id, list_id, title, due_date, due_time, priority FROM tasks
       WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date >= ? AND due_date <= ?
@@ -258,7 +258,7 @@ function cleanSubtasks(subtasks) {
   });
 }
 
-// Friends from People: their id there and their name
+// Friends from Contacts: their id there and their name
 function cleanPeople(people) {
   if (!Array.isArray(people) || people.length > 20) throw new BadRequest('bad_people');
   const seen = new Set();

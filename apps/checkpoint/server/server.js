@@ -20,7 +20,7 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const app = createApp({ bigBodies: ['/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'checkpoint_session' });
 
-// Start asks for what you're playing and searches the games, Termine for the wishlist's release
+// Start asks for what you're playing and searches the games, Calendar for the wishlist's release
 // days (link.js); before the login, the token is the key
 mountLinkApi(app, { games: store.playingNow, search: store.searchGames, calendar: store.wishlistReleases });
 
@@ -31,11 +31,11 @@ const steamSummary = () => ({ configured: STEAM_ENABLED, igdb: IGDB_ENABLED, syn
 
 app.get('/api/settings', (req, res) => res.json({ igdb: IGDB_ENABLED, statuses: STATUSES, steam: steamSummary(), people: peopleApp.enabled }));
 
-// --- people from People, for "played with" and "recommended by" (PEOPLE_URL, PEOPLE_LINK_TOKEN) ---
+// --- people from Contacts, for "played with" and "recommended by" (CONTACTS_URL, CONTACTS_LINK_TOKEN) ---
 
-// → { people: [{ id, name, nickname, archived }] }, or { people: null } when People isn't set
-// up. Kept for a few minutes; when People can't be reached, the last list (stale: true).
-const peopleApp = linkTarget('PEOPLE', 'People');
+// → { people: [{ id, name, nickname, archived }] }, or { people: null } when Contacts isn't set
+// up. Kept for a few minutes; when Contacts can't be reached, the last list (stale: true).
+const peopleApp = linkTarget('CONTACTS', 'Contacts');
 let people = null;
 let peopleAt = 0;
 app.get('/api/people', route(async (req, res) => {
@@ -46,7 +46,7 @@ app.get('/api/people', route(async (req, res) => {
       people = (Array.isArray(data.people) ? data.people : []).map((p) => ({ id: p.id, name: p.name, nickname: p.nickname || null, archived: Boolean(p.archived) }));
       peopleAt = Date.now();
     } catch (err) {
-      console.warn(`People: ${err.message}`);
+      console.warn(`Contacts: ${err.message}`);
       if (!people) return res.status(502).json({ error: 'link_failed' });
       return res.json({ people, stale: true });
     }

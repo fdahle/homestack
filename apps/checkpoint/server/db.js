@@ -28,8 +28,8 @@ db.exec(`
   -- hours_main_own: 1 when you set hours_main yourself; reloading from IGDB leaves it then.
   -- game_type / parent_igdb_id: IGDB's kind of game ('DLC', 'Expansion', …; NULL for a main
   -- game) and the IGDB game it belongs to, so a DLC sits with its game.
-  -- played_with / recommended_by: JSON arrays of people from People ([{ id, name }]); the
-  -- name is kept so it still shows without People.
+  -- played_with / recommended_by: JSON arrays of people from Contacts ([{ id, name }]); the
+  -- name is kept so it still shows without Contacts.
   -- steam_*: the Steam game it is linked to, your play time there in minutes (all, and on a
   -- Steam Deck) and the day you last played it; filled by the Steam sync (steam.js).
   CREATE TABLE IF NOT EXISTS games (
@@ -129,7 +129,7 @@ const MIGRATIONS = [
     }
     db.exec('CREATE UNIQUE INDEX IF NOT EXISTS games_steam_appid ON games (steam_appid)');
   },
-  // 3: your own play time and time to beat, "owned on", DLC with their game, people from People
+  // 3: your own play time and time to beat, "owned on", DLC with their game, people from Contacts
   () => {
     const has = new Set(db.prepare('PRAGMA table_info(games)').all().map((c) => c.name));
     for (const [col, type] of [['owned_on', 'TEXT'], ['manual_minutes', 'INTEGER'], ['hours_main_own', 'INTEGER NOT NULL DEFAULT 0'],
@@ -289,7 +289,7 @@ export function startReplay(gameId, today = localDate()) {
 export const wishlistToRecheck = (today = localDate()) => db.prepare(`SELECT id, igdb_id, release_date FROM games
   WHERE status = 'wishlist' AND igdb_id IS NOT NULL AND (release_date IS NULL OR release_date >= date(?, '-30 days'))`).all(today);
 
-// For Termine (GET /api/link/calendar): wishlist games that come out between from and to (days)
+// For Calendar (GET /api/link/calendar): wishlist games that come out between from and to (days)
 export function wishlistReleases(from, to) {
   return db.prepare(`SELECT id, name, release_date, platforms, owned_on FROM games
     WHERE status = 'wishlist' AND length(release_date) = 10 AND release_date BETWEEN ? AND ?

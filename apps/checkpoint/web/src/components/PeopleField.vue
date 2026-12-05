@@ -4,8 +4,8 @@ import { t } from '../i18n.js';
 import { peopleLinked, personUrl, pickable } from '../people.js';
 import Icon from '../kit/components/Icon.vue';
 
-// People from People on a game ("played with", "recommended by"): their names as chips, and a
-// list to add one. Shows only when People is linked or the game already has someone.
+// Contacts from Contacts on a game ("played with", "recommended by"): their names as chips, and a
+// list to add one. Shows only when Contacts is linked or the game already has someone.
 // modelValue: [{ id, name }]
 const props = defineProps({ modelValue: { type: Array, default: () => [] }, label: { type: String, required: true } });
 const emit = defineEmits(['update:modelValue']);

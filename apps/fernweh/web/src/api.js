@@ -40,7 +40,7 @@ const SERVER_MESSAGES = {
   'filter is required': 'errors.filterRequired',
   'Password must be text and at most 72 bytes': 'errors.sharePasswordLong',
   'Expiry must be a date, or a date and time with a time zone': 'errors.badExpiry',
-  'The People import is not set up': 'errors.stammtischOff',
+  'The Contacts import is not set up': 'errors.stammtischOff',
   'Restore failed': 'errors.restoreFailed',
   'Unsupported backup file': 'errors.badBackup',
   'Could not save this marker': 'errors.markerNotSaved',

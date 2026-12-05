@@ -52,8 +52,8 @@ function minutes(v) {
   return n;
 }
 
-// People from People the app sends ([{ id, name }]): who recommended it, who you watched it with.
-// The name is kept, so it still shows without People.
+// Contacts from Contacts the app sends ([{ id, name }]): who recommended it, who you watched it with.
+// The name is kept, so it still shows without Contacts.
 function people(v, code) {
   if (v === undefined) return undefined;
   if (v === null) return [];

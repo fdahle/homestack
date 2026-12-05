@@ -245,7 +245,7 @@ test('calendar feed: no bare line breaks or control characters', () => {
   assert.ok(ics.split('\r\n').every((l) => !l.includes('\r') && !l.includes('\n')));
 });
 
-test('friends from People on a task, and the tasks about one friend', () => {
+test('friends from Contacts on a task, and the tasks about one friend', () => {
   const { store } = setup();
   const [a, b, c, d] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const anna = [{ id: 7, name: 'Anna' }];

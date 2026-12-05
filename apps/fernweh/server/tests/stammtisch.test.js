@@ -266,15 +266,15 @@ test('without STAMMTISCH_URL and token the import is off', () => {
   assert.equal(stammtischConfig({ STAMMTISCH_URL: 'http://stammtisch:3000', STAMMTISCH_LINK_TOKEN: 'x', STAMMTISCH_SYNC_HOURS: '1000' }).hours, 576)
 })
 
-test('People: PEOPLE_* first, the older STAMMTISCH_* names where a PEOPLE_* one is empty', () => {
-  const people = stammtischConfig({ PEOPLE_URL: 'http://people:3000/', PEOPLE_LINK_TOKEN: 'p', PEOPLE_PUBLIC_URL: 'https://people.example/', PEOPLE_SYNC_HOURS: '3' })
-  assert.deepEqual(people, { enabled: true, url: 'http://people:3000', token: 'p', publicUrl: 'https://people.example', hours: 3 })
-  const mixed = stammtischConfig({ PEOPLE_URL: 'http://people:3000', STAMMTISCH_URL: 'http://stammtisch:3000', STAMMTISCH_LINK_TOKEN: 'old', STAMMTISCH_PUBLIC_URL: 'https://friends.example' })
-  assert.deepEqual(mixed, { enabled: true, url: 'http://people:3000', token: 'old', publicUrl: 'https://friends.example', hours: 6 })
-  // With the shared secret, People listed in HOMESTACK_APPS is asked at its container
-  const shared = stammtischConfig({ HOMESTACK_LINK_SECRET: 's'.repeat(64), HOMESTACK_APPS: 'people=https://people.example' })
+test('Contacts: CONTACTS_* first, the older STAMMTISCH_* names where a CONTACTS_* one is empty', () => {
+  const people = stammtischConfig({ CONTACTS_URL: 'http://contacts:3000/', CONTACTS_LINK_TOKEN: 'p', CONTACTS_PUBLIC_URL: 'https://contacts.example/', CONTACTS_SYNC_HOURS: '3' })
+  assert.deepEqual(people, { enabled: true, url: 'http://contacts:3000', token: 'p', publicUrl: 'https://contacts.example', hours: 3 })
+  const mixed = stammtischConfig({ CONTACTS_URL: 'http://contacts:3000', STAMMTISCH_URL: 'http://stammtisch:3000', STAMMTISCH_LINK_TOKEN: 'old', STAMMTISCH_PUBLIC_URL: 'https://friends.example' })
+  assert.deepEqual(mixed, { enabled: true, url: 'http://contacts:3000', token: 'old', publicUrl: 'https://friends.example', hours: 6 })
+  // With the shared secret, Contacts listed in HOMESTACK_APPS is asked at its container
+  const shared = stammtischConfig({ HOMESTACK_LINK_SECRET: 's'.repeat(64), HOMESTACK_APPS: 'contacts=https://contacts.example' })
   assert.equal(shared.enabled, true)
-  assert.equal(shared.url, 'http://people:3000')
+  assert.equal(shared.url, 'http://contacts:3000')
 })
 
 test('the Nominatim geocoder sends a User-Agent, waits between requests and caches by query', async () => {

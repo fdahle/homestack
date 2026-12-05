@@ -87,7 +87,7 @@ function onSubKey(event, sub, index) {
   }
 }
 
-// --- friends from People on the task ---
+// --- friends from Contacts on the task ---
 
 const taskPeople = computed(() => (task.value?.people || []).map((p) => ({ ...p, name: friendList.value.find((f) => f.id === p.id)?.name || p.name })));
 const showPeople = computed(() => friendList.value.length > 0 || taskPeople.value.length > 0);
@@ -118,7 +118,7 @@ function onPersonKey(event) {
   }
 }
 
-// A task from another app without a title (People's "Aufgabe hinzufügen") starts in its title.
+// A task from another app without a title (Contacts' "Aufgabe hinzufügen") starts in its title.
 // Auto-size the title textarea on mount and whenever the loaded task or its title changes so
 // multi-line titles never clip to 1 row.
 const titleInput = ref(null);
@@ -183,8 +183,8 @@ function del() {
   close();
 }
 
-// With Notizbuch or Termine there (HOMESTACK_APPS): hand the task over.
-// Notizbuch turns it into a note (and removes it here, with an undo); Termine opens a new
+// With Notizbuch or Calendar there (HOMESTACK_APPS): hand the task over.
+// Notizbuch turns it into a note (and removes it here, with an undo); Calendar opens a new
 // appointment on its due day (and time) with the task's text, the task stays here.
 function handoffDueText(x) {
   let dueText = '';
@@ -207,15 +207,15 @@ function toNote() {
   close();
 }
 
-const canTermine = computed(() => hasApp('termine'));
-function toTermine() {
+const canCalendar = computed(() => hasApp('calendar'));
+function toCalendar() {
   flush();
   const x = task.value;
   const listName = x.list_id ? store.lists.get(x.list_id)?.name || '' : '';
-  // Termine opens a new appointment of its own with this (CalendarView: day, time, the text)
+  // Calendar opens a new appointment of its own with this (CalendarView: day, time, the text)
   const path = x.due_date ? `/?day=${x.due_date}${x.due_time ? `&time=${x.due_time}` : ''}` : '/';
   const url = `${window.location.origin}/task/${x.id}`;
-  handOff('termine', path, taskToHandoff(x, { listName, dueText: handoffDueText(x), appNames: Object.values(APPS).map((a) => a.name), url }));
+  handOff('calendar', path, taskToHandoff(x, { listName, dueText: handoffDueText(x), appNames: Object.values(APPS).map((a) => a.name), url }));
 }
 
 // The addresses in the note, to open with a tap (the note itself is plain text). One of
@@ -245,7 +245,7 @@ const stamp = (iso) => {
 
 <template>
   <TopBar :title="''" :back="listPath">
-    <button v-if="task && !gone && canTermine" class="icon-btn" :aria-label="t('task.toTermine')" :title="t('task.toTermine')" @click="toTermine"><Icon name="calendar" /></button>
+    <button v-if="task && !gone && canCalendar" class="icon-btn" :aria-label="t('task.toCalendar')" :title="t('task.toCalendar')" @click="toCalendar"><Icon name="calendar" /></button>
     <button v-if="task && !gone && canNote" class="icon-btn" :aria-label="t('task.toNote')" :title="t('task.toNote')" @click="toNote"><Icon name="note-slip" /></button>
     <button v-if="task && !gone" class="icon-btn danger" :aria-label="t('task.delete')" :title="t('task.delete')" @click="del"><Icon name="trash" /></button>
   </TopBar>

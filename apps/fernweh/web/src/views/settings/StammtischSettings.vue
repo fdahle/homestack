@@ -5,7 +5,7 @@ import { useStammtisch } from '../../composables/useStammtisch.js'
 import TopBar from '../../kit/components/TopBar.vue'
 import Icon from '../../kit/components/Icon.vue'
 
-// Contacts from People (Stammtisch before): how the last run went, and a run now; without the link to People
+// Contacts from Contacts (Stammtisch before): how the last run went, and a run now; without the link to Contacts
 // (two lines in the server's .env), how to set it up
 const stammtisch = useStammtisch()
 onMounted(stammtisch.load)
@@ -24,7 +24,7 @@ const counts = computed(() => {
 </script>
 
 <template>
-  <TopBar title="People" back="/settings" />
+  <TopBar title="Contacts" back="/settings" />
   <main>
     <section v-if="stammtisch.status.value && !stammtisch.enabled.value" class="card form">
       <p class="muted small">{{ t('settings.stammtischSetup') }}</p>

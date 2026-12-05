@@ -73,8 +73,8 @@ function tagList(v, code) {
   return out;
 }
 
-// People from People on a book ("Verliehen an", "Empfohlen von"): [{ id, name }], the name kept
-// so it still shows without People. At most a few, each person once.
+// Contacts from Contacts on a book ("Verliehen an", "Empfohlen von"): [{ id, name }], the name kept
+// so it still shows without Contacts. At most a few, each person once.
 export function peopleList(v, code = 'bad_people') {
   if (v === undefined) return undefined;
   if (v === null) return [];

@@ -1,4 +1,4 @@
-// Friends from People in a task: "@Anna" in the quick add, the names on the task.
+// Friends from Contacts in a task: "@Anna" in the quick add, the names on the task.
 // people: [{ id, name, nickname, archived }] (server.js, GET /api/people).
 
 import { norm as fold } from './search.js';

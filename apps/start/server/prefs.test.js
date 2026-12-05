@@ -43,7 +43,7 @@ test('a saved layout naming an app that is gone keeps the rest', () => {
 test('export and restore round-trip settings, layouts, areas, schedule and morning', () => {
   const src = createPrefs(createUserStore(new DatabaseSync(':memory:')));
   src.save({
-    layouts: { work: { apps: { order: ['todo', 'termine'], hidden: ['watchlist'] }, cards: { order: ['todo'], hidden: ['regal'] } } },
+    layouts: { work: { apps: { order: ['todo', 'calendar'], hidden: ['watchlist'] }, cards: { order: ['todo'], hidden: ['regal'] } } },
     areas: { private: 'Zuhause', work: 'Büro' },
     schedule: { on: true, days: [1, 2, 3, 4], from: '09:00', to: '18:00' },
     morning: { on: true, time: '07:15', days: [1, 2, 3, 4, 5] },
@@ -70,7 +70,9 @@ test('restore rejects wrong app or broken backup payloads and stays lenient for 
   const res = prefs.restore({
     app: 'start',
     exportedAt: '2026-12-03T10:00:00Z',
-    prefs: { layouts: { private: { apps: { order: ['stammtisch', 'gone', 'todo'], hidden: [] } } } },
+    prefs: { layouts: { private: { apps: { order: ['stammtisch', 'gone', 'todo'], hidden: [] } }, work: { apps: { order: ['termine', 'people'], hidden: [] } } } },
   });
-  assert.deepEqual(res.prefs.layouts.private.apps.order, ['people', 'todo']);
+  // Renamed apps come under their new ids: Stammtisch and People → Contacts, Termine → Calendar
+  assert.deepEqual(res.prefs.layouts.private.apps.order, ['contacts', 'todo']);
+  assert.deepEqual(res.prefs.layouts.work.apps.order, ['calendar', 'contacts']);
 });

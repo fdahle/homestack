@@ -30,7 +30,7 @@ app.post('/api/restore', bigJson('1mb'), (req, res) => res.json(prefs.restore(re
 const areaFor = (mode) => (MODES.includes(mode) ? prefs.load().areas[mode] : '');
 
 // "Heute" from the other apps (today.js). The account's name picks whose tasks To-do sends;
-// the apps with one library (People, Watchlist, Regal, Checkpoint) send theirs to anyone
+// the apps with one library (Contacts, Watchlist, Regal, Checkpoint) send theirs to anyone
 // who gets in here, so Start is for you alone (AUTH_PROXY_USERS, README).
 const targets = todayTargets();
 app.get('/api/today', route(async (req, res) => {
@@ -84,7 +84,7 @@ app.get('/api/search', route(async (req, res) => {
 app.post('/api/today/:app/:action', route(async (req, res) => {
   const { mode, area: _, ...body } = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
   if (AREA_APPS.includes(req.params.app) && areaFor(mode)) body.area = areaFor(mode);
-  // Termine: a quick appointment lands on the side Start is on
+  // Calendar: a quick appointment lands on the side Start is on
   if (MODE_APPS.includes(req.params.app) && MODES.includes(mode)) body.mode = mode;
   res.set('Cache-Control', 'no-store').json(await actToday(targets, req.params.app, req.params.action, body, req.user.username));
 }));

@@ -1,5 +1,5 @@
 // The morning summary: once a day at the time you chose (prefs.morning), a push to your devices
-// with what's on: the appointments (Termine), the tasks (To-do), birthdays and plans (People),
+// with what's on: the appointments (Calendar), the tasks (To-do), birthdays and plans (Contacts),
 // the family's birthdays and anniversaries (Stammbaum).
 // Put together from the same answers as Heute (today.js), for the mode of the day: work on the
 // days of your work hours (prefs.schedule), private otherwise. Nothing goes out without a device
@@ -62,7 +62,7 @@ export function morningMessage(sections, { today, lang = 'de', dateText = today 
   const data = (app) => sections.find((s) => s.app === app)?.data;
   const lines = [];
 
-  const meetings = (data('termine')?.events || []).filter((e) => String(e.start).slice(0, 10) <= today && String(e.end).slice(0, 10) >= today);
+  const meetings = (data('calendar')?.events || []).filter((e) => String(e.start).slice(0, 10) <= today && String(e.end).slice(0, 10) >= today);
   if (meetings.length) {
     const timed = meetings.filter((e) => !e.all_day);
     const first = timed[0] || meetings[0];
@@ -74,8 +74,8 @@ export function morningMessage(sections, { today, lang = 'de', dateText = today 
   const due = (Number(todo?.today) || 0) + (Number(todo?.overdue) || 0);
   if (due) lines.push(T.tasks(due, Number(todo.overdue) || 0));
 
-  // Birthdays from Stammbaum (family) and People (contacts), someone in both once (birthdays.js)
-  const people = data('people');
+  // Birthdays from Stammbaum (family) and Contacts, someone in both once (birthdays.js)
+  const people = data('contacts');
   const named = [];
   for (const b of [...(data('stammbaum')?.birthdays || []), ...(people?.birthdays || [])].filter((b) => b.date === today)) {
     if (named.some((n) => sameBirthday(n, b))) continue;

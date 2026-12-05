@@ -694,15 +694,15 @@ describe('share links that end, are for someone, and leave things out', () => {
   });
 });
 
-describe('People, for "In People öffnen"', () => {
+describe('Contacts, for "In Contacts öffnen"', () => {
   it('answers what people.ts found, or an empty list without it', async () => {
     const folder = await mkdtemp(path.join(tmpdir(), 'stammbaum-people-'));
     folders.push(folder);
     await writeFile(path.join(folder, 'family.md'), FILE);
     const { server: without, base: plain } = await serve({ dataDir: folder });
-    const { server: linked, base: at } = await serve({ dataDir: folder, people: async () => ({ url: 'https://people.example.org', people: [{ id: 7, name: 'Anna Berg' }] }) });
+    const { server: linked, base: at } = await serve({ dataDir: folder, people: async () => ({ url: 'https://contacts.example.org', people: [{ id: 7, name: 'Anna Berg' }] }) });
     others.push(without, linked);
     expect(await (await fetch(`${plain}/api/people`)).json()).toEqual({ url: null, people: [] });
-    expect(await (await fetch(`${at}/api/people`)).json()).toEqual({ url: 'https://people.example.org', people: [{ id: 7, name: 'Anna Berg' }] });
+    expect(await (await fetch(`${at}/api/people`)).json()).toEqual({ url: 'https://contacts.example.org', people: [{ id: 7, name: 'Anna Berg' }] });
   });
 });

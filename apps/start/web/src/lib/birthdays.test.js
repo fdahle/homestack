@@ -9,9 +9,9 @@ test('the same birthday: the day, the first name either way, the age when both h
   assert.equal(sameBirthday({ name: 'Anna', date: '2026-12-13' }, { name: 'Anna', date: '2026-12-12' }), false);
 });
 
-test('People\'s birthday goes when Stammbaum has it; everything else stays', () => {
+test('Contacts\' birthday goes when Stammbaum has it; everything else stays', () => {
   const sections = [
-    { app: 'people', data: { events: [{ id: 1 }], birthdays: [{ id: 1, name: 'Anna', date: '2026-12-12', age: 40 }, { id: 2, name: 'Ben', date: '2026-12-12' }] } },
+    { app: 'contacts', data: { events: [{ id: 1 }], birthdays: [{ id: 1, name: 'Anna', date: '2026-12-12', age: 40 }, { id: 2, name: 'Ben', date: '2026-12-12' }] } },
     { app: 'stammbaum', data: { birthdays: [{ id: 'anna', name: 'Anna Müller', date: '2026-12-12', age: 40 }] } },
   ];
   const out = withoutTwins(sections);

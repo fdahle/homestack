@@ -97,7 +97,7 @@ test('snippet and checks', () => {
   assert.deepEqual(checks('* [X] a\n  - [ ] b'), { done: 1, total: 2 });
 });
 
-test('Termine: a note with a title, then found by its id; gone or trashed ones are left out', () =>
+test('Calendar: a note with a title, then found by its id; gone or trashed ones are left out', () =>
   withApp({}, async (call) => {
     const made = await call.post('/api/link/note', { text: '## Agenda\n- [ ] Punkt', title: 'Team-Meeting · 3. Dez.', area: 'Arbeit' });
     const id = made.body.added.id;
