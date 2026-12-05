@@ -25,6 +25,10 @@ const garmin = computed(() => {
   return { state: 'off', value: t('settings.garminNotConnected') };
 });
 const ai = computed(() => (store.settings.ai ? { state: 'ok', value: t('settings.aiOn') } : { state: 'off', value: t('settings.off') }));
+const pushRow = computed(() => {
+  const n = store.settings.pushDevices ?? 0;
+  return n > 0 ? { state: 'ok', value: t('settings.pushOnShort', { n }) } : { state: 'off', value: t('settings.off') };
+});
 // What the question before a restore says (kit/components/RestoreRow.vue)
 const restoreWhat = (backup) => t('settings.restoreWhat', { meals: backup.meals?.length ?? 0, sessions: backup.sessions?.length ?? 0 });
 // Then the target from the backup, and everything else with the sync
@@ -43,6 +47,7 @@ const restored = () => {
         <SettingsRow icon="plate" :label="t('settings.foods')" :value="count(liveFoods.length)" to="/settings/foods" />
         <SettingsRow icon="dumbbell" :label="t('settings.sports')" :value="count(sports.length)" to="/settings/sports" />
         <SettingsRow icon="check" :label="t('settings.habits')" :value="count(habits.length)" to="/settings/habits" />
+        <SettingsRow icon="bell" :label="t('settings.nudges')" v-bind="pushRow" to="/settings/nudges" />
       </SettingsGroup>
 
       <SettingsGroup :title="t('account.connections')">

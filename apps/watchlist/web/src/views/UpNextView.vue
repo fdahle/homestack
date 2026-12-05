@@ -24,38 +24,45 @@ async function load() {
 }
 onMounted(load);
 
-// Ticking an episode beside the list (on a computer) moves this list on too
+// Ticking an episode here or beside the list (on a computer) moves this list on
 watch(itemChange, (change) => {
   if (change?.mode === 'series') load();
 });
 
-async function seen(entry) {
-  const id = entry.series.id;
+// One request for a show at a time (its button is off meanwhile); the answer moves the list on
+async function forShow(id, run) {
   busy.value = new Set([...busy.value, id]);
   try {
-    const res = await api(`/series/${id}/watch`, { method: 'POST', body: { episodes: [entry.episode.id], watched: true } });
+    const res = await run();
     const { episodes, ...item } = res.series;
     itemChange.value = { mode: 'series', id, item };
-    if (res.auto) {
-      const { from, to } = res.auto;
-      showToast(t(`series.auto.${to}`), {
-        label: t('undo'),
-        run: async () => {
-          await api(`/series/${id}`, { method: 'PATCH', body: { status: from } }).catch(() => {});
-          load();
-        },
-      });
-    } else {
-      showToast(t('upnext.ticked', { code: episodeCode(entry.episode), title: entry.series.title }));
-    }
+    return res;
   } catch (err) {
     showToast(errorText(err));
+    return null;
   } finally {
     const next = new Set(busy.value);
     next.delete(id);
     busy.value = next;
   }
 }
+
+// Seen, with Rückgängig: unseen again, and the status back as it was when it changed
+async function seen(entry) {
+  const id = entry.series.id;
+  const res = await forShow(id, () => api(`/series/${id}/watch`, { method: 'POST', body: { episodes: [entry.episode.id], watched: true } }));
+  if (!res) return;
+  const undo = async () => {
+    await api(`/series/${id}/watch`, { method: 'POST', body: { episodes: [entry.episode.id], watched: false } }).catch(() => {});
+    if (res.auto) await api(`/series/${id}`, { method: 'PATCH', body: { status: res.auto.from } }).catch(() => {});
+    load();
+  };
+  const text = res.auto ? t(`series.auto.${res.auto.to}`) : t('upnext.ticked', { code: episodeCode(entry.episode), title: entry.series.title });
+  showToast(text, { label: t('undo'), run: undo });
+}
+
+// A show watched in random order: another episode instead of this one
+const drawAgain = (entry) => forShow(entry.series.id, () => api(`/series/${entry.series.id}/shuffle`, { method: 'POST' }));
 
 const base = PATHS.series.upnext;
 const selected = (s) => String(s.id) === route.params.id;
@@ -93,6 +100,12 @@ const dayLabel = (day) => (daysAway(day) <= 1 ? relativeDay(day, data.value.toda
               </small>
               <div class="progress st-watching"><span :style="{ '--p': n.series.total ? Math.round((n.series.watched / n.series.total) * 100) : 0 }"></span></div>
             </div>
+            <button
+              v-if="n.series.shuffle" class="icon-btn" :disabled="busy.has(n.series.id)" :aria-label="`${t('series.another')}: ${n.series.title}`" :title="t('series.another')"
+              @click="drawAgain(n)"
+            >
+              <Icon name="dice" />
+            </button>
             <button class="btn primary seen-btn" :disabled="busy.has(n.series.id)" :aria-label="`${t('upnext.seen')}: ${n.series.title} ${episodeCode(n.episode)}`" @click="seen(n)">
               <Icon name="check" /><span>{{ t('upnext.seen') }}</span>
             </button>

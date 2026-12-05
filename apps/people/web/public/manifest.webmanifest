@@ -1,0 +1,28 @@
+{
+  "name": "People",
+  "short_name": "People",
+  "description": "Deine Kontakte: Freunde, Kollegen und Bekannte — wer sie sind, was du dir merken willst, was ihr erlebt habt",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f2ee",
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "shortcuts": [
+    { "name": "Eintragen", "url": "/event/new" },
+    { "name": "Aus WhatsApp einfügen", "short_name": "Aus WhatsApp", "url": "/share" }
+  ],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

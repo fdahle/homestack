@@ -10,6 +10,7 @@ import Icon from '../kit/components/Icon.vue';
 // the weight (tap, type, Enter). Habits only show once you've set one up in the settings.
 const editing = ref(false);
 const input = ref(null);
+let cancelled = false;
 
 const weighedToday = computed(() => weighIn.value?.date === today.value);
 const weightLabel = computed(() => {
@@ -20,14 +21,31 @@ const weightLabel = computed(() => {
 });
 
 async function edit() {
+  cancelled = false;
   editing.value = true;
   await nextTick();
   input.value?.focus();
 }
 
-function save(event) {
-  const value = parseNumber(event.target.value, { min: 20, max: 400, digits: 1 });
-  if (value === undefined) return showToast(t('settings.outOfRange', { min: 20, max: 400 }));
+function cancel() {
+  cancelled = true;
+  editing.value = false;
+}
+
+function save(event, { onBlur = false } = {}) {
+  if (!editing.value) return;
+  if (onBlur && cancelled) return;
+  const raw = String(event?.target?.value ?? '').trim();
+  if (!raw) {
+    editing.value = false;
+    return;
+  }
+  const value = parseNumber(raw, { min: 20, max: 400, digits: 1 });
+  if (value === undefined) {
+    showToast(t('settings.outOfRange', { min: 20, max: 400 }));
+    if (onBlur) editing.value = false;
+    return;
+  }
   editing.value = false;
   if (value != null) {
     logWeight(value);
@@ -52,10 +70,11 @@ function save(event) {
       <Icon name="scale" />
       <input
         ref="input" type="text" inputmode="decimal" :placeholder="weighIn ? formatNumber(weighIn.value, 1) : t('settings.weightPlaceholder')"
-        :aria-label="t('settings.weight')" enterkeyhint="done" @blur="editing = false" @keydown.esc="editing = false"
+        :aria-label="t('settings.weight')" enterkeyhint="done" @blur="save($event, { onBlur: true })" @keydown.esc="cancel"
         @keydown.enter.prevent="save($event)"
       />
       <span>kg</span>
+      <button type="submit" class="icon-btn weight-ok" :aria-label="t('body.save')" @mousedown.prevent><Icon name="check" /></button>
     </form>
     <button v-else type="button" class="chip weight-chip" :class="{ done: weighedToday }" @click="edit">
       <Icon name="scale" />{{ weightLabel }}

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, familyApi, parseAddress, sendFile } from './api';
 import { linkApi, linkTokens } from './link';
-import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, proxyUsers, switchedOn } from './settings';
+import { peopleLinks, peopleTarget } from './people';
+import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, proxyUsers, switchedOn, withFernweh } from './settings';
 
 /**
  * The app and its family, behind the reverse proxy: the built page from
@@ -34,6 +35,10 @@ import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, 
  *   LINK_TOKEN              tokens the other homestack apps (Start, Termine) ask
  *                           api/link/ with, over the Docker network and not through
  *                           the proxy (link.ts); else HOMESTACK_LINK_SECRET's. Unset: no api/link/
+ *   FERNWEH_URL             Fernweh's address, for the map links on places (else HOMESTACK_APPS)
+ *   PEOPLE_URL, PEOPLE_LINK_TOKEN, PEOPLE_PUBLIC_URL
+ *                           People, for "In People öffnen" (people.ts; else HOMESTACK_APPS
+ *                           and HOMESTACK_LINK_SECRET)
  */
 const refusal = missingSecret(process.env);
 if (refusal) {
@@ -77,7 +82,8 @@ const api = familyApi({
   editors,
   writable,
   users,
-  apps: homestackApps(process.env.HOMESTACK_APPS),
+  apps: withFernweh(homestackApps(process.env.HOMESTACK_APPS), process.env.FERNWEH_URL),
+  people: peopleLinks(peopleTarget(process.env)),
   // With the secret it stands behind the proxy, which always names who logged in: a request
   // without a name got past the login by mistake (a bypass rule too wide), so no family for it.
   // `npm start` on a laptop has no proxy and no names, and stays open.

@@ -1,12 +1,23 @@
 <script setup>
 import { computed } from 'vue';
 import { lang, t } from '../i18n.js';
-import { kcalState } from '../lib/food.js';
+import { kcalState, NUTRIENTS } from '../lib/food.js';
+import { formatNumber } from '../kit/util.js';
 import Icon from '../kit/components/Icon.vue';
 
 // The day at a glance: kcal against the target range (a band, never a countdown), protein,
 // and how good the day's food was. Under the range is fine during the day: only over shows.
-const props = defineProps({ totals: Object, target: Object, isToday: Boolean });
+const props = defineProps({ totals: Object, target: Object, isToday: Boolean, nutrients: { type: Object, default: null } });
+
+const EXTRA = NUTRIENTS.slice(2);
+const extraList = computed(() => {
+  if (!props.nutrients) return [];
+  return EXTRA.filter((k) => props.nutrients[k] != null).map((k) => ({
+    key: k,
+    label: t(`nutrients.${k}`),
+    value: `${formatNumber(props.nutrients[k], 1)} g`,
+  }));
+});
 
 const scale = computed(() => Math.max(props.target.high * 1.15, props.totals.kcal));
 const pct = (v) => `${Math.min(100, (v / scale.value) * 100)}%`;
@@ -48,5 +59,11 @@ const proteinPct = computed(() => (props.target.protein ? `${Math.min(100, (prop
       <span v-else-if="!isToday && totals.meals" class="muted">{{ t('day.under') }}</span>
     </div>
     <p v-if="burnLine" class="day-burn muted small" :title="t('day.burnHow')"><Icon name="pulse" />{{ burnLine }}</p>
+    <details v-if="extraList.length" class="more-nutrients day-nutrients">
+      <summary>{{ t('meal.more') }}</summary>
+      <div class="nutrient-summary small">
+        <span v-for="n in extraList" :key="n.key"><span class="muted">{{ n.label }}</span> <strong>{{ n.value }}</strong></span>
+      </div>
+    </details>
   </section>
 </template>

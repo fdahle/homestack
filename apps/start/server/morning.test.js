@@ -13,7 +13,7 @@ const sections = [
     { title: 'Morgen', start: '2026-12-04T10:00', end: '2026-12-04T11:00', all_day: false },
   ] } },
   { app: 'todo', data: { today: 3, overdue: 2 } },
-  { app: 'stammtisch', data: { birthdays: [{ name: 'Anna Schmidt', date: today, age: 34 }, { name: 'Ben', date: '2026-12-09' }], events: [{ title: 'Spieleabend', date: today, time: '19:00' }] } },
+  { app: 'people', data: { birthdays: [{ name: 'Anna Schmidt', date: today, age: 34 }, { name: 'Ben', date: '2026-12-09' }], events: [{ title: 'Spieleabend', date: today, time: '19:00' }] } },
 ];
 
 test('the message: appointments with the first timed one, tasks, today\'s birthdays and plans', () => {
@@ -29,13 +29,13 @@ test('the message: appointments with the first timed one, tasks, today\'s birthd
   assert.equal(morningMessage(sections, { today, lang: 'en' }).lines[1], '5 tasks due, 2 overdue');
 });
 
-test('the family from Stammbaum too: someone in both apps is named once, anniversaries follow', () => {
+test('the family from Stammbaum too: someone in both apps is named once (as Stammbaum has them), anniversaries follow', () => {
   const family = { app: 'stammbaum', data: {
-    birthdays: [{ name: 'anna schmidt', date: today, age: 34 }, { name: 'Oma Else', date: today, age: 90 }],
+    birthdays: [{ name: 'Anna Schmídt', date: today, age: 34 }, { name: 'Oma Else', date: today, age: 90 }],
     anniversaries: [{ names: 'Klaus & Maria', date: today, years: 40, kind: 'married' }, { names: 'X & Y', date: '2026-12-05', years: 2, kind: 'together' }],
   } };
   assert.deepEqual(morningMessage([...sections, family], { today }).lines.slice(2), [
-    'Geburtstag: Anna Schmidt (wird 34)',
+    'Geburtstag: Anna Schmídt (wird 34)',
     'Geburtstag: Oma Else (wird 90)',
     'Hochzeitstag: Klaus & Maria (40 Jahre)',
     'Heute: Spieleabend um 19:00',
@@ -94,4 +94,72 @@ test('only the browsers\' push services are taken as endpoints', () => {
   assert.equal(isValidPushEndpoint('https://web.push.apple.com/abc'), true);
   assert.equal(isValidPushEndpoint('https://evil.example.org/x'), false);
   assert.equal(isValidPushEndpoint('http://fcm.googleapis.com/x'), false);
+});
+
+test('a failed compose or push does not mark the day sent, so a retry delivers it', async () => {
+  const users = createUserStore(new DatabaseSync(':memory:'));
+  const prefs = createPrefs(users);
+  prefs.save({ morning: { on: true, time: '07:30' } });
+  const subs = [{ endpoint: 'https://fcm.googleapis.com/a', p256dh: 'p', auth: 'a' }];
+  const sent = new Set();
+  const push = { list: () => subs, count: () => subs.length, remove: () => {}, wasSent: (k) => sent.has(k), markSent: (k) => sent.add(k) };
+  let failAsk = true;
+  let failPush = true;
+  const pushed = [];
+  const morning = createMorning({
+    store: { users, push, ownerLang: () => 'de' },
+    prefs,
+    ask: async () => {
+      if (failAsk) throw new Error('compose boom');
+      return sections;
+    },
+    sendPush: async (sub, payload) => {
+      if (failPush) throw new Error('push 503');
+      pushed.push(JSON.parse(payload));
+    },
+    log: { warn() {}, error() {} },
+  });
+  const thursday = new Date('2026-12-03T07:45:00');
+  await assert.rejects(() => morning.check(thursday), /compose boom/);
+  assert.equal(sent.size, 0);
+
+  failAsk = false;
+  assert.equal(await morning.check(thursday), false);
+  assert.equal(sent.size, 0);
+
+  failPush = false;
+  assert.equal(await morning.check(thursday), true);
+  assert.equal(sent.size, 1);
+  assert.equal(pushed.length, 1);
+  assert.equal(await morning.check(thursday), false);
+});
+
+test('concurrent check calls while a slow push is running do not send twice', async () => {
+  const users = createUserStore(new DatabaseSync(':memory:'));
+  const prefs = createPrefs(users);
+  prefs.save({ morning: { on: true, time: '07:30' } });
+  const subs = [{ endpoint: 'https://fcm.googleapis.com/a', p256dh: 'p', auth: 'a' }];
+  const sent = new Set();
+  const push = { list: () => subs, count: () => subs.length, remove: () => {}, wasSent: (k) => sent.has(k), markSent: (k) => sent.add(k) };
+  let release;
+  let count = 0;
+  const morning = createMorning({
+    store: { users, push, ownerLang: () => 'de' },
+    prefs,
+    ask: async () => sections,
+    sendPush: () => new Promise((resolve) => {
+      count += 1;
+      release = resolve;
+    }),
+    log: { warn() {}, error() {} },
+  });
+  const thursday = new Date('2026-12-03T07:45:00');
+  const first = morning.check(thursday);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sent.size, 0);
+  assert.equal(await morning.check(thursday), false);
+  release();
+  assert.equal(await first, true);
+  assert.equal(count, 1);
+  assert.equal(sent.size, 1);
 });

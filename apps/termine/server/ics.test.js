@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IcsError, meetingLink, readCalendar } from './ics.js';
+import { extractOwnEvents, IcsError, meetingLink, readCalendar } from './ics.js';
 
 process.env.TZ = 'Europe/Berlin';
 
@@ -119,4 +119,23 @@ test('meeting links: Teams, Zoom, Meet; other links are not', () => {
   assert.equal(meetingLink('Join https://us02web.zoom.us/j/123?pwd=x now'), 'https://us02web.zoom.us/j/123?pwd=x');
   assert.equal(meetingLink(null, 'https://meet.google.com/abc-defg-hij'), 'https://meet.google.com/abc-defg-hij');
   assert.equal(meetingLink('https://example.org/x'), null);
+});
+
+test('a one-off .ics file becomes own appointments: times in the server\'s zone, all-day to the last day, weekly repeats; cancelled ones left out', () => {
+  const file = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0',
+    'BEGIN:VEVENT', 'UID:a', 'SUMMARY:Flug nach Lissabon', 'DTSTART:20261210T070000Z', 'DTEND:20261210T100000Z', 'LOCATION:BER', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:b', 'SUMMARY:Urlaub', 'DTSTART;VALUE=DATE:20261210', 'DTEND;VALUE=DATE:20261214', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:c', 'SUMMARY:Kurs', 'DTSTART:20261201T170000Z', 'DTEND:20261201T180000Z', 'RRULE:FREQ=WEEKLY;UNTIL=20270201T000000Z', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:d', 'SUMMARY:Abgesagt', 'STATUS:CANCELLED', 'DTSTART:20261201T170000Z', 'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const got = extractOwnEvents(file, { kind: 'work' });
+  assert.deepEqual(got.map((e) => [e.title, e.start, e.end, e.all_day, e.repeat, e.kind]), [
+    ['Flug nach Lissabon', '2026-12-10T08:00', '2026-12-10T11:00', false, '', 'work'],
+    ['Urlaub', '2026-12-10', '2026-12-13', true, '', 'work'],
+    ['Kurs', '2026-12-01T18:00', '2026-12-01T19:00', false, 'weekly', 'work'],
+  ]);
+  assert.equal(got[2].repeat_until, '2027-02-01');
+  assert.throws(() => extractOwnEvents('not a calendar'), IcsError);
 });

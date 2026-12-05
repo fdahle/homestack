@@ -7,8 +7,15 @@ A self-hosted tracker for a comic collection: which comics you own, which you've
 - **Bulk entry for big collections.** Select by number range ("1-150, 152") and mark everything at once. A list view has one-tap toggles per issue.
 - **Barcode scanner.** Scan with the phone camera: from the top of *Hinzufügen*, or on the phone from the scan icon at the top of *Start* and *Sammlung*. Known issues are found directly. For an unknown ISBN, the German National Library (DNB) or Open Library supplies title, volume and cover; you pick the matching GCD series once, and the code is remembered. Continuous mode marks known issues as owned and moves straight on to the next scan.
 - **Variants and reprints** count towards their number. Owning any printing of #5 counts as owning #5. You can show them separately with the "Varianten" switch.
-- **The collection** with chips for gaps, complete and unread series (with counts), and publisher, language and format behind the filter button.
-- Continue reading (the next unread issue you own, per series), wishlist, gaps across all series, ratings, notes, cover photos, CSV/JSON export, and putting the JSON back.
+- **The collection** with chips for gaps, complete, unread and paused series (with counts), and publisher, language and format behind the filter button.
+- **Search** on *Start* and *Sammlung* (`/` jumps there on a computer): series by name, publisher or notes, issues by title, creator, your notes, or series and number ("ltb 347"), ignoring case, accents and umlauts ("muller" finds "Müller"). In a long series (40 numbers or more) a number box next to the chips jumps straight to that issue.
+- **Pause a series** (⋯ menu, "Sammeln pausieren") when you stopped collecting it: it stays in the collection with its marks, but its gaps no longer show under *Wünsche*.
+- **Continue reading** (the next unread issue you own, per series) with a one-tap "Gelesen" (and Undo), and how much you read: this year, and per month for the last half year.
+- On an issue: previous/next issue (also with ← →), notes that save as you type, and "Foto" takes a photo or picks one from the gallery.
+- Wishlist ("Gekauft" with Undo), gaps across all series, ratings, cover photos, CSV/JSON export, and putting the JSON back.
+- **Hand over the missing issues** of a series, or all gaps, to [To-do](../todo/) as a task with a checklist or to [Notizbuch](../notizbuch/) as a note, when those apps are listed in `HOMESTACK_APPS`.
+- **Offline, to read:** in a comic shop without signal the app still opens and shows the pages as they were last loaded (start, collection, wishlist, the series and issues you opened, their covers), with an "Offline" note at the top. Marking needs the network again. Logging out deletes the kept copy.
+- Installed on a phone, a long press on the icon offers "Scannen" and "Hinzufügen".
 - **On Start**: the homestack home page ([Start](../start/)) shows what to read next on its *Heute*, and marks an issue read with one tap (see [On Start](#on-start)).
 - German and English interface.
 
@@ -39,7 +46,7 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 
 **Backup:** back up `stapel.db` with `sqlite3 stapel.db ".backup …"`, along with the `covers/` folder from the volume.
 
-**Restore from the app:** the JSON export holds your marks, not the catalogue, and *Sicherung zurückholen* in the settings puts them back (`POST /api/restore`). Your marks (owned, read, wanted, rating, notes) are then **exactly the file's**: every issue loses its marks, and each line finds its issue again by its GCD id, or else by series, number and variant. A series or issue that isn't here is made: a GCD series with just the issues in the file, which the background sync then fills in from GCD (with covers after it, like any series you add); a series made by hand with its numbers. Every series with a line in the file is in the collection afterwards; series, issues and covers already here stay. A file of another app or a damaged one is turned away before anything changes.
+**Restore from the app:** the JSON export holds your marks and your series, not the catalogue, and *Sicherung zurückholen* in the settings puts them back (`POST /api/restore`). Your marks (owned, read, wanted, rating, notes) are then **exactly the file's**, and so are which series are paused and their Comic Vine links; scanned barcodes come back with their issues, and collected series without a single mark come back too. On the way, every issue loses its marks, and each line finds its issue again by its GCD id, or else by series, number and variant. A series or issue that isn't here is made: a GCD series with just the issues in the file, which the background sync then fills in from GCD (with covers after it, like any series you add); a series made by hand with its numbers. Every series with a line in the file is in the collection afterwards; series, issues and covers already here stay. A file of another app or a damaged one is turned away before anything changes.
 
 ## Using it
 

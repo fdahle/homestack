@@ -7,10 +7,16 @@
       </div>
 
       <p class="hint">{{ t('trip.orderHint') }}</p>
+      <div v-if="includedCount > 1" class="trip-tools">
+        <span class="total">{{ t('trip.total', { distance: formatDistance(totalDistance) }) }}</span>
+        <button type="button" class="btn-secondary btn-sm" :disabled="includedCount < 3" :title="t('trip.optimizeHint')" @click="optimize">{{ t('trip.optimize') }}</button>
+      </div>
 
       <div class="modal-body">
         <p v-if="localItems.length === 0" class="empty">{{ t('trip.empty') }}</p>
         <template v-for="(item, index) in localItems" :key="item.markerId">
+          <!-- A new day begins: the stops carry the day they're planned for or were visited -->
+          <div v-if="dayHeader(index)" class="day-row">{{ dayHeader(index) }}</div>
           <div
             class="order-row"
             :class="{ 'is-drag-over': dragOverIndex === index, 'is-excluded': item.excluded }"
@@ -40,6 +46,7 @@
                 @click="setSegMode(index, mode)"
               >{{ t(`trip.modes.${mode}`) }}</button>
             </div>
+            <span class="leg-distance" :title="t('trip.straight')">{{ formatDistance(haversineMeters(item.marker, nextStop(index).marker)) }}</span>
           </div>
         </template>
       </div>
@@ -58,12 +65,13 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { loadSegments } from '../composables/useTripRouting.js'
+import { formatDistance, haversineMeters, optimizeOrder, stopDay } from '../utils/trip.js'
 import { useMarkersStore } from '../stores/markers.js'
 import AppIcon from './AppIcon.vue'
 import { useDialog } from '../composables/useDialog.js'
-import { t } from '../i18n.js'
+import { lang, t } from '../i18n.js'
 
 const MODES = ['walk', 'hike', 'bike', 'drive']
 
@@ -155,6 +163,33 @@ function stopNum(item) {
 
 function toggleExclude(item) { item.excluded = !item.excluded }
 
+// ── Distances, the shortest order, days ──────────────────────────────────────
+const included = computed(() => localItems.value.filter((item) => !item.excluded))
+const includedCount = computed(() => included.value.length)
+// As the crow flies: the routed distances show on the map once the trip is saved
+const totalDistance = computed(() => included.value.slice(1).reduce((sum, item, i) => sum + haversineMeters(included.value[i].marker, item.marker), 0))
+
+// The stops in the shortest order from the first one (utils/trip.js); left out ones stay at the end.
+// The modes between stops that stay neighbours stay too; a new pair starts on foot as usual.
+function optimize() {
+  const stops = included.value
+  const order = optimizeOrder(stops.map((item) => item.marker))
+  localItems.value = [...order.map((i) => stops[i]), ...localItems.value.filter((item) => item.excluded)]
+}
+
+// "Day 2 · Sat 3 May" above the first stop of a day, when the stops have days and the day changes
+function dayHeader(index) {
+  const item = localItems.value[index]
+  if (item.excluded) return null
+  const day = stopDay(item.marker)
+  if (!day) return null
+  const previous = localItems.value.slice(0, index).filter((i) => !i.excluded).map((i) => stopDay(i.marker)).filter(Boolean).at(-1)
+  if (previous === day) return null
+  const days = [...new Set(included.value.map((i) => stopDay(i.marker)).filter(Boolean))].sort()
+  const date = new Date(`${day}T12:00:00`).toLocaleDateString(lang.value, { weekday: 'short', day: 'numeric', month: 'short' })
+  return t('trip.day', { n: days.indexOf(day) + 1, date })
+}
+
 // ── Save ─────────────────────────────────────────────────────────────────────
 async function save() {
   error.value = null
@@ -201,7 +236,7 @@ function coords(m) { return `(${m.lat.toFixed(4)}, ${m.lng.toFixed(4)})` }
   background: var(--surface);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  width: 380px;
+  width: 440px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 64px);
   max-height: calc(100dvh - 32px);
@@ -365,6 +400,37 @@ h2 { font-size: 15px; font-weight: 700; }
 }
 .mode-pill:hover { background: var(--border); color: var(--text); }
 .mode-pill.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+.trip-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 20px 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.trip-tools .total { font-variant-numeric: tabular-nums; }
+.btn-sm { font-size: 12px; padding: 4px 10px; }
+
+.day-row {
+  padding: 10px 16px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.leg-distance {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .error { color: var(--danger); font-size: 13px; margin: 0 20px 8px; }
 

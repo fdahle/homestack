@@ -2,9 +2,9 @@
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { lang, t } from '../i18n.js';
-import { dayTotals } from '../lib/food.js';
+import { dayNutrients, dayTotals } from '../lib/food.js';
 import { formatMinutes, weekStart } from '../lib/training.js';
-import { addSession, liveSessions, mealsOn, store, target, today } from '../store/puls.js';
+import { addSession, liveSessions, mealsOn, store, target, today, trainingStreakNow } from '../store/puls.js';
 import { toDate } from '../kit/util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
@@ -24,9 +24,13 @@ const router = useRouter();
 
 const dateLine = computed(() => new Intl.DateTimeFormat(lang.value, { weekday: 'long', day: 'numeric', month: 'long' }).format(toDate(today.value)));
 
-// --- food ---
+const garminPaused = computed(() => {
+  const g = store.settings.garmin;
+  return g && (g.needsLogin || g.error) ? g : null;
+});
 const meals = computed(() => mealsOn(today.value));
 const totals = computed(() => dayTotals(meals.value));
+const nutrients = computed(() => dayNutrients(meals.value));
 const mealLink = (m) => ({ name: 'meal', params: { id: m.id } });
 
 // --- training ---
@@ -56,6 +60,10 @@ function start(sportId) {
   </TopBar>
   <main class="wide home">
     <p class="muted home-date">{{ dateLine }}</p>
+    <RouterLink v-if="garminPaused" to="/settings/garmin" class="nudge nudge-warn home-alert">
+      <Icon name="info" />
+      <span>{{ garminPaused.needsLogin ? t('garmin.bannerLogin') : t('garmin.bannerPaused') }}</span>
+    </RouterLink>
     <CheckIns />
     <GarminLine />
 
@@ -65,7 +73,7 @@ function start(sportId) {
           <Icon name="plate" />{{ t('nav.food') }}
           <RouterLink to="/food" class="section-link">{{ t('home.allFood') }}</RouterLink>
         </h2>
-        <DayCard :totals="totals" :target="target" :is-today="true" />
+        <DayCard :totals="totals" :target="target" :is-today="true" :nutrients="nutrients" />
         <MealInput :date="today" />
         <div v-if="meals.length" class="meals">
           <MealRow v-for="m in meals" :key="m.id" :meal="m" :to="mealLink(m)" />
@@ -78,7 +86,10 @@ function start(sportId) {
           <Icon name="dumbbell" />{{ t('nav.training') }}
           <RouterLink to="/training" class="section-link">{{ t('home.allTraining') }}</RouterLink>
         </h2>
-        <p class="week-sum home-week">{{ weekLine }}</p>
+        <p class="week-sum home-week">
+          <span>{{ weekLine }}</span>
+          <span v-if="trainingStreakNow.weeks >= 2" class="streak" :title="t('training.streakHint', { target: trainingStreakNow.target })">{{ t('training.streak', { n: trainingStreakNow.weeks }) }}</span>
+        </p>
         <div v-if="todays.length" class="sessions home-sessions">
           <SessionRow v-for="s in todays" :key="s.id" :session="s" :to="sessionLink(s)" />
         </div>

@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { bookChange, byAuthor, byDailyRandom, byTitle, compareText, countBy, errorText, fade, formatNumber, isDone, lastName, rememberedRef, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
+import { bookChange, byAuthor, byDailyRandom, byTitle, compareText, countBy, errorText, fade, FORMATS, formatNumber, isDone, lastName, norm, rememberedRef, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -19,34 +19,50 @@ const error = ref('');
 const status = ref(String(route.query.status || 'all'));
 const author = ref(String(route.query.author || ''));
 const series = ref(String(route.query.series || ''));
+const tag = ref(String(route.query.tag || ''));
+const format = ref(String(route.query.format || ''));
 const calibre = ref(String(route.query.calibre || ''));
+const lent = ref(route.query.lent === '1'); // only the books you lent to someone
 const SORT_KEYS = ['recent', 'title', 'author', 'series', 'rating', 'finished', 'added', 'random'];
 const sort = rememberedRef('regal.sort', 'recent', { allowed: SORT_KEYS, initial: route.query.sort && String(route.query.sort) });
 const q = ref(String(route.query.q || ''));
 
-// Author, series and Calibre sit behind the filter button; open when one of them is set
-const filterCount = computed(() => [author.value, series.value, calibre.value].filter(Boolean).length);
+// Author, series, tag, format, Calibre and lent sit behind the filter button; open when one of them is set
+const filterCount = computed(() => [author.value, series.value, tag.value, format.value, calibre.value, lent.value].filter(Boolean).length);
 const showFilters = ref(filterCount.value > 0);
 
-watch([status, author, series, calibre, sort, q], () => {
+watch([status, author, series, tag, format, calibre, lent, sort, q], () => {
   if (route.name !== 'library') return;
   const query = {};
   if (status.value !== 'all') query.status = status.value;
   if (author.value) query.author = author.value;
   if (series.value) query.series = series.value;
+  if (tag.value) query.tag = tag.value;
+  if (format.value) query.format = format.value;
   if (calibre.value) query.calibre = calibre.value;
+  if (lent.value) query.lent = '1';
   if (sort.value !== 'recent') query.sort = sort.value;
   if (q.value.trim()) query.q = q.value.trim();
   router.replace({ query });
 });
 
-// Links like /?author=… or /?series=… from a book's page or the stats, while the list is already open
+// Links like /?author=…, /?series=… or /?tag=… from a book's page or the stats, while the list is
+// already open: the list shows what the link says, so an older author or series filter doesn't stay
+// on beside it. A plain "/" (the tab, closing a book) keeps the list as it was.
+const FILTER_KEYS = ['status', 'author', 'series', 'tag', 'format', 'calibre', 'lent', 'q'];
 watch(() => route.query, (query) => {
-  if (route.name !== 'library') return;
-  if (query.author !== undefined) author.value = String(query.author);
-  if (query.series !== undefined) series.value = String(query.series);
-  if (query.status !== undefined) status.value = String(query.status);
-  if (query.author || query.series) showFilters.value = true;
+  if (route.name !== 'library' || !FILTER_KEYS.some((k) => query[k] !== undefined)) return;
+  author.value = String(query.author || '');
+  series.value = String(query.series || '');
+  tag.value = String(query.tag || '');
+  format.value = String(query.format || '');
+  calibre.value = String(query.calibre || '');
+  lent.value = query.lent === '1';
+  status.value = String(query.status || 'all');
+  // The address has the search trimmed: a space just typed at the end stays in the field
+  const searched = String(query.q || '');
+  if (searched !== q.value.trim()) q.value = searched;
+  if (filterCount.value) showFilters.value = true;
 });
 
 async function load() {
@@ -79,8 +95,11 @@ const statusChips = computed(() => ['all', ...STATUSES.filter((s) => counts.valu
 // Authors with the most books first would bury the rest; the menu is alphabetical by last name
 const authors = computed(() => countBy(all.value, (b) => b.authors).map(([a]) => a).sort((a, b) => compareText(lastName(a), lastName(b))));
 const seriesList = computed(() => countBy(all.value, (b) => b.series).sort((a, b) => compareText(a[0], b[0])));
+const tagsList = computed(() => countBy(all.value, (b) => b.tags || []).sort((a, b) => compareText(a[0], b[0])));
+const formatsList = computed(() => FORMATS.filter((f) => all.value.some((b) => b.format === f)));
 const hasCalibre = computed(() => all.value.some((b) => b.calibre_id));
-const canFilter = computed(() => authors.value.length > 1 || seriesList.value.length > 0 || hasCalibre.value);
+const lentCount = computed(() => all.value.filter((b) => b.lent_to?.length).length);
+const canFilter = computed(() => authors.value.length > 1 || seriesList.value.length > 0 || tagsList.value.length > 0 || formatsList.value.length > 0 || hasCalibre.value || lentCount.value > 0);
 
 const CALIBRE_FILTERS = {
   in: (b) => b.in_calibre,
@@ -108,15 +127,18 @@ const fading = computed(() => fade.value === 'undone' && status.value === 'all')
 const showNumbers = computed(() => !!series.value || sort.value === 'series');
 
 const shown = computed(() => {
-  const needle = q.value.trim().toLowerCase();
+  const needle = norm(q.value.trim());
   const digits = needle.replace(/[^0-9x]/g, '');
   return all.value
     .filter((b) => status.value === 'all' || b.status === status.value)
     .filter((b) => !author.value || b.authors.includes(author.value))
     .filter((b) => !series.value || compareText(b.series, series.value) === 0)
+    .filter((b) => !tag.value || (b.tags || []).some((x) => compareText(x, tag.value) === 0))
+    .filter((b) => !format.value || b.format === format.value)
     .filter((b) => !calibre.value || CALIBRE_FILTERS[calibre.value]?.(b))
+    .filter((b) => !lent.value || b.lent_to?.length)
     .filter((b) => !needle
-      || [b.title, b.subtitle, b.series, ...b.authors].some((s) => s?.toLowerCase().includes(needle))
+      || [b.title, b.subtitle, b.series, b.notes, ...b.authors, ...(b.tags || []), ...(b.lent_to || []).map((p) => p.name)].some((s) => norm(s).includes(needle))
       || (digits.length >= 10 && b.isbns.some((i) => i.includes(digits))))
     .sort(sortBy.value);
 });
@@ -126,7 +148,10 @@ const filtered = computed(() => status.value !== 'all' || filterCount.value > 0 
 function clearFilters() {
   author.value = '';
   series.value = '';
+  tag.value = '';
+  format.value = '';
   calibre.value = '';
+  lent.value = false;
 }
 
 function resetFilters() {
@@ -193,12 +218,23 @@ function resetFilters() {
             <option value="">{{ t('library.allSeries') }}</option>
             <option v-for="[s, n] in seriesList" :key="s" :value="s">{{ s }} ({{ n }})</option>
           </select>
+          <select v-if="tagsList.length" v-model="tag" :aria-label="t('book.tags')">
+            <option value="">{{ t('library.allTags') }}</option>
+            <option v-for="[tg, n] in tagsList" :key="tg" :value="tg">{{ tg }} ({{ n }})</option>
+          </select>
+          <select v-if="formatsList.length" v-model="format" :aria-label="t('book.format')">
+            <option value="">{{ t('library.allFormats') }}</option>
+            <option v-for="fmt in formatsList" :key="fmt" :value="fmt">{{ t(`formats.${fmt}`) }}</option>
+          </select>
           <select v-if="hasCalibre" v-model="calibre" :aria-label="t('library.calibre')">
             <option value="">{{ t('library.calibreAll') }}</option>
             <option value="in">{{ t('library.calibreIn') }}</option>
             <option value="out">{{ t('library.calibreOut') }}</option>
             <option value="gone">{{ t('library.calibreGone') }}</option>
           </select>
+          <button v-if="lentCount || lent" class="chip" :class="{ active: lent }" :aria-pressed="lent" @click="lent = !lent">
+            <Icon name="user" />{{ t('library.lent') }}<span class="chip-count">{{ lentCount }}</span>
+          </button>
           <button v-if="filterCount" class="link-btn small" @click="clearFilters"><Icon name="close" />{{ t('library.reset') }}</button>
         </div>
         <div class="chips" role="group" :aria-label="t('library.status')">

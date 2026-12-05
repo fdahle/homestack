@@ -11,7 +11,7 @@ const SUBTASKS_MAX = 200;
 // appNames: the homestack apps' names. A line that is only a link back to one of them
 // ("Notizbuch: https://…", from an earlier handoff) stays behind, so links don't pile up when
 // something goes back and forth.
-export function taskToHandoff(task, { listName = '', dueText = '', appNames = [] } = {}) {
+export function taskToHandoff(task, { listName = '', dueText = '', appNames = [], url = null } = {}) {
   const backLink = (line) => appNames.some((name) => line.startsWith(`${name}: `) && /^https?:\/\/\S+$/.test(line.slice(name.length + 2).trim()));
   const note = task.note.split('\n').filter((line) => !backLink(line.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   const text = [dueText, note].filter(Boolean).join('\n\n');
@@ -20,7 +20,7 @@ export function taskToHandoff(task, { listName = '', dueText = '', appNames = []
     text,
     items: task.subtasks.filter((s) => s.title.trim()).map((s) => ({ text: s.title.trim(), done: s.done })),
     labels: listName ? [listName] : [],
-    from: { app: 'todo', url: null },
+    from: { app: 'todo', url },
   };
 }
 

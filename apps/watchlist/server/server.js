@@ -6,20 +6,23 @@ import { bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, s
 import { BadRequest, cleanFilmInput, cleanSeriesInput, FILM_STATUSES, isPartialDate, partialDate, SERIES_STATUSES } from './titles.js';
 import { autoStatus, isAired, upNext } from './progress.js';
 import { mountLinkApi } from './link.js';
+import { askLink, linkTarget } from './kit/links.js';
+import { fromCsv } from './csv.js';
+import { importList, importWatcharr } from './importer.js';
 import { fetchImage, getRegion, IMAGE_SIZES, isImagePath, LANGUAGE, search, setRegion, TMDB_ENABLED, TmdbError, watchRegions } from './tmdb.js';
-import { addFilm, addSeries, fetchOverviews, fetchTmdbPoster, fillMissingCountries, refreshFilm, refreshProviders, refreshRunningSeries, refreshSeries, removePoster, savePoster } from './catalog.js';
+import { addFilm, addSeries, fetchOverviews, fetchTmdbPoster, fillMissingCollections, fillMissingCountries, refreshFilm, refreshProviders, refreshRunningSeries, refreshSeries, removePoster, savePoster } from './catalog.js';
 
 const PORT = Number(process.env.PORT || 3071);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
 // A backup to put back may be big: up to 50 MB, read only after the login check
-const app = createApp({ bigBodies: ['/api/restore'] });
+const app = createApp({ bigBodies: ['/api/restore', '/api/import'] });
 const auth = createAuth({ users: store.users, cookie: 'watchlist_session' });
 
 // Ticks or unticks episodes of a series, the status following (autoStatus) → { changed, auto }:
 // auto { from, to } when the status changed, so the page (or Start) can offer to undo it
-function watchEpisodes(series, ids, watched) {
-  const changed = store.setWatched(series.id, ids, watched, store.localDate());
+function watchEpisodes(series, ids, watched, watchedOn = store.localDate()) {
+  const changed = store.setWatched(series.id, ids, watched, watchedOn);
   let auto = null;
   if (changed) {
     const status = autoStatus(series, store.episodesOf(series.id), store.localDate());
@@ -32,9 +35,10 @@ function watchEpisodes(series, ids, watched) {
 }
 
 // Start asks for today's episodes, searches the films and series, and ticks an aired episode
-// seen, with its own token (LINK_TOKEN, link.js), before the login
+// seen; Termine asks for the coming air dates and film releases. With LINK_TOKEN (link.js), before the login
 mountLinkApi(app, {
   episodes: () => store.linkToday(store.localDate()),
+  calendar: store.linkCalendar,
   search: store.searchTitles,
   watch(episodeId, watched) {
     const episode = store.episodeById(episodeId);
@@ -59,8 +63,26 @@ if (savedRegion) setRegion(savedRegion);
 // Whether descriptions of episodes you haven't seen are blurred (each series can say otherwise)
 const hidesSpoilers = () => store.users.getSetting('hide_spoilers') === '1';
 
+// Your streaming services (their names, as TMDB has them): the library and the picker can show
+// only what you can watch with them
+function myProviders() {
+  try {
+    const parsed = JSON.parse(store.users.getSetting('my_providers') || '[]');
+    return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
 const settings = () => ({
-  tmdb: TMDB_ENABLED, language: LANGUAGE, region: getRegion(), hideSpoilers: hidesSpoilers(), filmStatuses: FILM_STATUSES, seriesStatuses: SERIES_STATUSES,
+  tmdb: TMDB_ENABLED,
+  language: LANGUAGE,
+  region: getRegion(),
+  hideSpoilers: hidesSpoilers(),
+  myProviders: myProviders(),
+  availableProviders: store.listProviders(),
+  filmStatuses: FILM_STATUSES,
+  seriesStatuses: SERIES_STATUSES,
 });
 app.get('/api/settings', (req, res) => res.json(settings()));
 
@@ -75,8 +97,79 @@ app.patch('/api/settings', (req, res) => {
     }
   }
   if (req.body?.hideSpoilers !== undefined) store.users.setSetting('hide_spoilers', req.body.hideSpoilers ? '1' : '0');
+  if (req.body?.myProviders !== undefined) {
+    if (!Array.isArray(req.body.myProviders) || req.body.myProviders.length > 100) throw new BadRequest('bad_providers');
+    const clean = [...new Set(req.body.myProviders.map((s) => String(s ?? '').trim().slice(0, 80)).filter(Boolean))].slice(0, 50);
+    store.users.setSetting('my_providers', JSON.stringify(clean));
+  }
   res.json(settings());
 });
+
+// --- people from People, for "recommended by" and "watched with" (PEOPLE_URL, PEOPLE_LINK_TOKEN) ---
+
+// → { people: [{ id, name, nickname, archived }] }, or { people: null } when People isn't set
+// up. Kept for a few minutes; when People can't be reached, the last list (stale: true).
+const peopleApp = linkTarget('PEOPLE', 'People');
+let people = null;
+let peopleAt = 0;
+app.get('/api/people', route(async (req, res) => {
+  if (!peopleApp.enabled) return res.json({ people: null });
+  if (!people || Date.now() - peopleAt > 5 * 60_000) {
+    try {
+      const data = await askLink(peopleApp, '/api/link/people');
+      people = (Array.isArray(data.people) ? data.people : []).map((p) => ({ id: p.id, name: p.name, nickname: p.nickname || null, archived: Boolean(p.archived) }));
+      peopleAt = Date.now();
+    } catch (err) {
+      console.warn(`People: ${err.message}`);
+      if (!people) return res.status(502).json({ error: 'link_failed' });
+      return res.json({ people, stale: true });
+    }
+  }
+  res.json({ people });
+}));
+
+// --- importing from Watcharr (its export file), Letterboxd and IMDb (their CSV files) ---
+
+// One import at a time, in the background (every title is looked up on TMDB, a few a second);
+// the settings page asks how far it is. null before the first one.
+let importing = null; // { source, done, total, current, report, error, running }
+
+// { name: the file's name, text: what's in it } → 202 with the state, as GET has it
+app.post('/api/import', bigJson('30mb'), (req, res) => {
+  if (!TMDB_ENABLED) throw new BadRequest('tmdb_not_configured');
+  if (importing?.running) return res.status(409).json({ error: 'import_running' });
+  const name = String(req.body?.name || '');
+  const text = typeof req.body?.text === 'string' ? req.body.text : '';
+  let source;
+  let run;
+  if (/\.json$/i.test(name)) {
+    let entries;
+    try {
+      entries = JSON.parse(text);
+    } catch {
+      entries = null;
+    }
+    if (!Array.isArray(entries)) throw new BadRequest('bad_import');
+    source = 'watcharr';
+    run = (onProgress) => importWatcharr(entries, { onProgress });
+  } else {
+    const parsed = fromCsv(text, name);
+    if (!parsed) throw new BadRequest('bad_import');
+    source = parsed.source;
+    run = (onProgress) => importList(parsed, { onProgress });
+  }
+  const job = { source, done: 0, total: 0, current: null, report: null, error: null, running: true };
+  importing = job;
+  run((progress) => Object.assign(job, progress))
+    .then((report) => Object.assign(job, { report }))
+    .catch((err) => {
+      console.warn(`Import from ${source}: ${err.message}`);
+      job.error = err.code || 'import_failed';
+    })
+    .finally(() => (job.running = false));
+  res.status(202).json({ import: job });
+});
+app.get('/api/import', (req, res) => res.json({ import: importing }));
 
 // The countries to choose from for "where to stream it"
 app.get('/api/tmdb/regions', route(async (req, res) => res.json({ regions: await watchRegions() })));
@@ -260,7 +353,6 @@ app.patch('/api/films/:id/watches/:watchId', (req, res) => {
 app.delete('/api/films/:id/watches/:watchId', (req, res) => {
   const film = store.getFilm(id(req.params.id));
   if (!film || !store.deleteWatch(film.id, id(req.params.watchId))) return notFound(res);
-  store.touchFilm(film.id);
   res.json({ film: store.getFilm(film.id) });
 });
 
@@ -300,22 +392,52 @@ app.post('/api/series', route(async (req, res) => {
   res.status(201).json({ id: seriesId });
 }));
 
-app.patch('/api/series/:id', (req, res) => {
+// Turning the specials on or off fetches the episodes again, with or without them
+app.patch('/api/series/:id', route(async (req, res) => {
   const series = store.getSeries(id(req.params.id), today());
   if (!series) return notFound(res);
-  store.updateSeries(series.id, cleanSeriesInput(req.body, { manual: !series.tmdb_id }));
+  const fields = cleanSeriesInput(req.body, { manual: !series.tmdb_id });
+  store.updateSeries(series.id, fields);
+  if (fields.specials !== undefined && fields.specials !== series.specials && series.tmdb_id && TMDB_ENABLED) {
+    try {
+      await refreshSeries(store.getSeries(series.id, today()));
+    } catch (err) {
+      console.warn(`Specials of series ${series.id}: ${err.message}`); // the next refresh brings them
+    }
+  }
+  res.json({ series: store.getSeries(series.id, today()) });
+}));
+
+// Watching it again: the episodes seen so far stay in the stats, all are unseen again (db.js startRewatch)
+app.post('/api/series/:id/rewatch', (req, res) => {
+  const series = store.getSeries(id(req.params.id), today());
+  if (!series) return notFound(res);
+  if (!store.startRewatch(series.id)) return res.status(400).json({ error: 'nothing_seen' });
   res.json({ series: store.getSeries(series.id, today()) });
 });
 
-// Ticks ({ episodes: [ids], watched: true }) or unticks episodes. The status may follow
-// (see autoStatus); the answer says so, so the page can offer to undo it.
+// Ticks ({ episodes: [ids], watched: true, watchedOn? }) or unticks episodes. watchedOn: today
+// unless it says otherwise, null for seen without a date (catching up on old seasons, so they
+// don't count for this year). The status may follow (see autoStatus); the answer says so.
 app.post('/api/series/:id/watch', (req, res) => {
   const series = store.getSeries(id(req.params.id), today());
   if (!series) return notFound(res);
   const ids = Array.isArray(req.body.episodes) ? req.body.episodes.map(Number).filter(Number.isInteger).slice(0, 5000) : [];
   if (!ids.length) throw new BadRequest('no_episodes');
-  const { changed, auto } = watchEpisodes(series, ids, req.body.watched !== false);
+  const watched = req.body.watched !== false;
+  const watchedOn = req.body.watchedOn === undefined ? today() : partialDate(req.body.watchedOn);
+  const { changed, auto } = watchEpisodes(series, ids, watched, watchedOn);
   res.json({ series: store.getSeries(series.id, today()), changed, auto });
+});
+
+// When you saw an episode you ticked: { watchedOn } (a day, month or year, or null: don't know)
+app.patch('/api/series/:id/episodes/:episodeId', (req, res) => {
+  const series = store.getSeries(id(req.params.id), today());
+  if (!series) return notFound(res);
+  const watchedOn = partialDate(req.body.watchedOn) ?? null;
+  if (!store.updateEpisodeDate(series.id, id(req.params.episodeId), watchedOn)) return notFound(res);
+  store.touchSeries(series.id);
+  res.json({ series: store.getSeries(series.id, today()) });
 });
 
 // A show you watch in random order: another episode instead of the one up next
@@ -420,7 +542,10 @@ if (TMDB_ENABLED) {
   // Shows that are still running get TMDB's data once a day, so new episodes show up
   const refresh = () => refreshRunningSeries().catch((err) => console.warn(`Daily refresh: ${err.message}`));
   setTimeout(refresh, 60_000);
-  setTimeout(() => fillMissingCountries().catch((err) => console.warn(`Countries: ${err.message}`)), 10_000);
+  setTimeout(async () => {
+    await fillMissingCountries().catch((err) => console.warn(`Countries: ${err.message}`));
+    await fillMissingCollections().catch((err) => console.warn(`Collections: ${err.message}`));
+  }, 10_000);
   setInterval(refresh, 3_600_000);
 } else {
   console.warn('TMDB_TOKEN/TMDB_API_KEY not set: no search, only titles entered by hand.');

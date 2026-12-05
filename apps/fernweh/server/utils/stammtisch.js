@@ -1,15 +1,16 @@
-// One-way import of friends and their addresses from Stammtisch (the homestack friends app).
+// One-way import of contacts and their addresses from People (the homestack contacts app, called
+// Stammtisch before; the database columns, settings and this file keep that older name).
 //
-// Stammtisch serves GET {STAMMTISCH_URL}/api/link/people with "Authorization: Bearer {STAMMTISCH_LINK_TOKEN}".
-// Each friend that isn't archived and has an address or a city becomes a Fernweh person, with the
+// People serves GET {PEOPLE_URL}/api/link/people with "Authorization: Bearer {PEOPLE_LINK_TOKEN}".
+// Each contact ("friend" below) that isn't archived and has an address or a city becomes a Fernweh person, with the
 // address as the person's address marker in the collection "Freunde". The rules:
 //
 // - A friend not linked yet takes over an unlinked person with the same name (case-insensitive)
 //   instead of creating a duplicate. A person that already has an address marker keeps it.
-// - The address is geocoded (Nominatim, cached) only when Stammtisch's text changed since the last
+// - The address is geocoded (Nominatim, cached) only when People's text changed since the last
 //   sync, so a pin moved by hand stays where it was put.
-// - Nothing is ever deleted because of Stammtisch: a friend that is gone or archived stays, marked as
-//   no longer linked. Names follow Stammtisch; nothing else the user edited here is overwritten.
+// - Nothing is ever deleted because of People: a friend that is gone or archived stays, marked as
+//   no longer linked. Names follow People; nothing else the user edited here is overwritten.
 // - A linked person deleted in Fernweh is not imported again (stammtisch_ignored).
 
 import db from '../db.js'
@@ -18,20 +19,25 @@ import { transaction } from './transaction.js'
 import { homestackApps, linkTarget } from '../kit/links.js'
 
 export const FRIENDS_COLLECTION = 'Freunde'
-const FRIENDS_COLOR = '#b2482a' // Stammtisch's terracotta
+const FRIENDS_COLOR = '#b2482a' // People's terracotta
 const PERSON_COLOR = '#8b5cf6'
 const LAST_SYNC_KEY = 'stammtisch_last_sync'
 const COLLECTION_KEY = 'stammtisch_collection_id'
 
 export function stammtischConfig(env = process.env) {
-  // STAMMTISCH_URL and STAMMTISCH_LINK_TOKEN, or HOMESTACK_LINK_SECRET with Stammtisch in HOMESTACK_APPS
-  const { url, token } = linkTarget('STAMMTISCH', 'Stammtisch', env)
-  // Stammtisch in the browser: STAMMTISCH_PUBLIC_URL, else its address in HOMESTACK_APPS
-  const listed = env === process.env ? homestackApps().find((a) => a.id === 'stammtisch')?.url : null
-  const publicUrl = String(env.STAMMTISCH_PUBLIC_URL || '').trim().replace(/\/+$/, '') || listed || null
+  // PEOPLE_URL and PEOPLE_LINK_TOKEN, or HOMESTACK_LINK_SECRET with People in HOMESTACK_APPS. The
+  // STAMMTISCH_* names from before the rename still count, each where its PEOPLE_* one is empty.
+  const { url, token } = linkTarget('PEOPLE', 'People', {
+    ...env,
+    PEOPLE_URL: env.PEOPLE_URL || env.STAMMTISCH_URL || '',
+    PEOPLE_LINK_TOKEN: env.PEOPLE_LINK_TOKEN || env.STAMMTISCH_LINK_TOKEN || '',
+  })
+  // People in the browser: PEOPLE_PUBLIC_URL (or legacy STAMMTISCH_PUBLIC_URL), else its address in HOMESTACK_APPS
+  const listed = env === process.env ? homestackApps().find((a) => a.id === 'people')?.url : null
+  const publicUrl = String(env.PEOPLE_PUBLIC_URL || env.STAMMTISCH_PUBLIC_URL || '').trim().replace(/\/+$/, '') || listed || null
   // At most 24 days: setInterval cannot wait longer than 2^31 ms (about 596 hours) and would
   // otherwise run the sync again at once, over and over.
-  const hours = Number(env.STAMMTISCH_SYNC_HOURS)
+  const hours = Number(env.PEOPLE_SYNC_HOURS || env.STAMMTISCH_SYNC_HOURS)
   return { enabled: Boolean(url && token), url, token, publicUrl, hours: hours > 0 ? Math.min(hours, 24 * 24) : 6 }
 }
 
@@ -44,7 +50,7 @@ export function setSetting(key, value) {
   db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value == null ? null : String(value))
 }
 
-// --- Stammtisch ---
+// --- People ---
 
 export async function fetchStammtischPeople({ url, token }, { fetch = globalThis.fetch, timeoutMs = 20_000 } = {}) {
   let res
@@ -55,14 +61,14 @@ export async function fetchStammtischPeople({ url, token }, { fetch = globalThis
       signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (err) {
-    throw new Error(`Stammtisch can’t be reached at ${url} (${err.cause?.code || err.cause?.errors?.[0]?.code || err.message})`, { cause: err })
+    throw new Error(`People can’t be reached at ${url} (${err.cause?.code || err.cause?.errors?.[0]?.code || err.message})`, { cause: err })
   }
-  if (res.status === 401) throw new Error('Stammtisch rejected the link token: STAMMTISCH_LINK_TOKEN differs from Stammtisch’s LINK_TOKEN (or the two have different HOMESTACK_LINK_SECRETs).')
-  if (res.status === 404) throw new Error('Stammtisch has no link token set up (or STAMMTISCH_URL points elsewhere).')
-  if (!res.ok) throw new Error(`Stammtisch answered with HTTP ${res.status}.`)
+  if (res.status === 401) throw new Error('People rejected the link token: PEOPLE_LINK_TOKEN differs from People’s LINK_TOKEN (or the two have different HOMESTACK_LINK_SECRETs).')
+  if (res.status === 404) throw new Error('People has no link token set up (or PEOPLE_URL points elsewhere).')
+  if (!res.ok) throw new Error(`People answered with HTTP ${res.status}.`)
   let data
   try { data = await res.json() } catch { data = null }
-  if (!Array.isArray(data?.people)) throw new Error('Stammtisch sent an answer Fernweh doesn’t understand.')
+  if (!Array.isArray(data?.people)) throw new Error('People sent an answer Fernweh doesn’t understand.')
   return data.people
 }
 
@@ -150,7 +156,7 @@ function friendsCollection() {
   if (remembered && db.prepare('SELECT id FROM collections WHERE id=?').get(remembered)) return remembered
   const named = db.prepare('SELECT id, name FROM collections ORDER BY id').all().find((c) => normName(c.name) === normName(FRIENDS_COLLECTION))
   const id = named?.id ?? Number(db.prepare("INSERT INTO collections (name, description, color, created_at) VALUES (?, ?, ?, datetime('now'))")
-    .run(FRIENDS_COLLECTION, 'Addresses of friends from Stammtisch', FRIENDS_COLOR).lastInsertRowid)
+    .run(FRIENDS_COLLECTION, 'Addresses of contacts from People', FRIENDS_COLOR).lastInsertRowid)
   setSetting(COLLECTION_KEY, id)
   return id
 }
@@ -177,7 +183,7 @@ function placeAddress(personId, text, hit) {
   })
 }
 
-// people: Stammtisch's list. geocode(text) → { lat, lng, country } | null. Returns the report.
+// people: People's list. geocode(text) → { lat, lng, country } | null. Returns the report.
 export async function syncPeople(people, { geocode }) {
   const report = { added: [], linked: [], moved: [], renamed: [], unchanged: 0, gone: [], not_found: [], skipped: 0, errors: [] }
   const ignored = new Set(db.prepare('SELECT friend_id FROM stammtisch_ignored').all().map((r) => r.friend_id))
@@ -185,7 +191,7 @@ export async function syncPeople(people, { geocode }) {
 
   for (const friend of people) {
     if (!Number.isSafeInteger(friend?.id) || typeof friend.name !== 'string' || !clean(friend.name)) {
-      report.errors.push('Stammtisch sent a friend without id or name; skipped.')
+      report.errors.push('People sent a contact without id or name; skipped.')
       continue
     }
     if (friend.archived) continue
@@ -218,21 +224,21 @@ export async function syncPeople(people, { geocode }) {
           person = db.prepare('SELECT * FROM persons WHERE id=?').get(id)
         }
       } else if (person.stammtisch_gone) {
-        // Back in Stammtisch (e.g. no longer archived)
+        // Back in People (e.g. no longer archived)
         db.prepare('UPDATE persons SET stammtisch_gone=0 WHERE id=?').run(person.id)
         report.linked.push(name)
         linkedNow = true
       }
       const reported = isNew || linkedNow
 
-      // Names follow Stammtisch; the user's split into first and last name stays while it adds up.
+      // Names follow People; the user's split into first and last name stays while it adds up.
       if (fullName(person) !== name) {
         const { first, last } = splitName(name)
         db.prepare('UPDATE persons SET name=?, first_name=?, last_name=? WHERE id=?').run(name, first, last, person.id)
         if (!reported) report.renamed.push(name)
       }
 
-      // A friend whose address was removed in Stammtisch keeps the pin they had.
+      // A friend whose address was removed in People keeps the pin they had.
       const changed = place && place !== person.stammtisch_address
       const retry = place && place === person.stammtisch_address && person.stammtisch_address_found === 0
       if (!changed && !retry) {
@@ -260,7 +266,7 @@ export async function syncPeople(people, { geocode }) {
     }
   }
 
-  // Gone from Stammtisch or archived there: stays here, no longer linked
+  // Gone from People or archived there: stays here, no longer linked
   for (const person of db.prepare('SELECT id, name, first_name, last_name, stammtisch_friend_id FROM persons WHERE stammtisch_friend_id IS NOT NULL AND stammtisch_gone=0').all()) {
     if (active.has(person.stammtisch_friend_id)) continue
     db.prepare('UPDATE persons SET stammtisch_gone=1 WHERE id=?').run(person.id)
@@ -269,7 +275,7 @@ export async function syncPeople(people, { geocode }) {
   return report
 }
 
-// Fetches Stammtisch's friends, syncs them and remembers the report (shown in the settings).
+// Fetches People's contacts, syncs them and remembers the report (shown in the settings).
 export async function runStammtischSync({ config = stammtischConfig(), geocode = defaultGeocoder(), fetch } = {}) {
   const started = new Date().toISOString()
   let report
@@ -282,13 +288,14 @@ export async function runStammtischSync({ config = stammtischConfig(), geocode =
   report = { started_at: started, finished_at: new Date().toISOString(), ...report }
   setSetting(LAST_SYNC_KEY, JSON.stringify(report))
   const n = (list) => (Array.isArray(list) ? list.length : list)
-  console.log(`Stammtisch sync: ${n(report.added)} added, ${n(report.linked)} linked, ${n(report.moved)} moved, ${report.unchanged} unchanged, ${n(report.gone)} no longer in Stammtisch, ${n(report.not_found)} addresses not found, ${n(report.errors)} errors`)
-  for (const error of report.errors) console.warn(`Stammtisch sync: ${error}`)
+  console.log(`People sync: ${n(report.added)} added, ${n(report.linked)} linked, ${n(report.moved)} moved, ${report.unchanged} unchanged, ${n(report.gone)} no longer in People, ${n(report.not_found)} addresses not found, ${n(report.errors)} errors`)
+  for (const error of report.errors) console.warn(`People sync: ${error}`)
   return report
 }
 
 let geocoder = null
-const defaultGeocoder = () => (geocoder ??= createGeocoder())
+// One for the whole server, so all lookups together keep to Nominatim's one a second (also utils/stammbaum.js)
+export const defaultGeocoder = () => (geocoder ??= createGeocoder())
 
 // --- running it ---
 
@@ -307,10 +314,10 @@ export function startStammtischSync(options) {
   return running
 }
 
-// At start (after a moment, so the server is up first) and every STAMMTISCH_SYNC_HOURS.
+// At start (after a moment, so the server is up first) and every PEOPLE_SYNC_HOURS.
 export function scheduleStammtischSync(config = stammtischConfig()) {
   if (!config.enabled) return
-  const run = () => startStammtischSync({ config }).catch((err) => console.error('Stammtisch sync failed:', err))
+  const run = () => startStammtischSync({ config }).catch((err) => console.error('People sync failed:', err))
   setTimeout(run, 5_000).unref()
   setInterval(run, config.hours * 3_600_000).unref()
 }

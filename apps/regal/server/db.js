@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { broken, checkBackup, cleanRow, columnsOf, insertRow, listOf, restoring } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
+import { BadRequest, datesInOrder, FORMATS, isPartialDate } from './books.js';
 import { chapterAt, readLimit } from './passages.js';
 
 export const DATA_DIR = process.env.DATA_DIR || './data';
@@ -53,6 +54,9 @@ db.exec(`
     formats TEXT NOT NULL DEFAULT '[]',
     calibre_cover TEXT,
     status TEXT NOT NULL DEFAULT 'want',
+    format TEXT,
+    lent_to TEXT NOT NULL DEFAULT '[]',
+    recommended_by TEXT NOT NULL DEFAULT '[]',
     rating INTEGER,
     started_on TEXT,
     finished_on TEXT,
@@ -63,6 +67,18 @@ db.exec(`
     synced_at TEXT
   );
   CREATE INDEX IF NOT EXISTS books_status ON books (status);
+
+  -- Past readings of a book (when you read it again, the previous run is archived here).
+  CREATE TABLE IF NOT EXISTS book_reads (
+    id INTEGER PRIMARY KEY,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    started_on TEXT,
+    finished_on TEXT,
+    rating INTEGER,
+    notes TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS book_reads_book ON book_reads (book_id, id);
 
   -- The Lesehilfe of a book you set it up for (reader.js). Deleting the book deletes all of it.
   -- state: how far the setup is: 'reading' (the EPUB), 'embedding' (search vectors), 'chapters'
@@ -152,6 +168,8 @@ export const users = createUserStore(db);
 // 1: "unread" came next to "want". A book from Calibre is one you have, so those still on
 //    "want" become "unread", and so does the status new Calibre books get, if it was "want".
 // 2: the Lesehilfe counts what it cost and can send the chapters as a batch
+// 3: how you have the book (format: 'physical' | 'ebook' | 'audiobook'), and people from People:
+//    who you lent it to, who recommended it (lent_to, recommended_by: [{ id, name }])
 const MIGRATIONS = [
   () => {
     db.exec("UPDATE books SET status = 'unread' WHERE status = 'want' AND calibre_id IS NOT NULL");
@@ -161,6 +179,12 @@ const MIGRATIONS = [
     const columns = db.prepare('PRAGMA table_info(reader_books)').all().map((c) => c.name);
     if (!columns.includes('cost')) db.exec('ALTER TABLE reader_books ADD COLUMN cost REAL NOT NULL DEFAULT 0');
     if (!columns.includes('batch')) db.exec('ALTER TABLE reader_books ADD COLUMN batch TEXT');
+  },
+  () => {
+    const columns = db.prepare('PRAGMA table_info(books)').all().map((c) => c.name);
+    if (!columns.includes('format')) db.exec('ALTER TABLE books ADD COLUMN format TEXT');
+    if (!columns.includes('lent_to')) db.exec("ALTER TABLE books ADD COLUMN lent_to TEXT NOT NULL DEFAULT '[]'");
+    if (!columns.includes('recommended_by')) db.exec("ALTER TABLE books ADD COLUMN recommended_by TEXT NOT NULL DEFAULT '[]'");
   },
 ];
 for (let v = db.prepare('PRAGMA user_version').get().user_version; v < MIGRATIONS.length; v++) {
@@ -182,9 +206,13 @@ const BOOK_COLUMNS = [
   'source', 'title', 'subtitle', 'authors', 'series', 'series_index', 'year', 'publisher', 'pages', 'isbns', 'language',
   'description', 'tags', 'ol_work', 'ol_edition', 'google_id', 'cover_url', 'cover_file', 'cover_source',
   'calibre_id', 'calibre_uuid', 'in_calibre', 'formats', 'calibre_cover',
-  'status', 'rating', 'started_on', 'finished_on', 'current_page', 'notes',
+  'status', 'format', 'lent_to', 'recommended_by', 'rating', 'started_on', 'finished_on', 'current_page', 'notes',
 ];
-const JSON_COLUMNS = ['authors', 'isbns', 'tags', 'formats'];
+// Lists of text
+const TEXT_LISTS = ['authors', 'isbns', 'tags', 'formats'];
+// People from People: [{ id, name }]
+const PEOPLE_COLUMNS = ['lent_to', 'recommended_by'];
+const JSON_COLUMNS = [...TEXT_LISTS, ...PEOPLE_COLUMNS];
 
 function toRow(fields) {
   const row = {};
@@ -202,16 +230,30 @@ function fromRow(row) {
   return book;
 }
 
-// The list leaves out the long texts
+// The list leaves out the long publisher descriptions
 const LIST_COLUMNS = `id, source, title, subtitle, authors, series, series_index, year, publisher, pages, isbns, language,
-  cover_file, in_calibre, calibre_id, formats, status, rating, started_on, finished_on, current_page, created_at, updated_at`;
+  tags, cover_file, in_calibre, calibre_id, formats, status, format, lent_to, recommended_by, rating, started_on, finished_on, current_page, notes, created_at, updated_at`;
 
 export const listBooks = () => db.prepare(`SELECT ${LIST_COLUMNS} FROM books ORDER BY title COLLATE NOCASE`).all().map(fromRow);
+// All distinct tags across the library, most used first
+export function allTags() {
+  const counts = new Map();
+  for (const row of db.prepare("SELECT tags FROM books WHERE tags != '[]'").all()) {
+    for (const tag of JSON.parse(row.tags || '[]')) {
+      if (tag) counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
+}
 // The books of a series in their order (for the book page)
 export const seriesBooks = (series) => (series
   ? db.prepare(`SELECT id, title, series_index, status, cover_file, in_calibre, formats FROM books WHERE series = ? COLLATE NOCASE
       ORDER BY series_index IS NULL, series_index, title COLLATE NOCASE`).all(series).map(fromRow)
   : []);
+// Your own books without a cover (after a restore or an import): the catalog's may be fetched for them
+export const booksWithoutCover = () => db.prepare(`SELECT id, cover_url, isbns FROM books
+  WHERE cover_file IS NULL AND in_calibre = 0 AND (cover_source IS NULL OR cover_source = 'catalog') ORDER BY id`).all()
+  .map((b) => ({ ...b, isbns: JSON.parse(b.isbns || '[]') }));
 export const getBook = (id) => fromRow(db.prepare('SELECT * FROM books WHERE id = ?').get(id));
 export const allBooks = () => db.prepare('SELECT * FROM books').all().map(fromRow);
 
@@ -252,6 +294,40 @@ export function updateBook(id, fields, { touch = true } = {}) {
 
 export const deleteBook = (id) => db.prepare('DELETE FROM books WHERE id = ?').run(id).changes > 0;
 
+// --- re-read history ---
+
+export const listReads = (bookId) => db.prepare(
+  'SELECT * FROM book_reads WHERE book_id = ? ORDER BY COALESCE(finished_on, started_on, created_at) DESC, id DESC',
+).all(bookId);
+
+export function insertRead(bookId, { started_on = null, finished_on = null, rating = null, notes = null } = {}, { at = now() } = {}) {
+  const { lastInsertRowid } = db.prepare(
+    'INSERT INTO book_reads (book_id, started_on, finished_on, rating, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(bookId, started_on ?? null, finished_on ?? null, rating ?? null, notes ?? null, at);
+  return Number(lastInsertRowid);
+}
+
+// All earlier reads, for the stats (each finished one counts in its year)
+export const allReads = () => db.prepare('SELECT id, book_id, started_on, finished_on, rating FROM book_reads ORDER BY book_id, id').all();
+
+export const deleteRead = (bookId, readId) => db.prepare('DELETE FROM book_reads WHERE id = ? AND book_id = ?').run(readId, bookId).changes > 0;
+
+// Archives the current finished run into book_reads and starts a fresh reading run today
+export function startReread(bookId, today = localDate()) {
+  return transaction(() => {
+    const book = getBook(bookId);
+    if (!book) return null;
+    insertRead(bookId, {
+      started_on: book.started_on ?? null,
+      finished_on: book.finished_on ?? null,
+      rating: book.rating ?? null,
+      notes: null,
+    });
+    updateBook(bookId, { status: 'reading', started_on: today, finished_on: null, current_page: null });
+    return { book: getBook(bookId), reads: listReads(bookId) };
+  });
+}
+
 // Several writes as one: all or nothing
 export function transaction(fn) {
   db.exec('BEGIN');
@@ -270,6 +346,7 @@ export function transaction(fn) {
 // The books you're reading, the last one you touched first (updated_at only moves with your own
 // changes: starting it, the page). progress: { percent, chapter, chapters } as far as Regal knows:
 // the percent from the page (or the Lesehilfe's position), the chapter only with a Lesehilfe set up.
+// page, pages: the page you're on and how many it has (null when not known), for Start's "Seite …".
 export function readingNow(limit = 8) {
   const rows = db.prepare(`SELECT b.id, b.title, b.authors, b.cover_file, b.status, b.pages, b.current_page, r.position, r.words
     FROM books b LEFT JOIN reader_books r ON r.book_id = b.id
@@ -291,8 +368,20 @@ export function readingNow(limit = 8) {
       cover: b.cover_file ? `/covers/${b.cover_file}` : null,
       path: `/book/${b.id}`,
       progress,
+      page: b.current_page ?? null,
+      pages: b.pages ?? null,
     };
   });
+}
+
+// Start setting the page of a book you're reading (POST /api/link/page). → the book as
+// readingNow gives it, or null when there is no such book being read. A page past the end is a 400.
+export function setReadingPage(id, page) {
+  const book = getBook(id);
+  if (!book || book.status !== 'reading') return null;
+  if (book.pages && page > book.pages) throw new BadRequest('bad_page');
+  updateBook(id, { current_page: page });
+  return readingNow(1_000).find((b) => b.id === id) ?? null;
 }
 
 // --- for Start's search (GET /api/link/search) ---
@@ -355,38 +444,48 @@ export const getJsonSetting = (key, fallback = null) => {
 };
 export const setJsonSetting = (key, value) => users.setSetting(key, JSON.stringify(value));
 
+// The catalog's cover address stays in: after a restore, the covers of your own books are fetched
+// from there again (server.js, fetchMissingCovers)
 export const exportAll = () => ({
   books: db.prepare('SELECT * FROM books ORDER BY title COLLATE NOCASE').all().map(fromRow)
-    .map(({ cover_file, cover_source, cover_url, calibre_cover, synced_at, ...b }) => b),
+    .map(({ cover_file, cover_source, calibre_cover, synced_at, ...b }) => b),
+  reads: db.prepare('SELECT * FROM book_reads ORDER BY book_id, id').all(),
 });
 
 // What a book from Calibre has of yours: the rest is Calibre's, brought by the sync
-const OWN_COLUMNS = ['status', 'rating', 'started_on', 'finished_on', 'current_page', 'notes', 'updated_at'];
+const OWN_COLUMNS = ['status', 'format', 'lent_to', 'recommended_by', 'rating', 'started_on', 'finished_on', 'current_page', 'notes', 'updated_at'];
 
 // POST /api/restore: a file from exportAll put back. Regal's own part comes back as it was:
-//   - a book from Calibre (calibre_uuid) that is here gets your status, rating, dates, page and
-//     notes from the file; Calibre's part (title, authors, formats, cover) stays as the last sync
-//     brought it. One that isn't here comes back whole and is linked by the next sync.
+//   - a book from Calibre (calibre_uuid) that is here gets your status, format, rating, dates,
+//     page and notes from the file; Calibre's part (title, authors, formats, cover) stays as the
+//     last sync brought it. One that isn't here comes back whole and is linked by the next sync.
 //   - books you added yourself are exactly the file's afterwards: the same one (same id and
-//     title) is updated and keeps its cover, the others come back without a cover, and your own
-//     books not in the file are deleted.
+//     title) is updated and keeps its cover, the others come back without a cover (fetched again
+//     from the catalog afterwards, server.js), and your own books not in the file are deleted.
 //   - Calibre books that aren't in the file stay as they are: Calibre decides about those.
+//   - past reads (`reads`), when present in the backup, replace those of the restored books
+//     (older backups without `reads` restore cleanly without touching existing reads of kept books).
 // Ids stay as in the file where they are free (Start links to them).
-// statuses: the allowed ones (books.js). → { books, removedCovers }
-export function restoreBooks(data, statuses) {
+// statuses: the allowed ones (books.js). → { books, reads, removedCovers }
+export function restoreBooks(data, statuses, formats = FORMATS) {
   checkBackup(data, 'regal');
   const columns = columnsOf(db, 'books');
   const rows = listOf(data, 'books').map((book, i) => {
-    const { cover_file, cover_source, cover_url, calibre_cover, synced_at, ...rest } = book;
+    const { cover_file, cover_source, calibre_cover, synced_at, ...rest } = book;
     const row = cleanRow(columns, 'books', rest, i, { json: JSON_COLUMNS });
     const bad = (column) => broken(`books ${i + 1}: ${column}`);
     if (!Number.isSafeInteger(row.id) || row.id < 1) throw bad('id');
     if (row.status !== undefined && !statuses.includes(row.status)) throw bad('status');
+    if (row.format != null && !formats.includes(row.format)) throw bad('format');
     if (row.rating != null && !(row.rating >= 1 && row.rating <= 10)) throw bad('rating');
+    if (row.cover_url != null && !/^https?:\/\//.test(row.cover_url)) throw bad('cover_url');
     for (const k of JSON_COLUMNS) {
       if (row[k] == null) continue;
       const list = JSON.parse(row[k]);
-      if (!Array.isArray(list) || !list.every((v) => typeof v === 'string')) throw bad(k);
+      const ok = TEXT_LISTS.includes(k)
+        ? (v) => typeof v === 'string'
+        : (v) => v && typeof v === 'object' && Number.isSafeInteger(v.id) && v.id > 0 && typeof v.name === 'string';
+      if (!Array.isArray(list) || !list.every(ok)) throw bad(k);
     }
     return row;
   });
@@ -398,6 +497,24 @@ export function restoreBooks(data, statuses) {
     ids.add(row.id);
     if (row.calibre_uuid) uuids.add(row.calibre_uuid);
   }
+  const hasReads = 'reads' in data && data.reads !== undefined;
+  const readColumns = columnsOf(db, 'book_reads');
+  const readIds = new Set();
+  const readRows = hasReads ? listOf(data, 'reads').map((read, i) => {
+    const row = cleanRow(readColumns, 'reads', read, i);
+    const bad = (column) => broken(`reads ${i + 1}: ${column}`);
+    if (!Number.isSafeInteger(row.id) || row.id < 1) throw bad('id');
+    if (readIds.has(row.id)) throw broken(`reads ${i + 1}: id ${row.id} twice`);
+    readIds.add(row.id);
+    if (!Number.isSafeInteger(row.book_id) || !ids.has(row.book_id)) throw bad('book_id');
+    if (row.started_on != null && !isPartialDate(row.started_on)) throw bad('started_on');
+    if (row.finished_on != null && !isPartialDate(row.finished_on)) throw bad('finished_on');
+    if (!datesInOrder(row.started_on, row.finished_on)) throw bad('finished_on');
+    if (row.rating != null && !(row.rating >= 1 && row.rating <= 10)) throw bad('rating');
+    if (!row.created_at) row.created_at = now();
+    return row;
+  }) : [];
+
   const removedCovers = [];
   restoring(db, () => {
     const here = db.prepare('SELECT id, title, calibre_uuid, cover_file FROM books').all();
@@ -409,14 +526,17 @@ export function restoreBooks(data, statuses) {
     };
     const kept = new Set();
     const toInsert = [];
+    const bookIdMap = new Map();
     for (const row of rows) {
       const calibre = row.calibre_uuid ? byUuid.get(row.calibre_uuid) : null;
       const own = !row.calibre_uuid ? ownById.get(row.id) : null;
       if (calibre) {
         kept.add(calibre.id);
+        bookIdMap.set(row.id, calibre.id);
         update(calibre.id, Object.fromEntries(OWN_COLUMNS.filter((k) => k in row).map((k) => [k, row[k]])));
       } else if (own && own.title === row.title) {
         kept.add(own.id);
+        bookIdMap.set(row.id, own.id);
         const { id, ...values } = row;
         update(own.id, values);
       } else {
@@ -432,8 +552,19 @@ export function restoreBooks(data, statuses) {
     const taken = (id) => Boolean(db.prepare('SELECT 1 FROM books WHERE id = ?').get(id));
     for (const row of toInsert) {
       const { id, ...values } = row;
-      insertRow(db, 'books', taken(id) ? values : row);
+      const newId = insertRow(db, 'books', taken(id) ? values : row);
+      bookIdMap.set(row.id, newId);
+    }
+    if (hasReads) {
+      const delReads = db.prepare('DELETE FROM book_reads WHERE book_id = ?');
+      for (const actualBookId of new Set(bookIdMap.values())) delReads.run(actualBookId);
+      const readTaken = (id) => Boolean(db.prepare('SELECT 1 FROM book_reads WHERE id = ?').get(id));
+      for (const row of readRows) {
+        const mapped = { ...row, book_id: bookIdMap.get(row.book_id) };
+        const { id, ...values } = mapped;
+        insertRow(db, 'book_reads', readTaken(id) ? values : mapped);
+      }
     }
   });
-  return { books: rows.length, removedCovers };
+  return { books: rows.length, reads: readRows.length, removedCovers };
 }

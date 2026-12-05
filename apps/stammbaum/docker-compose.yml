@@ -61,6 +61,13 @@ services:
       # Tokens Start and Termine ask api/link/ with (their STAMMBAUM_LINK_TOKEN), separated by
       # spaces; not needed with HOMESTACK_LINK_SECRET in homestack.env. Empty: no api/link/.
       LINK_TOKEN: ${LINK_TOKEN:-}
+      # Fernweh's address, for "Auf der Karte" on places; empty: Fernweh's in HOMESTACK_APPS.
+      FERNWEH_URL: ${FERNWEH_URL:-}
+      # People, for "In People öffnen" on relatives who are contacts there too (server/people.ts);
+      # empty: people in HOMESTACK_APPS with HOMESTACK_LINK_SECRET.
+      PEOPLE_URL: ${PEOPLE_URL:-}
+      PEOPLE_LINK_TOKEN: ${PEOPLE_LINK_TOKEN:-}
+      PEOPLE_PUBLIC_URL: ${PEOPLE_PUBLIC_URL:-}
       # Its old name, read until .env says AUTH_PROXY_SECRET.
       STAMMBAUM_PROXY_SECRET: ${STAMMBAUM_PROXY_SECRET:-}
     restart: unless-stopped

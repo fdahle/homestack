@@ -6,7 +6,7 @@
 // the days before today that have meals. Training counts today too. Garmin's sleep, HRV and resting
 // heart rate are the morning's, so today's count; its steps only once the day is over.
 
-import { dayTarget, dayTotals, garminBurn, kcalState, qualityOf } from './food.js';
+import { dayNutrients, dayTarget, dayTotals, garminBurn, kcalState, NUTRIENTS, qualityOf } from './food.js';
 import { doneDates } from './habits.js';
 import { addDays, bySport, weekStart } from './training.js';
 
@@ -126,6 +126,11 @@ export function summarize(data, from, to, settings, today) {
   const foodDays = over.map((d) => foodDay(data, d, settings)).filter(Boolean);
   const foodMeals = foodDays.flatMap((f) => data.mealsBy.get(f.date));
   const proteinDays = foodDays.filter((f) => f.proteinTarget);
+  const dayLabels = foodDays.map((f) => dayNutrients(data.mealsBy.get(f.date) || [])).filter(Boolean);
+  const extraKeys = NUTRIENTS.slice(2);
+  const avgNutrients = dayLabels.length
+    ? Object.fromEntries(extraKeys.map((k) => [k, round(avg(dayLabels.map((n) => n[k])), 1)]))
+    : null;
   const food = {
     days: foodDays.length,
     kcal: round(avg(foodDays.map((f) => f.kcal))),
@@ -140,6 +145,7 @@ export function summarize(data, from, to, settings, today) {
     proteinDays: proteinDays.length,
     quality: qualityOf(foodMeals),
     shares: qualityShares(foodMeals),
+    nutrients: avgNutrients && Object.values(avgNutrients).some((v) => v != null) ? avgNutrients : null,
   };
 
   // --- training: up to today ---
@@ -163,6 +169,7 @@ export function summarize(data, from, to, settings, today) {
     hrv: round(avg(mornings.map((d) => d.hrv || null))),
     rhr: round(avg(mornings.map((d) => d.rhr || null))),
     steps: round(avg(whole.map((d) => d.steps || null))),
+    stress: round(avg(whole.map((d) => d.stress || null))),
   } : null;
 
   // --- body: each kind measured by the end of it ---

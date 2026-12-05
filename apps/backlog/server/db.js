@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkBlogSettings } from './discover.js';
+import { broken, checkBackup, listOf, restoring } from './kit/backup.js';
 import { createUserStore } from './kit/users.js';
 import { hostOf, isHttpUrl, normalizeUrl, toIsoDate } from './urls.js';
 
@@ -78,6 +79,12 @@ db.exec(`
 // Columns added after the first version
 const hasColumn = (table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
 if (!hasColumn('articles', 'harvested_at')) db.exec('ALTER TABLE articles ADD COLUMN harvested_at TEXT');
+// From visiting the post: its length in words (0: couldn't tell, NULL: not visited yet) and a
+// line or two of what it is about, for the reading time and a preview in the lists
+if (!hasColumn('articles', 'words')) db.exec('ALTER TABLE articles ADD COLUMN words INTEGER');
+if (!hasColumn('articles', 'excerpt')) db.exec('ALTER TABLE articles ADD COLUMN excerpt TEXT');
+// Your own labels for a blog ("Tech", "Friends"), a JSON list, to pick blogs on Home by
+if (!hasColumn('blogs', 'tags')) db.exec("ALTER TABLE blogs ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
 
 const now = () => new Date().toISOString();
 
@@ -124,14 +131,44 @@ export function writeJsonSetting(key, value) {
 // --- blogs ---
 
 function parseBlog(row) {
-  return row && { ...row, config: JSON.parse(row.config) };
+  return row && { ...row, config: JSON.parse(row.config), tags: parseTags(row.tags) };
+}
+
+function parseTags(json) {
+  try {
+    return cleanTags(JSON.parse(json || '[]'));
+  } catch {
+    return [];
+  }
+}
+
+// A blog's tags, cleaned: trimmed, each once (case doesn't count), at most 10.
+// Takes a list or a text with commas ("Tech, Friends").
+export function cleanTags(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(list) ? list : String(list ?? '').split(',')) {
+    if (typeof raw !== 'string') continue;
+    const tag = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!tag || seen.has(tag.toLowerCase())) continue;
+    seen.add(tag.toLowerCase());
+    out.push(tag);
+    if (out.length === 10) break;
+  }
+  return out;
+}
+
+export function setBlogTags(id, tags) {
+  db.prepare('UPDATE blogs SET tags = ? WHERE id = ?').run(JSON.stringify(cleanTags(tags)), id);
 }
 
 const BLOG_STATS = `
   SELECT b.*,
     COUNT(a.id) AS total,
     COUNT(a.read_at) AS read_count,
-    SUM(a.starred AND a.read_at IS NULL) AS starred_unread
+    SUM(a.starred AND a.read_at IS NULL) AS starred_unread,
+    MAX(a.read_at) AS last_read_at,
+    (SELECT COUNT(*) FROM articles ia WHERE ia.blog_id = b.id AND ia.ignored = 1) AS ignored_count
   FROM blogs b LEFT JOIN articles a ON a.blog_id = b.id AND a.ignored = 0`;
 
 export function listBlogs() {
@@ -168,9 +205,22 @@ export function recordScan(id, ok, status) {
 // --- articles ---
 
 export function listArticles(blogId, { show = 'unread', sort = 'asc' } = {}) {
+  if (show === 'ignored') {
+    const rows = db.prepare(`SELECT * FROM articles WHERE blog_id = ? AND ignored = 1 ORDER BY ${CHRONO}`).all(blogId);
+    return sort === 'desc' ? rows.reverse() : rows;
+  }
   const filter = { unread: 'AND read_at IS NULL', read: 'AND read_at IS NOT NULL', starred: 'AND starred = 1', all: '' }[show] ?? '';
   const rows = db.prepare(`SELECT * FROM articles WHERE blog_id = ? AND ignored = 0 ${filter} ORDER BY ${CHRONO}`).all(blogId);
   return sort === 'desc' ? rows.reverse() : rows;
+}
+
+export function listIgnoredArticles(blogId = null) {
+  if (blogId != null) {
+    return db.prepare(`SELECT a.*, b.name AS blog_name FROM articles a JOIN blogs b ON b.id = a.blog_id
+      WHERE a.ignored = 1 AND a.blog_id = ? ORDER BY ${CHRONO.replace(/\b(published|id)\b/g, 'a.$1')}`).all(blogId);
+  }
+  return db.prepare(`SELECT a.*, b.name AS blog_name FROM articles a JOIN blogs b ON b.id = a.blog_id
+    WHERE a.ignored = 1 ORDER BY b.name COLLATE NOCASE, ${CHRONO.replace(/\b(published|id)\b/g, 'a.$1')}`).all();
 }
 
 export function getArticle(id) {
@@ -213,6 +263,16 @@ export function setReadMany(ids, read) {
   transaction(() => {
     for (const id of ids) mark.run(ts, id);
   });
+}
+
+// Marks all currently new/unread posts (discovered after backfill) as read.
+// Returns the ids that changed (for undo).
+export function markAllNewRead() {
+  const rows = db.prepare(`SELECT a.id FROM articles a JOIN blogs b ON b.id = a.blog_id
+    WHERE a.ignored = 0 AND a.read_at IS NULL AND b.backfilled_at IS NOT NULL AND a.discovered_at > b.backfilled_at`).all();
+  const ids = rows.map((r) => r.id);
+  setReadMany(ids, true);
+  return ids;
 }
 
 // Marks the given article and everything chronologically before it as read.
@@ -274,12 +334,14 @@ export function hideNonMatching(blogId, matches) {
 // Guessed titles first (visible in the lists), then posts you read (they say most about your taste).
 export function articlesToHarvest(limit, { links }) {
   return db.prepare(`SELECT id, url, title_guessed FROM articles
-    WHERE ignored = 0 AND (title_guessed = 1 OR (? AND harvested_at IS NULL))
+    WHERE ignored = 0 AND (title_guessed = 1 OR words IS NULL OR (? AND harvested_at IS NULL))
     ORDER BY title_guessed DESC, read_at IS NULL, id DESC LIMIT ?`).all(links ? 1 : 0, limit);
 }
 
 // Only sitemap entries have guessed titles, so a date from the page itself beats the sitemap's lastmod.
-export function saveHarvest(id, { title, published, links = [] }, { enrich }) {
+// words and excerpt: its length and a preview (a post that couldn't be read gets 0 words, so
+// it isn't visited again for them).
+export function saveHarvest(id, { title, published, links = [], words = 0, excerpt = null }, { enrich }) {
   const insertLink = db.prepare('INSERT OR IGNORE INTO article_links (article_id, host, url) VALUES (?, ?, ?)');
   transaction(() => {
     if (enrich) {
@@ -288,7 +350,8 @@ export function saveHarvest(id, { title, published, links = [] }, { enrich }) {
     }
     db.prepare('DELETE FROM article_links WHERE article_id = ?').run(id);
     for (const link of links) insertLink.run(id, link.host, link.url);
-    db.prepare('UPDATE articles SET harvested_at = ? WHERE id = ?').run(now(), id);
+    db.prepare('UPDATE articles SET harvested_at = ?, words = ?, excerpt = COALESCE(?, excerpt) WHERE id = ?')
+      .run(now(), Number.isInteger(words) && words > 0 ? words : 0, excerpt || null, id);
   });
 }
 
@@ -360,23 +423,31 @@ function rankHits(rows, query, { name, hit }, limit = 6) {
 // Blogs by name, then posts by title (not the ignored ones): unread before read, then by blog
 // and in reading order. For the same rank a blog comes before a post.
 // id: 'blog-<id>' or 'post-<id>' (the two are numbered apart).
-export function searchAll(query, limit = 6) {
+// With detailed: true (for Backlog's own search UI), extra structured fields are included.
+export function searchAll(query, limit = 6, { detailed = false } = {}) {
   const blogs = db.prepare(`SELECT 'blog' AS kind, b.id, b.name, b.url, COUNT(a.id) AS unread
     FROM blogs b LEFT JOIN articles a ON a.blog_id = b.id AND a.ignored = 0 AND a.read_at IS NULL
     GROUP BY b.id ORDER BY b.name COLLATE NOCASE, b.id`).all();
-  const posts = db.prepare(`SELECT 'post' AS kind, a.id, a.title AS name, a.url, a.blog_id, a.read_at, b.name AS blog_name
+  const posts = db.prepare(`SELECT 'post' AS kind, a.id, a.title AS name, a.url, a.blog_id, a.read_at, a.published, b.name AS blog_name
     FROM articles a JOIN blogs b ON b.id = a.blog_id WHERE a.ignored = 0
     ORDER BY a.read_at IS NOT NULL, b.name COLLATE NOCASE, a.blog_id, ${CHRONO.replace(/\b(published|id)\b/g, 'a.$1')}`).all();
   return rankHits([...blogs, ...posts], query, {
     name: (r) => r.name,
     hit: (r) => (r.kind === 'blog'
-      ? { id: `blog-${r.id}`, title: r.name, detail: r.unread ? `${r.unread} ungelesen` : hostOf(r.url) || '', path: `/blog/${r.id}` }
+      ? {
+        id: `blog-${r.id}`,
+        title: r.name,
+        detail: r.unread ? `${r.unread} ungelesen` : hostOf(r.url) || '',
+        path: `/blog/${r.id}`,
+        ...(detailed ? { kind: 'blog', blog_id: r.id, unread: r.unread, host: hostOf(r.url) || '' } : {}),
+      }
       : {
         id: `post-${r.id}`,
         title: r.name,
         detail: r.read_at ? `${r.blog_name} · gelesen` : r.blog_name,
         path: `/blog/${r.blog_id}`,
         ...(isHttpUrl(r.url) ? { url: r.url } : {}),
+        ...(detailed ? { kind: 'post', article_id: r.id, blog_id: r.blog_id, blog_name: r.blog_name, read: Boolean(r.read_at), published: r.published || null } : {}),
       }),
   }, limit);
 }
@@ -461,9 +532,57 @@ export function exportAll() {
       url: b.url,
       strategy: b.strategy,
       config: b.config,
+      tags: b.tags,
       articles: articles.filter((a) => a.blog_id === b.id).map(({ blog_id, ...a }) => a),
     })),
   };
+}
+
+// Replaces all blogs and articles with the backup (from GET /api/export.json).
+// Validated up front and applied in one transaction via kit/server/backup.js.
+export function restoreAll(data) {
+  checkBackup(data, 'backlog');
+  const rawBlogs = listOf(data, 'blogs');
+  const prepared = rawBlogs.map((blog, i) => {
+    let settings;
+    try {
+      settings = checkBlogSettings(blog);
+    } catch (err) {
+      throw broken(`blogs ${i + 1}: ${err.code || err.message}`);
+    }
+    if (blog.articles !== undefined && !Array.isArray(blog.articles)) {
+      throw broken(`blogs ${i + 1}: articles`);
+    }
+    if (Array.isArray(blog.articles)) {
+      blog.articles.forEach((a, j) => {
+        if (!a || typeof a !== 'object' || Array.isArray(a)) throw broken(`blogs ${i + 1}: articles ${j + 1}`);
+      });
+    }
+    return { settings, tags: cleanTags(blog.tags), articles: importedArticles(blog.articles) };
+  });
+
+  const ts = now();
+  const insertArticle = db.prepare(`INSERT INTO articles
+      (blog_id, url, norm_url, title, title_guessed, published, discovered_at, read_at, starred, ignored)
+    VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`);
+  let totalArticles = 0;
+
+  restoring(db, () => {
+    db.prepare('DELETE FROM blogs').run();
+    for (const { settings, tags, articles } of prepared) {
+      const blogId = createBlog(settings);
+      setBlogTags(blogId, tags);
+      db.prepare('UPDATE blogs SET backfilled_at = ? WHERE id = ?').run(ts, blogId);
+      const seen = new Set();
+      for (const a of articles) {
+        if (seen.has(a.norm)) continue;
+        seen.add(a.norm);
+        insertArticle.run(blogId, a.url, a.norm, a.title || a.url, a.published, ts, a.read_at, a.starred, a.ignored);
+        totalArticles++;
+      }
+    }
+  });
+  return { blogs: prepared.length, articles: totalArticles };
 }
 
 // Restores blogs and read/star state. Existing blogs are matched by URL;
@@ -493,6 +612,9 @@ export function importAll(data) {
         db.prepare('UPDATE blogs SET backfilled_at = ? WHERE id = ?').run(now(), blogId);
         blogsAdded++;
       }
+      // Tags: the ones here and the ones in the file together
+      const tags = cleanTags([...(getBlog(blogId)?.tags || []), ...cleanTags(blog.tags)]);
+      setBlogTags(blogId, tags);
       const articles = importedArticles(blog.articles);
       upsertArticles(blogId, articles);
       for (const a of articles) update.run(a.read_at, a.starred, a.ignored, blogId, a.norm);

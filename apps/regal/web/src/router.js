@@ -17,7 +17,10 @@ export const router = createRouter({
     // A book's Lesehilfe: a page of its own, the whole width
     { path: '/book/:id/lesehilfe', name: 'reader', component: () => import('./views/ReaderView.vue'), props: true },
     { path: '/add', name: 'add', component: () => import('./views/AddView.vue') },
+    { path: '/next', name: 'next', component: () => import('./views/NextView.vue') },
     { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue') },
+    // A year's review, from the stats
+    { path: '/stats/:year(\\d{4})', name: 'year', component: () => import('./views/YearView.vue'), props: true },
     // The settings as a list, their bigger parts as pages beside it on a computer
     {
       path: '/settings',
@@ -27,6 +30,7 @@ export const router = createRouter({
         { path: 'calibre', name: 'settings-calibre', component: () => import('./views/settings/CalibreSettings.vue') },
         { path: 'reader', name: 'settings-reader', component: () => import('./views/settings/ReaderSettings.vue') },
         { path: 'catalogs', name: 'settings-catalogs', component: () => import('./views/settings/CatalogSettings.vue') },
+        { path: 'import', name: 'settings-import', component: () => import('./views/settings/ImportSettings.vue') },
         { path: 'account', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue') },
       ],
     },

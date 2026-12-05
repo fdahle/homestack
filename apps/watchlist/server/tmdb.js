@@ -3,7 +3,7 @@
 // (TMDB_API_KEY, sent as ?api_key=). TMDB allows about 40 requests a second; Watchlist
 // stays far below that, one request at a time, at least 150 ms apart.
 
-import { countriesOf, episodesFromSeason, fromTmdbMovie, fromTmdbTv, imageType, providersFor, searchHit, withEnglishOverviews } from './titles.js';
+import { collectionOf, countriesOf, episodesFromSeason, fromTmdbMovie, fromTmdbTv, imageType, providersFor, searchHit, withEnglishOverviews } from './titles.js';
 
 const TOKEN = process.env.TMDB_TOKEN || '';
 const API_KEY = process.env.TMDB_API_KEY || '';
@@ -78,12 +78,14 @@ export async function movieDetails(id) {
 }
 
 // A series and all its episodes. Seasons come appended to the show (up to 20 per
-// request), so even a long show takes only two or three requests.
-export async function tvDetails(id) {
+// request), so even a long show takes only two or three requests. specials: the specials
+// (season 0) too, when TMDB has any.
+export async function tvDetails(id, { specials = false } = {}) {
   const n = tmdbId(id);
   const d = await get(`/tv/${n}`, { append_to_response: 'credits,translations,watch/providers' });
   const series = fromTmdbTv(d, region);
-  return { series, episodes: await seasonEpisodes(n, series.seasons.map((s) => s.number)) };
+  const extra = specials && (d.seasons || []).some((s) => s.season_number === 0) ? [0] : [];
+  return { series, episodes: await seasonEpisodes(n, [...extra, ...series.seasons.map((s) => s.number)]) };
 }
 
 // The episodes of these seasons, 20 seasons per request. Episode descriptions are often
@@ -109,6 +111,27 @@ export async function seasonEpisodes(id, numbers) {
     episodes.push(...found);
   }
   return episodes;
+}
+
+// Just the collection a film belongs to (for films added before Watchlist kept that)
+export async function movieCollection(id) {
+  return collectionOf(await get(`/movie/${tmdbId(id)}`));
+}
+
+// A title from another app's export, found on TMDB: by its IMDb id ('tt0133093') → { mode, tmdbId },
+// or by its title and year → the film's TMDB id. null when TMDB knows nothing that fits.
+export async function findByImdb(imdbId) {
+  if (!/^ttd{1,10}$/.test(String(imdbId))) return null;
+  const data = await get(`/find/${imdbId}`, { external_source: 'imdb_id' });
+  if (data.movie_results?.[0]?.id) return { mode: 'films', tmdbId: data.movie_results[0].id };
+  if (data.tv_results?.[0]?.id) return { mode: 'series', tmdbId: data.tv_results[0].id };
+  return null;
+}
+export async function findFilm(title, year) {
+  const q = String(title || '').trim().slice(0, 100);
+  if (!q) return null;
+  const data = await get('/search/movie', { query: q, include_adult: 'false', page: '1', ...(year ? { year: String(year) } : {}) });
+  return data.results?.[0]?.id ?? null;
 }
 
 // Just where a title comes from (for titles added before Watchlist kept that)

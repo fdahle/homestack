@@ -10,6 +10,8 @@ export * from './kit/util.js';
 export const STATUSES = ['want', 'unread', 'reading', 'read', 'dropped'];
 export const STATUS_ICONS = { want: 'bookmark', unread: 'book', reading: 'book-open', read: 'check', dropped: 'stop' };
 export const NOT_STARTED = ['want', 'unread'];
+export const FORMATS = ['physical', 'ebook', 'audiobook'];
+export const FORMAT_ICONS = { physical: 'book', ebook: 'tablet', audiobook: 'headphones' };
 // Read: anything else is faded in the library
 export const isDone = (book) => book.status === 'read';
 // What the library shows faded (settings, this device): 'off' or 'undone'
@@ -22,7 +24,20 @@ export const coverUrl = (book) => (book?.cover_file ? `/covers/${book.cover_file
 // Book covers are 2:3
 export const COVER_SIZE = { width: 600, height: 900 };
 
+// Lower case, without accents and umlauts (Müller → muller, ß → ss), for search matching
+export const norm = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
 // --- books ---
+
+// Every time you finished a book, for the stats: the read books themselves and their earlier
+// reads (GET /api/reads), so a book read twice counts in both years. → [{ book, finished_on, rating }]
+export function finishes(books, reads = []) {
+  const byId = new Map(books.map((b) => [b.id, b]));
+  return [
+    ...books.filter((b) => b.status === 'read').map((b) => ({ book: b, finished_on: b.finished_on, rating: b.rating })),
+    ...reads.filter((r) => byId.has(r.book_id)).map((r) => ({ book: byId.get(r.book_id), finished_on: r.finished_on, rating: r.rating })),
+  ];
+}
 
 export const authorsText = (book) => (book?.authors || []).join(', ');
 // "Ursula K. Le Guin" → "le guin", "J. R. R. Tolkien" → "tolkien": good enough to sort by

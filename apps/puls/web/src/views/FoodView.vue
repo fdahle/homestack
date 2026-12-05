@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { lang, t } from '../i18n.js';
-import { dayTotals, SLOTS } from '../lib/food.js';
+import { dayNutrients, dayTotals, SLOTS } from '../lib/food.js';
 import { liveFoods, mealsOn, repeatMeals, store, targetOn, today } from '../store/puls.js';
 import { isoDate, toDate } from '../kit/util.js';
 import TopBar from '../kit/components/TopBar.vue';
@@ -34,6 +34,7 @@ function go(days) {
 
 const meals = computed(() => mealsOn(date.value));
 const totals = computed(() => dayTotals(meals.value));
+const nutrients = computed(() => dayNutrients(meals.value));
 const before = computed(() => mealsOn(yesterday.value));
 
 // The slots with meals, in the day's order, each with its kcal; empty ones only when
@@ -66,7 +67,7 @@ const link = (meal) => ({ name: 'meal', params: { id: meal.id }, query: route.qu
         <button v-if="!isToday" class="link-btn small" @click="router.replace({ name: 'food' })">{{ t('nav.today') }}</button>
       </div>
 
-      <DayCard :totals="totals" :target="targetOn(date)" :is-today="isToday" />
+      <DayCard :totals="totals" :target="targetOn(date)" :is-today="isToday" :nutrients="nutrients" />
       <MealInput :date="date" />
 
       <p v-if="!store.ready" class="muted center">{{ t('day.loading') }}</p>

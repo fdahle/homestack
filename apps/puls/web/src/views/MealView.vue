@@ -2,8 +2,8 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
-import { NUTRIENTS, QUALITY, readNumber, SLOTS } from '../lib/food.js';
-import { correctMeal, deleteMeal, estimate, isEstimating, store, updateMeal } from '../store/puls.js';
+import { foodKey, foodLabel, NUTRIENTS, parseQuantity, QUALITY, readNumber, SLOTS } from '../lib/food.js';
+import { correctMeal, deleteMeal, estimate, isEstimating, liveFoods, retextMeal, store, updateMeal } from '../store/puls.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import NutrientFields from '../components/NutrientFields.vue';
@@ -22,13 +22,7 @@ const meal = computed(() => {
 const back = computed(() => (route.query.d ? `/food?d=${route.query.d}` : '/food'));
 const busy = computed(() => isEstimating(props.id));
 
-function setText(value) {
-  const text = value.trim();
-  if (!text || text === meal.value.text) return;
-  if (meal.value.estimate === 'manual') return updateMeal(props.id, { text });
-  updateMeal(props.id, { text, estimate: 'pending' });
-  estimate(props.id);
-}
+const setText = (value) => retextMeal(props.id, value);
 
 // A number field: empty is "unknown"
 function setNumber(key, value) {
@@ -43,6 +37,24 @@ function setNutrient(key, text) {
   if (n !== undefined && n !== (meal.value[key] ?? null)) correctMeal(props.id, { [key]: n });
 }
 const MORE = NUTRIENTS.slice(2);
+
+// Link a meal's part to its entry in your foods so one tap lets you correct it for future meals
+const foodByKey = computed(() => {
+  const map = new Map();
+  for (const f of liveFoods.value) {
+    const key = foodKey(f.name);
+    if (!map.has(key) || (map.get(key).brand && !f.brand)) map.set(key, f);
+    if (f.brand) map.set(foodKey(foodLabel(f)), f);
+  }
+  return map;
+});
+function foodForItem(item) {
+  if (!item?.name) return null;
+  const whole = foodByKey.value.get(foodKey(item.name));
+  if (whole) return whole;
+  const { name } = parseQuantity(item.name);
+  return foodByKey.value.get(foodKey(name)) || null;
+}
 
 const setQuality = (q) => correctMeal(props.id, { quality: meal.value.quality === q ? null : q });
 
@@ -97,8 +109,15 @@ const source = computed(() => {
       </details>
       <ul v-if="meal.items.length" class="meal-items">
         <li v-for="(it, i) in meal.items" :key="i">
-          <span class="grow">{{ it.name }}</span>
-          <span class="muted">{{ t('meal.kcal', { n: it.kcal ?? '–' }) }} · {{ it.protein ?? '–' }} g</span>
+          <RouterLink v-if="foodForItem(it)" :to="`/settings/foods/${foodForItem(it).id}`" class="meal-item-link">
+            <span class="grow">{{ it.name }}</span>
+            <span class="muted">{{ t('meal.kcal', { n: it.kcal ?? '–' }) }} · {{ it.protein ?? '–' }} g</span>
+            <Icon name="chevron-right" class="food-arrow" />
+          </RouterLink>
+          <template v-else>
+            <span class="grow">{{ it.name }}</span>
+            <span class="muted">{{ t('meal.kcal', { n: it.kcal ?? '–' }) }} · {{ it.protein ?? '–' }} g</span>
+          </template>
         </li>
       </ul>
     </section>

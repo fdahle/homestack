@@ -30,6 +30,8 @@ services:
       MAX_FILE_MB: ${MAX_FILE_MB:-25}
       MAX_USER_MB: ${MAX_USER_MB:-2048}
       TRASH_DAYS: ${TRASH_DAYS:-30}
+      # Reading a picture or PDF with Claude, on a tap (or HOMESTACK_ANTHROPIC_API_KEY in homestack.env)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Set to log in through Authelia instead of the own account (kit/README.md)
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
       # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide

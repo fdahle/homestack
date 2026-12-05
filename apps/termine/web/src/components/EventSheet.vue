@@ -2,9 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { lang, t } from '../i18n.js';
 import { api } from '../kit/api.js';
-import { APPS } from '../kit/links.js';
+import { APPS, handOff, hasApp } from '../kit/links.js';
 import { errorText, showToast } from '../kit/util.js';
-import { appUrl, colorOf, dayHeading, detailOf, hrefOf, sourceName, state, timeRange } from '../store.js';
+import { appUrl, colorOf, dayHeading, detailOf, hrefOf, load, sourceName, state, timeRange, today } from '../store.js';
 import Icon from '../kit/components/Icon.vue';
 
 // One event, over the page: when, where, from which calendar, the meeting link, the text.
@@ -66,6 +66,35 @@ async function makeNote() {
   }
 }
 
+// "Aufgabe in To-do": a follow-up task, due on the meeting's day (today for one that's past),
+// with when and where it was and a link back here. To-do reads the day from ?due=.
+const canTask = computed(() => hasApp('todo') && !(e.value.source.type === 'app' && e.value.source.id === 'todo'));
+function makeTask() {
+  const day = e.value.start.slice(0, 10);
+  const backUrl = `${window.location.origin}/?day=${day}&event=${encodeURIComponent(e.value.uid)}`;
+  const details = [when.value, e.value.location].filter(Boolean).join(' · ');
+  handOff('todo', `/new?due=${day < today.value ? today.value : day}`, {
+    title: e.value.title,
+    due_date: day,
+    text: details,
+    from: { app: 'termine', url: backUrl },
+  });
+}
+
+// One occurrence of a repeating one of yours: changed on its own (the form), or left out
+const repeating = computed(() => e.value.source.type === 'own' && Boolean(e.value.repeat));
+async function skipOne() {
+  if (!confirm(t('own.skipConfirm', { when: when.value }))) return;
+  try {
+    await api(`/own/${e.value.source.id}?only=${encodeURIComponent(e.value.uid)}`, { method: 'DELETE' });
+    showToast(t('own.skipped'));
+    emit('close');
+    load();
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+
 const onKey = (ev) => ev.key === 'Escape' && emit('close');
 onMounted(() => {
   document.addEventListener('keydown', onKey);
@@ -103,7 +132,12 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
         <a v-if="e.meeting" :href="e.meeting" target="_blank" rel="noopener" class="btn primary"><Icon name="video" />{{ t('cal.joinLong') }}</a>
         <a v-if="hrefOf(e)" :href="hrefOf(e)" target="_blank" rel="noopener" class="btn"><Icon name="external" />{{ t('cal.open', { app: APPS[e.source.id]?.name }) }}</a>
         <a v-if="e.url && e.url !== e.meeting" :href="e.url" target="_blank" rel="noopener" class="btn"><Icon name="external" />{{ t('cal.link') }}</a>
-        <button v-if="e.source.type === 'own'" type="button" class="btn" @click="emit('edit', e)"><Icon name="edit" />{{ t('own.edit') }}</button>
+        <button v-if="canTask" type="button" class="btn" @click="makeTask"><Icon name="check" />{{ t('cal.makeTask') }}</button>
+        <button v-if="e.source.type === 'own'" type="button" class="btn" @click="emit('edit', e)"><Icon name="edit" />{{ t(repeating ? 'own.editAll' : 'own.edit') }}</button>
+        <template v-if="repeating">
+          <button type="button" class="btn" @click="emit('edit', e, { only: true })"><Icon name="edit" />{{ t('own.editOne') }}</button>
+          <button type="button" class="btn subtle" @click="skipOne"><Icon name="close" />{{ t('own.skipOne') }}</button>
+        </template>
       </div>
       <section v-if="canNote" class="sheet-note">
         <a v-if="note" :href="noteUrl(note)" target="_blank" rel="noopener" class="note-card">

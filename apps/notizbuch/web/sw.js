@@ -6,6 +6,8 @@
 // - The built files: kept per version; a new build brings a new version and drops the old one.
 // - Attached files (/files/…): never change under their id, so once seen they're kept for offline.
 // - /api: never touched, always the network.
+// - Shared from another app (POST /share, the manifest's share_target): the pictures and files
+//   wait in a cache of their own until the page takes them (lib/share.js).
 
 const VERSION = '__VERSION__';
 const FILES = __FILES__;
@@ -46,10 +48,36 @@ async function kept(request, cacheName) {
   return response;
 }
 
+// What another app shared: the files into the share cache (what was there before goes), the
+// title, text and link into the address of the page that makes a note of it
+const SHARE_CACHE = 'notizbuch-share';
+async function shared(request) {
+  const query = new URLSearchParams();
+  try {
+    const form = await request.formData();
+    const cache = await caches.open(SHARE_CACHE);
+    for (const key of await cache.keys()) await cache.delete(key);
+    const files = form.getAll('files').filter((f) => typeof f === 'object' && f.size);
+    for (const [i, file] of files.entries()) {
+      const headers = { 'Content-Type': file.type || 'application/octet-stream', 'X-Name': encodeURIComponent(file.name || '') };
+      await cache.put(`/shared/${i}`, new Response(file, { headers }));
+    }
+    for (const key of ['title', 'text', 'url']) {
+      const value = form.get(key);
+      if (typeof value === 'string' && value.trim()) query.set(key, value);
+    }
+    if (files.length) query.set('files', String(files.length));
+  } catch (err) {
+    console.warn('Share:', err);
+  }
+  return Response.redirect(new URL(`/share?${query}`, self.location.origin).href, 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') return event.respondWith(shared(request));
+  if (request.method !== 'GET') return;
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') return event.respondWith(page(request));
   if (url.pathname.startsWith('/files/')) return event.respondWith(kept(request, FILE_CACHE));

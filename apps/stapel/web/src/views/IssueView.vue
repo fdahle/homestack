@@ -1,9 +1,9 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, setStatus } from '../api.js';
 import { t } from '../i18n.js';
-import { errorText, formatKeyDate, issueLabel, showToast } from '../util.js';
+import { errorText, formatKeyDate, issueLabel, showToast, useShortcut } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import CoverImage from '../components/CoverImage.vue';
@@ -13,22 +13,87 @@ const router = useRouter();
 
 const issue = ref(null);
 const variants = ref([]);
+const prev = ref(null);
+const next = ref(null);
 const detailsError = ref(null);
 const loadError = ref('');
 const notes = ref('');
+const savedNotes = ref('');
+let notesTimer = null;
+let loadSeq = 0;
 
 async function load() {
+  const seq = ++loadSeq;
+  loadError.value = '';
   try {
     const data = await api(`/issues/${props.id}`);
+    if (seq !== loadSeq) return;
     issue.value = data.issue;
     variants.value = data.variants;
+    prev.value = data.prev || null;
+    next.value = data.next || null;
     detailsError.value = data.detailsError;
     notes.value = data.issue.notes || '';
+    savedNotes.value = notes.value;
   } catch (err) {
+    if (seq !== loadSeq) return;
     loadError.value = err.status === 404 ? t('errors.not_found') : errorText(err);
   }
 }
-onMounted(load);
+
+async function flushNotes({ notify = false } = {}) {
+  clearTimeout(notesTimer);
+  notesTimer = null;
+  if (!issue.value || notes.value === savedNotes.value) return;
+  const targetId = issue.value.id;
+  const text = notes.value;
+  savedNotes.value = text;
+  try {
+    const updated = await api(`/issues/${targetId}/mine`, { method: 'PATCH', body: { notes: text } });
+    if (issue.value?.id === targetId) issue.value = updated;
+    if (notify) showToast(t('saved'));
+  } catch (err) {
+    if (issue.value?.id === targetId) savedNotes.value = issue.value.notes || '';
+    if (notify) showToast(errorText(err));
+  }
+}
+
+watch(notes, (value) => {
+  if (!issue.value || value === savedNotes.value) return;
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(() => flushNotes({ notify: false }), 600);
+});
+
+const onHide = () => {
+  if (document.visibilityState === 'hidden') flushNotes({ notify: false });
+};
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onHide);
+  load();
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onHide);
+  flushNotes({ notify: false });
+});
+
+watch(() => props.id, async (newId, oldId) => {
+  if (newId === oldId) return;
+  await flushNotes({ notify: false });
+  await load();
+  window.scrollTo(0, 0);
+});
+
+useShortcut('ArrowLeft', () => {
+  if (!prev.value || editDialog.value?.open) return false;
+  router.push(`/issue/${prev.value.id}`);
+});
+
+useShortcut('ArrowRight', () => {
+  if (!next.value || editDialog.value?.open) return false;
+  router.push(`/issue/${next.value.id}`);
+});
 
 const credits = computed(() => {
   try {
@@ -59,9 +124,7 @@ async function setRating(n) {
 }
 
 async function saveNotes() {
-  if ((issue.value.notes || '') === notes.value) return;
-  issue.value = await api(`/issues/${props.id}/mine`, { method: 'PATCH', body: { notes: notes.value } });
-  showToast(t('saved'));
+  await flushNotes({ notify: true });
 }
 
 const fileInput = ref(null);
@@ -133,11 +196,21 @@ async function deleteIssue() {
   </TopBar>
 
   <main v-if="issue" class="issue-page">
+    <nav v-if="prev || next" class="issue-nav" :aria-label="issue.series_name">
+      <RouterLink v-if="prev" :to="`/issue/${prev.id}`" class="btn small subtle" :aria-label="t('issue.prev')">
+        <Icon name="back" /> {{ issueLabel(prev) }}
+      </RouterLink>
+      <span v-else></span>
+      <RouterLink v-if="next" :to="`/issue/${next.id}`" class="btn small subtle" :aria-label="t('issue.next')">
+        {{ issueLabel(next) }} <Icon name="forward" />
+      </RouterLink>
+    </nav>
+
     <div class="issue-top">
       <div class="issue-cover">
         <CoverImage :issue="issue" :series-name="issue.series_name" eager />
         <button class="btn small subtle" @click="fileInput.click()"><Icon name="camera" /> {{ t('issue.photoCover') }}</button>
-        <input ref="fileInput" type="file" accept="image/*" capture="environment" hidden @change="uploadCover" />
+        <input ref="fileInput" type="file" accept="image/*" hidden @change="uploadCover" />
       </div>
 
       <div class="issue-info">

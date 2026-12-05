@@ -229,6 +229,10 @@
               </div>
             </div>
             <div class="img-url-row">
+              <input ref="photoInput" type="file" accept="image/*" hidden @change="onPhotoPicked" />
+              <button type="button" class="btn-ghost btn-sm img-upload-btn" :disabled="uploadingPhoto" @click="photoInput.click()">
+                <AppIcon name="camera" /> {{ uploadingPhoto ? t('marker.uploading') : t('marker.uploadPhoto') }}
+              </button>
               <input v-model="form.image_url" type="text" inputmode="url" :aria-label="t('marker.imageUrl')" :placeholder="t('marker.imageUrlPlaceholder')" class="img-url-input" />
               <a
                 :href="`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(imageSearchQuery.trim() || form.label || '')}`"
@@ -391,6 +395,7 @@ import { useStyleStore } from '../stores/style.js'
 import { reverseGeocode, formatAddress, countryName } from '../utils/nominatim.js'
 import { rememberPicks, recentPicks, recentFirst } from '../utils/recentPicks.js'
 import { normalizeUrl, parseWikipediaTag } from '../utils/url.js'
+import { uploadPhoto } from '../utils/photo.js'
 import { useDialog } from '../composables/useDialog.js'
 import { t } from '../i18n.js'
 
@@ -435,6 +440,22 @@ const imageSearchQuery = ref('')
 const imageSearchLoading = ref(false) // false | 'wiki' | 'commons'
 const imageResults = ref(null) // null | [{ url, title }]
 const imageChangeMode = ref(false)
+// A photo from this device, kept on the server (utils/photo.js)
+const photoInput = ref(null)
+const uploadingPhoto = ref(false)
+async function onPhotoPicked(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  uploadingPhoto.value = true
+  error.value = null
+  try {
+    form.value.image_url = await uploadPhoto(file)
+    imageChangeMode.value = false
+  } catch (err) {
+    error.value = t('marker.uploadFailed', { error: err.message })
+  } finally { uploadingPhoto.value = false }
+}
 const imageResultsSource = ref(null) // null | 'wiki' | 'commons'
 const imageResultsQuery = ref(null) // the query the shown results belong to
 
@@ -474,7 +495,7 @@ const selectedCollections = computed(() =>
 const recent = recentPicks()
 const collectionChoices = computed(() => recentFirst(collectionsStore.items, recent.collection_ids))
 const categoryChoices = computed(() => recentFirst(categoriesStore.items, recent.category_ids))
-// The marker is the address of friends from Stammtisch: links to them there
+// The marker is the address of contacts from People: links to them there
 const stammtischLinks = computed(() => props.marker?.id == null ? [] : personsStore.items
   .filter((p) => p.address_marker_id === props.marker.id)
   .map((p) => ({ name: p.name, url: stammtischFriendUrl(p) }))
@@ -1254,6 +1275,7 @@ textarea { resize: vertical; }
   margin-left: auto;
 }
 
+.img-upload-btn { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .img-url-row {
   display: flex;
   gap: 6px;

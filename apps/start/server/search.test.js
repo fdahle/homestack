@@ -35,3 +35,31 @@ test('all apps at once; hits in their order, empty ones and old apps left out, a
 test('a query too short or too long is refused', async () => {
   for (const q of ['', ' a ', 'x'.repeat(101), undefined]) await assert.rejects(searchAll([], q), /bad_query/);
 });
+
+test('in a mode: To-do and Notizbuch get its area, Termine and People the mode', async () => {
+  const targets = todayTargets({ TODO_LINK_TOKEN: 'a', PEOPLE_LINK_TOKEN: 'p', TERMINE_LINK_TOKEN: 't', WATCHLIST_LINK_TOKEN: 'w' });
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(new URL(url).search.slice(1));
+    return json({ hits: [], more: 0 });
+  };
+  await searchAll(targets, 'anna', { fetch, mode: 'work', area: 'Arbeit', exclude: ['watchlist'] });
+  assert.deepEqual(asked.sort(), ['q=anna&area=Arbeit', 'q=anna&mode=work', 'q=anna&mode=work']);
+});
+
+test('exclude and apps options filter which apps are searched (e.g. work mode hides private apps)', async () => {
+  const targets = todayTargets({ TODO_LINK_TOKEN: 'a', WATCHLIST_LINK_TOKEN: 'b', REGAL_LINK_TOKEN: 'c', NOTIZBUCH_LINK_TOKEN: 'd' });
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(new URL(url).hostname);
+    return json({ hits: [{ id: 1, title: 'Treffer', detail: '', path: '/1' }], more: 0 });
+  };
+  const work = await searchAll(targets, 'treffer', { fetch, exclude: ['watchlist', 'regal'] });
+  assert.deepEqual(asked, ['todo', 'notizbuch']);
+  assert.deepEqual(work.results.map((r) => r.app), ['todo', 'notizbuch']);
+
+  asked.length = 0;
+  const only = await searchAll(targets, 'treffer', { fetch, apps: ['todo', 'regal'], exclude: ['regal'] });
+  assert.deepEqual(asked, ['todo']);
+  assert.deepEqual(only.results.map((r) => r.app), ['todo']);
+});

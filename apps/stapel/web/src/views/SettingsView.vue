@@ -46,7 +46,7 @@ const sources = computed(() => {
           <a class="btn small" href="/api/export.csv" download>CSV</a>
           <a class="btn small" href="/api/export.json" download>JSON</a>
         </SettingsRow>
-        <RestoreRow app="stapel" :hint="t('settings.restoreHint')" :what="(b) => t('settings.restoreWhat', { n: b.items?.length ?? 0 })" />
+        <RestoreRow app="stapel" :hint="t('settings.restoreHint')" :what="(b) => t('settings.restoreWhat', { n: b.items?.length ?? 0, s: b.series?.length ?? new Set((b.items || []).map((i) => i.series)).size })" />
       </GeneralSettings>
     </main>
   </SplitView>

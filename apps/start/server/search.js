@@ -4,9 +4,13 @@
 //
 //   → { results: [{ app, hits: [{ id, title, detail, path, image?, url?, kind? }], more }] | [{ app, error }] }
 //   In SOURCES order, apps without hits left out. Each app's answer is described in its README.
+//   In a mode: the apps hidden in that mode's layout aren't asked (work: no films, games or
+//   books), To-do and Notizbuch are asked for that mode's area, Termine and People with ?mode=
+//   (People: colleagues only at work).
 
 import { BadRequest } from './kit/errors.js';
 import { askLink } from './kit/links.js';
+import { AREA_APPS, MODE_APPS } from './today.js';
 
 export function cleanQuery(raw) {
   const q = typeof raw === 'string' ? raw.trim() : '';
@@ -14,11 +18,26 @@ export function cleanQuery(raw) {
   return q;
 }
 
-export async function searchAll(targets, rawQuery, { fetch, timeoutMs = 3000 } = {}) {
+export function filterTargets(targets, { exclude = [], apps = null } = {}) {
+  let list = targets;
+  if (Array.isArray(apps)) {
+    const allow = new Set(apps);
+    list = list.filter((t) => allow.has(t.id));
+  }
+  if (exclude?.length) {
+    const skip = new Set(exclude);
+    list = list.filter((t) => !skip.has(t.id));
+  }
+  return list;
+}
+
+export async function searchAll(targets, rawQuery, { fetch, timeoutMs = 3000, exclude = [], apps = null, mode = '', area = '' } = {}) {
   const q = cleanQuery(rawQuery);
-  const asked = await Promise.all(targets.map(async ({ id, target }) => {
+  const selected = filterTargets(targets, { exclude, apps });
+  const extra = (id) => (AREA_APPS.includes(id) && area ? `&area=${encodeURIComponent(area)}` : MODE_APPS.includes(id) && mode ? `&mode=${encodeURIComponent(mode)}` : '');
+  const asked = await Promise.all(selected.map(async ({ id, target }) => {
     try {
-      const answer = await askLink(target, `/api/link/search?q=${encodeURIComponent(q)}`, { fetch, timeoutMs });
+      const answer = await askLink(target, `/api/link/search?q=${encodeURIComponent(q)}${extra(id)}`, { fetch, timeoutMs });
       return { app: id, hits: Array.isArray(answer.hits) ? answer.hits.slice(0, 6) : [], more: Number(answer.more) || 0 };
     } catch (err) {
       // An app without the search yet answers 404: nothing to find there, not an error

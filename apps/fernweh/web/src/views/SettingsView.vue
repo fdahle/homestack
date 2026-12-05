@@ -10,6 +10,9 @@ import { TILES, validTileKey } from '../utils/mapStyle.js'
 import { useStyleStore } from '../stores/style.js'
 import { loadTrash, trash } from './settings/trash.js'
 import { useStammtisch } from '../composables/useStammtisch.js'
+import { familyStatus, loadFamilyStatus } from '../composables/useFamilyLayer.js'
+import { useMarkersStore } from '../stores/markers.js'
+import { openDuplicates } from '../utils/duplicates.js'
 import Icon from '../kit/components/Icon.vue'
 import TopBar from '../kit/components/TopBar.vue'
 import SplitView from '../kit/components/SplitView.vue'
@@ -49,9 +52,13 @@ const routing = computed(() => (s.value.orsApiKey ? t('settings.routingOwn') : t
 
 onMounted(() => {
   stammtisch.load()
+  loadFamilyStatus()
   loadTrash().catch(() => {}) // the page says why
 })
+const markersStore = useMarkersStore()
 const trashCount = computed(() => trash.value?.length || null)
+// Groups of places saved twice (utils/duplicates.js), not counting those said to be different
+const duplicateCount = computed(() => openDuplicates(markersStore.items).length || null)
 
 const sync = computed(() => {
   if (!stammtisch.enabled.value) return { state: 'off', value: t('settings.stammtischOff') }
@@ -76,6 +83,9 @@ const sync = computed(() => {
         <SettingsRow icon="grid" :label="t('settings.cluster')" :hint="t('settings.clusterHint')">
           <input type="checkbox" :checked="cluster" :aria-label="t('settings.cluster')" @change="setCluster($event.target.checked)" />
         </SettingsRow>
+        <SettingsRow v-if="familyStatus?.enabled" icon="user" :label="t('settings.family')" :hint="t('settings.familyHint')">
+          <input type="checkbox" :checked="!!s.showFamily" :aria-label="t('settings.family')" @change="saveSettings({ showFamily: $event.target.checked })" />
+        </SettingsRow>
         <SettingsRow icon="search" :label="t('settings.nearby')" :value="`${s.poiRadius ?? DEFAULT_RADIUS} m`" to="/settings/nearby" />
       </SettingsGroup>
 
@@ -87,12 +97,13 @@ const sync = computed(() => {
           <input type="checkbox" :checked="styleStore.firstNameOnly" :aria-label="t('settings.firstNames')" @change="styleStore.setFirstNameOnly($event.target.checked)" />
         </SettingsRow>
         <SettingsRow icon="table" :label="t('settings.table')" :hint="t('settings.tableHint')" action @click="map.openMarkerTable()" />
+        <SettingsRow icon="stack" :label="t('settings.duplicates')" :value="duplicateCount" to="/settings/duplicates" />
         <SettingsRow icon="trash" :label="t('settings.trash')" :value="trashCount" to="/settings/trash" />
       </SettingsGroup>
 
       <SettingsGroup :title="t('account.connections')">
         <SettingsRow icon="route" :label="t('settings.routing')" :value="routing" to="/settings/routing" />
-        <SettingsRow icon="sync" label="Stammtisch" v-bind="sync" to="/settings/stammtisch" />
+        <SettingsRow icon="sync" label="People" v-bind="sync" to="/settings/people" />
       </SettingsGroup>
 
       <GeneralSettings>

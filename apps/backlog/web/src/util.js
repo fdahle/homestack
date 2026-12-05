@@ -18,6 +18,16 @@ export function timeAgo(iso) {
 
 export const percent = (read, total) => (total ? Math.round((read / total) * 100) : 0);
 
+// An archive blog without a selector for its post links yet: Backlog doesn't scan it on its
+// own (it would only fail), it waits for you to set one in the blog's settings
+export const needsSetup = (blog) => blog?.strategy === 'archive' && !String(blog.config?.linkSelector || '').trim();
+
+// Minutes to read a post of this many words (about 230 a minute), or 0 when not known yet
+export const readingMinutes = (words) => (words > 0 ? Math.max(1, Math.round(words / 230)) : 0);
+
+// Lower case without accents and umlauts (Müller → muller, ß → ss), for title filtering
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss');
+
 // --- a sheet of choices from the bottom (ActionSheet.vue, in App.vue) ---
 
 export const sheet = reactive({ open: false, title: '', actions: [] });

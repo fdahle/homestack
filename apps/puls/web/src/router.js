@@ -40,6 +40,7 @@ export const router = createRouter({
         { path: 'foods/:id', name: 'settings-food', component: () => import('./views/settings/FoodSettings.vue'), props: true },
         { path: 'sports', name: 'settings-sports', component: () => import('./views/settings/SportsSettings.vue') },
         { path: 'habits', name: 'settings-habits', component: () => import('./views/settings/HabitsSettings.vue') },
+        { path: 'nudges', name: 'settings-nudges', component: () => import('./views/settings/NudgesSettings.vue') },
         { path: 'garmin', name: 'settings-garmin', component: () => import('./views/settings/GarminSettings.vue') },
         { path: 'ai', name: 'settings-ai', component: () => import('./views/settings/AiSettings.vue') },
         { path: 'device', name: 'settings-device', component: () => import('./views/settings/DeviceSettings.vue') },

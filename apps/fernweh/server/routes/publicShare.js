@@ -5,6 +5,8 @@ import db from '../db.js'
 import { buildSharePayload, parseShareFilter } from '../utils/shareUtils.js'
 import { shareExpired } from '../utils/validation.js'
 import { clientKey } from '../utils/clientKey.js'
+import { resolve } from 'node:path'
+import { photoDir, sharePhotoUrls, shareKeyMatches, validPhotoFile } from '../utils/photos.js'
 
 const router = Router()
 
@@ -69,11 +71,30 @@ async function shareData(req, res, next) {
 
     const filter = parseShareFilter(link.filter_json)
     if (!filter) return res.status(500).json({ error: 'Internal server error' })
-    res.json({ meta: { name: link.name, token: link.token }, ...buildSharePayload(filter) })
+    const payload = buildSharePayload(filter)
+    sharePhotoUrls(payload.markers, link)
+    res.json({ meta: { name: link.name, token: link.token }, ...payload })
   } catch (err) {
     next(err)
   }
 }
+
+// A travel photo of a shared place (utils/photos.js): only for a place the link shares, and with
+// a password only with the ?k= its answer above gave
+router.get('/:token/photos/:file', shareLimiter, (req, res, next) => {
+  try {
+    const { file } = req.params
+    const link = db.prepare('SELECT * FROM share_links WHERE token = ?').get(req.params.token)
+    const filter = link && !shareExpired(link.expires_at) && validPhotoFile(file) && parseShareFilter(link.filter_json)
+    const shared = filter && (!link.password_hash || shareKeyMatches(link.password_hash, file, req.query.k))
+      && buildSharePayload(filter).markers.some((m) => m.image_url === `/api/photos/${file}`)
+    if (!shared) return res.status(404).json({ error: 'Not found' })
+    res.set('Cache-Control', 'private, max-age=86400')
+    res.sendFile(resolve(photoDir(), file), (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'Not found' }) })
+  } catch (err) {
+    next(err)
+  }
+})
 
 router.get('/:token/data', shareLimiter, shareData)
 router.post('/:token/data', shareLimiter, shareData)

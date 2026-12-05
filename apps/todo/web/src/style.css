@@ -218,6 +218,10 @@ h2.section .section-link { display: inline-flex; align-items: center; gap: 4px; 
 .list-card small { display: block; font-size: 0.8rem; }
 .list-card > .icon { color: var(--muted); }
 .list-card .count { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.list-card-reorder:hover { background: none; }
+.reorder-btns { display: inline-flex; align-items: center; gap: 2px; }
+.list-order-row { display: flex; flex-direction: column; gap: 6px; }
+.list-order-row .row-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .new-list { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 4px 6px 4px 14px; border: 1px dashed var(--line); border-radius: var(--radius); }
 .new-list:focus-within { border-style: solid; border-color: var(--accent); }
 .new-list .icon { color: var(--muted); }
@@ -263,8 +267,10 @@ h2.section .section-link { display: inline-flex; align-items: center; gap: 4px; 
 .subtask-list li.done .subtask-input { color: var(--muted); text-decoration: line-through; }
 .subtask-list .add-sub { border-bottom: 0; color: var(--muted); }
 .subtask-list .add-sub .icon { width: 19px; height: 19px; }
+.subtask-actions { display: inline-flex; align-items: center; flex: none; }
 .icon-btn.small-btn { width: 32px; height: 32px; color: var(--muted); opacity: 0.6; }
-.icon-btn.small-btn:hover { opacity: 1; }
+.icon-btn.small-btn:hover:not(:disabled) { opacity: 1; }
+.icon-btn.small-btn:disabled { opacity: 0.22; cursor: default; }
 .icon-btn.small-btn .icon { width: 16px; height: 16px; }
 
 .fields { display: flex; flex-direction: column; }
@@ -295,13 +301,16 @@ h2.section .section-link { display: inline-flex; align-items: center; gap: 4px; 
 .setting-row > span { margin: 0; font-size: 0.95rem; color: var(--text); font-weight: 500; }
 .setting-row select { width: auto; }
 .ics-url { font: 0.8rem ui-monospace, monospace; }
+.trash-how { margin: 0 2px 14px; }
+.trash-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px 8px 14px; }
+.trash-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 
 @media (min-width: 1024px) {
   .task-page { padding-top: 16px; }
   .split-detail .task-page { padding-top: 12px; }
 }
 
-/* Friends from Stammtisch: on a task, in a row, and the list to pick from ("@An…", "Person …") */
+/* Friends from People: on a task, in a row, and the list to pick from ("@An…", "Person …") */
 .people-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .person-chip { gap: 4px; padding-right: 4px; }
 .person-chip a { color: var(--accent); font-weight: 550; }

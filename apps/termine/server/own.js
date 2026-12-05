@@ -6,6 +6,7 @@
 //   ownFields(body) → the fields to save, or throws BadRequest (bad_title, bad_time, bad_kind, bad_repeat)
 //   createOwn(store).calendar(kind) → ics.js's calendar of that side's own appointments
 //   ownId('own-12#2026-12-03T10:00') → 12
+//   occurrenceOf(row, 'own-12#2026-12-03T10:00') → '2026-12-03T10:00' (one of a repeating one), or throws
 
 import { BadRequest } from './kit/errors.js';
 import { KINDS } from './db.js';
@@ -57,6 +58,15 @@ export function ownId(uid) {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
+// The start of one occurrence of a repeating appointment, from its uid (as ics.js makes it):
+// to change or leave out only that one. The form must fit the appointment (a day or a time).
+export function occurrenceOf(row, uid) {
+  const start = typeof uid === 'string' && uid.startsWith(`${OWN_PREFIX}${row.id}#`) ? uid.slice(uid.indexOf('#') + 1) : '';
+  const fits = row.all_day ? realDay(start) : STAMP.test(start) && realDay(start.slice(0, 10));
+  if (!row.repeat || !fits || start.slice(0, 10) < row.start.slice(0, 10)) throw new BadRequest('bad_occurrence');
+  return start;
+}
+
 // The appointments as a calendar: times without a zone, so they are the server's (TZ), summer
 // time or not, as you entered them
 export function ownCalendarText(rows) {
@@ -69,6 +79,11 @@ export function ownCalendarText(rows) {
     if (r.repeat && RRULE[r.repeat]) {
       const until = r.repeat_until ? `;UNTIL=${icsDate(r.repeat_until)}${r.all_day ? '' : 'T235959'}` : '';
       lines.push(`RRULE:${RRULE[r.repeat]}${until}`);
+      // The occurrences left out ("Nur diesen" changed or skipped)
+      for (const skip of r.skips || []) {
+        if (r.all_day && DAY.test(skip)) lines.push(`EXDATE;VALUE=DATE:${icsDate(skip)}`);
+        else if (!r.all_day && STAMP.test(skip)) lines.push(`EXDATE:${icsLocal(skip)}`);
+      }
     }
     lines.push(`SUMMARY:${escapeText(r.title)}`);
     if (r.location) lines.push(`LOCATION:${escapeText(r.location)}`);

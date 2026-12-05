@@ -3,6 +3,9 @@ import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, unlink, w
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { buildCalendar } from './ics';
+import { Family } from '../src/family';
+import { parseFamily } from '../src/parser/parse';
 import { tidyText } from '../src/parser/tidy';
 import { applyEdits, asEdit, EditError, type Edit } from '../src/parser/write';
 
@@ -48,10 +51,33 @@ export interface ApiOptions {
   users?: string[];
   /** The other homestack apps for the app switcher (HOMESTACK_APPS); for the owner, not for share links. */
   apps?: Array<{ id: string; url: string }>;
+  /**
+   * People's address in the browser and its contacts' names, for "In People öffnen" on a
+   * person's page (people.ts). Without it, api/people answers an empty list.
+   */
+  people?: () => Promise<PeopleLinks>;
+}
+
+/** People's address in the browser and its contacts, for the owner's person pages. */
+export interface PeopleLinks {
+  url: string | null;
+  people: Array<{ id: number | string; name: string }>;
+}
+
+/** What a share link leaves out, how long it works, and whose eyes it opens with. */
+export interface ShareOptions {
+  /** The last day the link works, YYYY-MM-DD; none: until it is deleted. */
+  expires?: string | undefined;
+  /** Whom the captions are written for when the link is opened: Tante Eva's own id. */
+  viewer?: string | undefined;
+  /** Leaves every `note=` out of the family the link shows. */
+  hideNotes?: boolean | undefined;
+  /** Leaves every `deathcause=` out. */
+  hideCauses?: boolean | undefined;
 }
 
 /** A read-only link to the family, kept in shares.json: `share/<token>/` opens the app without a login. */
-export interface Share {
+export interface Share extends ShareOptions {
   id: string;
   token: string;
   /** Who it was made for, as the owner wrote it. */
@@ -61,7 +87,7 @@ export interface Share {
 }
 
 /** What the owner's settings page gets about a link: its address relative to the app. */
-export interface ShareInfo {
+export interface ShareInfo extends ShareOptions {
   id: string;
   label: string;
   created: string;
@@ -81,6 +107,22 @@ export interface FamilyPayload {
   updated: string | undefined;
   /** Whether whoever asked may edit. */
   editable: boolean;
+  /** Opened through a share link that says whom it is for: the captions are theirs. */
+  share?: { viewer?: string | undefined };
+}
+
+/** A copy of family.md in history/, and when it was put there. */
+export interface HistoryVersion {
+  name: string;
+  /** ISO. */
+  time: string;
+}
+
+/** One line of history/changes.log. */
+export interface HistoryEntry {
+  time: string;
+  user: string;
+  message: string;
 }
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -132,6 +174,12 @@ const DAY = 24 * 60 * 60 * 1000;
 const UNUSED_PHOTO_DAYS = 30;
 /** More share links than anyone hands out; a cap so the file stays small. */
 const MAX_SHARES = 200;
+/** A whole family brought in from a GEDCOM file: more than any family needs. */
+const MAX_IMPORT = 8 * 1024 * 1024;
+/** How many lines of changes.log the history page gets, the newest. */
+const MAX_LOG = 500;
+/** The names the server gives the copies in history/. */
+const COPY_NAME = /^family-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.md$/;
 
 type Next = () => void;
 
@@ -166,8 +214,9 @@ export function familyApi(options: ApiOptions): FamilyApi {
   const editable = (user: string | undefined) =>
     options.writable && !!user && allowed(user) && (options.editors.length === 0 || options.editors.includes(user.toLowerCase()));
 
-  const payload = async (user: string | undefined): Promise<FamilyPayload> => {
-    const markdown = await readFamily(file);
+  // Through a share link, the family without what the link leaves out (withoutPrivate).
+  const payload = async (user: string | undefined, share?: Share): Promise<FamilyPayload> => {
+    const markdown = share ? withoutPrivate(await readFamily(file), share) : await readFamily(file);
     const updated = await stat(file).then((s) => s.mtime.toISOString(), () => undefined);
     const photos = (await readdir(path.join(options.dataDir, 'photos')).catch(() => [] as string[])).filter((name) => extension(name) in IMAGE_TYPES);
     const small = new Set((await readdir(thumbFolder(options.dataDir)).catch(() => [] as string[])).map((name) => name.toLowerCase()));
@@ -177,7 +226,8 @@ export function familyApi(options: ApiOptions): FamilyApi {
       photos,
       thumbs: photos.filter((name) => small.has(thumbName(name))),
       updated,
-      editable: editable(user),
+      editable: share ? false : editable(user),
+      ...(share?.viewer ? { share: { viewer: share.viewer } } : {}),
     };
   };
 
@@ -301,10 +351,11 @@ export function familyApi(options: ApiOptions): FamilyApi {
     });
   };
 
-  const sendFamily = async (request: IncomingMessage, response: ServerResponse, user: string | undefined) => {
-    const family = await payload(user);
+  const sendFamily = async (request: IncomingMessage, response: ServerResponse, user: string | undefined, share?: Share) => {
+    const family = await payload(user, share);
     // The names of the photos count, not just how many: one swapped for another by hand is a change.
-    const pictures = createHash('sha256').update(JSON.stringify([family.photos, family.thumbs])).digest('hex').slice(0, 16);
+    // So does whom a link is for: a link made anew for someone else is a different family to show.
+    const pictures = createHash('sha256').update(JSON.stringify([family.photos, family.thumbs, family.share ?? null])).digest('hex').slice(0, 16);
     const etag = `"${family.version}-${family.editable ? 1 : 0}-${pictures}"`;
     response.setHeader('ETag', etag);
     // private: the family is for whoever logged in, never for a shared cache on the way.
@@ -318,7 +369,7 @@ export function familyApi(options: ApiOptions): FamilyApi {
   // --- share links: the family read-only, for relatives without a login ---
 
   const sharesFile = path.join(options.dataDir, 'shares.json');
-  const shareInfo = (share: Share): ShareInfo => ({ id: share.id, label: share.label, created: share.created, path: `share/${share.token}/` });
+  const shareInfo = ({ token, ...share }: Share): ShareInfo => ({ ...share, path: `share/${token}/` });
 
   /** The owner's list of links; only for someone who may edit. */
   const listShares = async (request: IncomingMessage, response: ServerResponse) => {
@@ -332,17 +383,19 @@ export function familyApi(options: ApiOptions): FamilyApi {
     if (!contentType(request).startsWith('application/json')) return json(response, 415, { error: 'not JSON' });
     const raw = await body(request, response, 4096);
     if (!raw) return;
-    let label = '';
+    let asked: Record<string, unknown>;
     try {
-      label = String((JSON.parse(raw.toString('utf8')) as { label?: unknown })?.label ?? '');
+      asked = (JSON.parse(raw.toString('utf8')) as Record<string, unknown> | null) ?? {};
     } catch {
       return json(response, 400, { error: 'not JSON' });
     }
-    label = label.replace(/\s+/g, ' ').trim().slice(0, 80);
+    const label = String(asked.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const chosen = shareOptions(asked);
+    if (!chosen) return json(response, 400, { error: 'bad options' });
     await queued(async () => {
       const shares = await readShares(sharesFile);
       if (shares.length >= MAX_SHARES) return json(response, 400, { error: 'too many links' });
-      const share: Share = { id: randomBytes(6).toString('hex'), token: randomBytes(24).toString('base64url'), label, created: new Date().toISOString() };
+      const share: Share = { id: randomBytes(6).toString('hex'), token: randomBytes(24).toString('base64url'), label, created: new Date().toISOString(), ...chosen };
       await writeSafely(sharesFile, `${sharesFile}.saving`, JSON.stringify([...shares, share], null, 2));
       await appendFile(path.join(await historyFolder(options.dataDir), 'changes.log'), `${share.created}\t${user}\tLink geteilt${label ? `: ${label}` : ''}\n`, 'utf8');
       json(response, 200, { share: shareInfo(share) });
@@ -369,7 +422,7 @@ export function familyApi(options: ApiOptions): FamilyApi {
    */
   const shared = async (request: IncomingMessage, response: ServerResponse, next: Next, token: string, rest: string | undefined, search: string) => {
     const share = findShare(await readShares(sharesFile), token);
-    if (!share) {
+    if (!share || expired(share, new Date())) {
       response.statusCode = 404;
       response.setHeader('Content-Type', 'text/plain; charset=utf-8');
       response.end('Dieser Link gilt nicht (mehr). — This link is no longer valid.');
@@ -386,13 +439,130 @@ export function familyApi(options: ApiOptions): FamilyApi {
     if (/^\/(api|photos|thumbs)\//.test(rest) && options.localOnly && !localHost(request.headers.host)) {
       return json(response, 403, { error: 'not from this machine' });
     }
-    if (rest === '/api/family' && request.method === 'GET') return sendFamily(request, response, undefined);
+    if (rest === '/api/family' && request.method === 'GET') return sendFamily(request, response, undefined, share);
     if (rest.startsWith('/thumbs/') && reading) return thumb(options.dataDir, decode(rest.slice('/thumbs/'.length)), request, response);
     if (rest.startsWith('/photos/') && reading) return photo(options.dataDir, decode(rest.slice('/photos/'.length)), request, response);
     if (/^\/(api|photos|thumbs)\//.test(rest)) return json(response, 404, { error: 'not here' });
     // The page, its scripts and icons, from where they always are.
     request.url = `${rest}${search}`;
     next();
+  };
+
+  // --- the history: earlier versions of family.md, and who changed what ---
+
+  const historyDir = path.join(options.dataDir, 'history');
+
+  /** The copies, newest first, and the newest lines of changes.log, newest first. */
+  const listHistory = async (response: ServerResponse) => {
+    const names = (await readdir(historyDir).catch(() => [] as string[])).filter((name) => COPY_NAME.test(name)).sort().reverse();
+    const versions: HistoryVersion[] = names.map((name) => ({ name, time: copyTime(name) }));
+    const text = await readFile(path.join(historyDir, 'changes.log'), 'utf8').catch(() => '');
+    const log: HistoryEntry[] = text
+      .split('\n')
+      .filter(Boolean)
+      .slice(-MAX_LOG)
+      .reverse()
+      .map((line) => {
+        const [time = '', user = '', ...message] = line.split('\t');
+        return { time, user, message: message.join('\t') };
+      });
+    response.setHeader('Cache-Control', 'private, no-cache');
+    json(response, 200, { versions, log });
+  };
+
+  /** One copy as it is, to look at or compare; only the names the server gives them. */
+  const readCopy = (name: string | undefined) =>
+    name && COPY_NAME.test(name) ? readFile(path.join(historyDir, name), 'utf8').catch(() => undefined) : Promise.resolve(undefined);
+
+  const sendCopy = async (response: ServerResponse, name: string | undefined) => {
+    const markdown = await readCopy(name);
+    if (markdown === undefined) return json(response, 404, { error: 'no such version' });
+    response.setHeader('Cache-Control', 'private, no-cache');
+    json(response, 200, { name, markdown });
+  };
+
+  /**
+   * family.md replaced as a whole — an earlier version put back, or a family brought in from
+   * GEDCOM. Like any save: the file as it was goes into history/ first, so this can be undone too.
+   */
+  const replace = (user: string, markdown: string, message: string, response: ServerResponse) =>
+    queued(async () => {
+      const before = await readFamily(file);
+      if (markdown !== before) {
+        await keepHistory(options.dataDir, before, user, message);
+        await writeSafely(file, `${file}.saving`, markdown);
+      }
+      json(response, 200, { family: await payload(user) });
+    });
+
+  const restore = async (request: IncomingMessage, response: ServerResponse, name: string | undefined) => {
+    const user = editor(request, response);
+    if (!user) return;
+    const markdown = await readCopy(name);
+    if (markdown === undefined || !name) return json(response, 404, { error: 'no such version' });
+    await replace(user, markdown, `Version vom ${copyTime(name).slice(0, 16).replace('T', ' ')} zurückgeholt`, response);
+  };
+
+  /** A whole family file from the app — a GEDCOM file turned into family.md in the browser. */
+  const importFamily = async (request: IncomingMessage, response: ServerResponse) => {
+    const user = editor(request, response);
+    if (!user) return;
+    if (!contentType(request).startsWith('application/json')) return json(response, 415, { error: 'not JSON' });
+    const raw = await body(request, response, MAX_IMPORT);
+    if (!raw) return;
+    let asked: { markdown?: unknown; message?: unknown } | null;
+    try {
+      asked = JSON.parse(raw.toString('utf8'));
+    } catch {
+      return json(response, 400, { error: 'not JSON' });
+    }
+    if (typeof asked?.markdown !== 'string' || asked.markdown.trim() === '') return json(response, 400, { error: 'no family' });
+    const message = String(asked.message ?? 'Familie eingelesen').replace(/\s+/g, ' ').trim().slice(0, 200);
+    await replace(user, asked.markdown, message, response);
+  };
+
+  // --- the calendar feed: birthdays and anniversaries for a calendar app, without a login ---
+
+  const calendarFile = path.join(options.dataDir, 'calendar.json');
+  const storedCalendarToken = () =>
+    readFile(calendarFile, 'utf8').then(
+      (text) => {
+        const token = (JSON.parse(text) as { token?: unknown } | null)?.token;
+        return typeof token === 'string' && token.length >= 16 ? token : undefined;
+      },
+      () => undefined,
+    );
+
+  /** The feed's secret address, made the first time it is asked for — or anew, and the old one stops working. */
+  const calendarAddress = async (response: ServerResponse, renew: boolean) => {
+    const token = await queued(async () => {
+      const stored = renew ? undefined : await storedCalendarToken();
+      if (stored) return stored;
+      const made = randomBytes(24).toString('base64url');
+      await writeSafely(calendarFile, `${calendarFile}.saving`, JSON.stringify({ token: made }));
+      return made;
+    });
+    response.setHeader('Cache-Control', 'private, no-cache');
+    json(response, 200, { path: `ics/${token}.ics` });
+  };
+
+  /** `ics/<token>.ics?lang=en&alarm=1`: the secret address is the key, as in People and To-do. */
+  const feed = async (response: ServerResponse, token: string, query: URLSearchParams) => {
+    const stored = await storedCalendarToken();
+    if (!stored || !sameText(token, stored)) return notFound(response);
+    const family = new Family(parseFamily(await readFamily(file)));
+    const calendar = buildCalendar(family, { lang: query.get('lang') === 'en' ? 'en' : 'de', alarm: query.get('alarm') === '1', now: new Date() });
+    response.statusCode = 200;
+    response.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.end(calendar);
+  };
+
+  /** People's contacts by name, for "In People öffnen" — an empty list when People isn't linked or doesn't answer. */
+  const sendPeople = async (response: ServerResponse) => {
+    const links = options.people ? await options.people().catch(() => ({ url: null, people: [] })) : { url: null, people: [] };
+    response.setHeader('Cache-Control', 'private, no-cache');
+    json(response, 200, links);
   };
 
   const handle = (request: IncomingMessage, response: ServerResponse, next: Next) => {
@@ -407,6 +577,12 @@ export function familyApi(options: ApiOptions): FamilyApi {
     const link = /^\/share\/([A-Za-z0-9_-]{16,64})(\/.*)?$/.exec(pathname);
     if (link) return void shared(request, response, next, link[1]!, link[2], address.search).catch(fail);
     const reading = request.method === 'GET' || request.method === 'HEAD';
+    // The calendar feed: calendar apps have no login, its secret address is the key.
+    const ics = /^\/ics\/([A-Za-z0-9_-]{16,64})\.ics$/.exec(pathname);
+    if (ics && reading) {
+      if (options.localOnly && !localHost(request.headers.host)) return json(response, 403, { error: 'not from this machine' });
+      return void feed(response, ics[1]!, searchParams).catch(fail);
+    }
     const data = /^\/(api|photos|thumbs)\//.test(pathname);
     if (options.localOnly && !localHost(request.headers.host) && data) {
       return json(response, 403, { error: 'not from this machine' });
@@ -429,6 +605,20 @@ export function familyApi(options: ApiOptions): FamilyApi {
       createShare(request, response).catch(fail);
     } else if (pathname.startsWith('/api/shares/') && request.method === 'DELETE') {
       deleteShare(request, response, pathname.slice('/api/shares/'.length)).catch(fail);
+    } else if (pathname === '/api/history' && request.method === 'GET') {
+      listHistory(response).catch(fail);
+    } else if (/^\/api\/history\/[^/]+\/restore$/.test(pathname) && request.method === 'POST') {
+      restore(request, response, decode(pathname.slice('/api/history/'.length, -'/restore'.length))).catch(fail);
+    } else if (pathname.startsWith('/api/history/') && request.method === 'GET') {
+      sendCopy(response, decode(pathname.slice('/api/history/'.length))).catch(fail);
+    } else if (pathname === '/api/import' && request.method === 'POST') {
+      importFamily(request, response).catch(fail);
+    } else if (pathname === '/api/calendar' && (request.method === 'GET' || request.method === 'POST')) {
+      // A new address only from the app: a form on another site cannot send this header.
+      if (request.method === 'POST' && request.headers['x-stammbaum'] !== 'edit') return json(response, 403, { error: 'not from the app' });
+      calendarAddress(response, request.method === 'POST').catch(fail);
+    } else if (pathname === '/api/people' && request.method === 'GET') {
+      sendPeople(response).catch(fail);
     } else if (pathname === '/api/edits' && request.method === 'POST') {
       save(request, response).catch(fail);
     } else if (pathname === '/api/photos' && request.method === 'POST') {
@@ -521,6 +711,66 @@ async function readShares(file: string): Promise<Share[]> {
     (entry): entry is Share =>
       !!entry && typeof entry.id === 'string' && typeof entry.token === 'string' && entry.token.length >= 16 && typeof entry.label === 'string' && typeof entry.created === 'string',
   );
+}
+
+/**
+ * What the owner asked a new link to be: the last day it works, whose eyes it opens with,
+ * what it leaves out. `undefined` for anything that is not one of those.
+ */
+export function shareOptions(asked: Record<string, unknown>): ShareOptions | undefined {
+  const options: ShareOptions = {};
+  const { expires, viewer } = asked;
+  if (expires !== undefined && expires !== null && expires !== '') {
+    if (typeof expires !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(expires) || new Date(`${expires}T00:00:00Z`).toISOString().slice(0, 10) !== expires) return undefined;
+    options.expires = expires;
+  }
+  if (viewer !== undefined && viewer !== null && viewer !== '') {
+    if (typeof viewer !== 'string' || viewer.length > 200) return undefined;
+    options.viewer = viewer;
+  }
+  if (asked.hideNotes === true) options.hideNotes = true;
+  if (asked.hideCauses === true) options.hideCauses = true;
+  return options;
+}
+
+/** Whether a link's last day is over, by the server's clock. */
+export function expired(share: ShareOptions, now: Date): boolean {
+  if (!share.expires) return false;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return share.expires < `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * The family as a share link shows it: without the notes and causes of death it leaves out.
+ * Taken out of the file itself — the link can show family.md as text, too.
+ */
+export function withoutPrivate(markdown: string, share: ShareOptions): string {
+  const fields = [...(share.hideNotes ? (['note'] as const) : []), ...(share.hideCauses ? (['deathcause'] as const) : [])];
+  if (fields.length === 0) return markdown;
+  const edits: Edit[] = [];
+  for (const person of parseFamily(markdown).people.values()) {
+    const set = Object.fromEntries(fields.filter((field) => person[field] !== undefined && !person.stub).map((field) => [field, null]));
+    if (Object.keys(set).length > 0) edits.push({ kind: 'person', id: person.id, set });
+  }
+  if (edits.length === 0) return markdown;
+  try {
+    return applyEdits(markdown, edits).markdown;
+  } catch {
+    // A file the writer cannot follow: every such key goes, wherever it stands.
+    const keys = new RegExp(`(^|\\s)(${fields.join('|')})=("(?:[^"\\\\]|\\\\.)*"|\\S+)`, 'gm');
+    return markdown.replace(keys, '$1');
+  }
+}
+
+/** `family-2026-10-14T11-40-31-535Z.md` → `2026-10-14T11:40:31.535Z`. */
+function copyTime(name: string): string {
+  const [, day, hours, minutes, seconds, millis] = COPY_NAME.exec(name) ?? [];
+  return `${day}T${hours}:${minutes}:${seconds}.${millis}Z`;
+}
+
+/** Two secrets compared so that how long it takes says nothing about either. */
+function sameText(a: string, b: string): boolean {
+  return timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 }
 
 /** The link with this token, compared so that how long it takes says nothing about the tokens. */

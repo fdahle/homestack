@@ -94,7 +94,7 @@ export async function search(q) {
 
 const GAME_FIELDS = `name, slug, url, summary, first_release_date, cover.image_id,
     platforms.name, platforms.abbreviation, genres.name, involved_companies.developer, involved_companies.company.name,
-    franchises.name, collections.name`;
+    franchises.name, collections.name, game_type.type, parent_game`;
 
 // Everything Checkpoint keeps about a game, ready for the database
 export async function gameDetails(igdbId) {

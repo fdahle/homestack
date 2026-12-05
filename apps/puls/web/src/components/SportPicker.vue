@@ -61,7 +61,7 @@ function create(n = name.value, i = icon.value) {
       </div>
       <div class="sport-new-line">
         <span class="emoji big" aria-hidden="true">{{ icon }}</span>
-        <input ref="nameInput" v-model="name" :placeholder="t('sport.namePlaceholder')" :aria-label="t('sport.name')" maxlength="200" enterkeyhint="done" />
+        <input ref="nameInput" v-model="name" :placeholder="t('sport.namePlaceholder')" :aria-label="t('sport.name')" maxlength="60" enterkeyhint="done" />
         <button class="btn primary small" :disabled="!name.trim()">{{ t('sport.add') }}</button>
         <button type="button" class="icon-btn" :aria-label="t('close')" @click="creating = false"><Icon name="close" /></button>
       </div>

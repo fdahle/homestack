@@ -1,5 +1,5 @@
 // The morning summary: once a day at the time you chose (prefs.morning), a push to your devices
-// with what's on: the appointments (Termine), the tasks (To-do), birthdays and plans (Stammtisch),
+// with what's on: the appointments (Termine), the tasks (To-do), birthdays and plans (People),
 // the family's birthdays and anniversaries (Stammbaum).
 // Put together from the same answers as Heute (today.js), for the mode of the day: work on the
 // days of your work hours (prefs.schedule), private otherwise. Nothing goes out without a device
@@ -9,6 +9,7 @@
 // settings table; only the browsers' own push services are accepted as endpoints.
 
 import webpush from 'web-push';
+import { sameBirthday } from '../web/src/lib/birthdays.js';
 
 const CHECK_EVERY_MS = 60_000;
 const WINDOW_H = 3; // from the time on, for a few hours (a late start still sends it)
@@ -73,17 +74,16 @@ export function morningMessage(sections, { today, lang = 'de', dateText = today 
   const due = (Number(todo?.today) || 0) + (Number(todo?.overdue) || 0);
   if (due) lines.push(T.tasks(due, Number(todo.overdue) || 0));
 
-  // Birthdays from Stammtisch (friends) and Stammbaum (family), someone in both once
-  const stammtisch = data('stammtisch');
-  const named = new Set();
-  for (const b of [...(stammtisch?.birthdays || []), ...(data('stammbaum')?.birthdays || [])].filter((b) => b.date === today)) {
-    const key = String(b.name).trim().toLowerCase();
-    if (named.has(key)) continue;
-    named.add(key);
+  // Birthdays from Stammbaum (family) and People (contacts), someone in both once (birthdays.js)
+  const people = data('people');
+  const named = [];
+  for (const b of [...(data('stammbaum')?.birthdays || []), ...(people?.birthdays || [])].filter((b) => b.date === today)) {
+    if (named.some((n) => sameBirthday(n, b))) continue;
+    named.push(b);
     lines.push(T.birthday(b.name, b.age));
   }
   for (const a of (data('stammbaum')?.anniversaries || []).filter((a) => a.date === today)) lines.push(T.anniversary(a.names, a.years, a.kind));
-  for (const e of (stammtisch?.events || []).filter((e) => e.date === today)) lines.push(T.plan(e.title, e.time ? String(e.time).slice(0, 5) : ''));
+  for (const e of (people?.events || []).filter((e) => e.date === today)) lines.push(T.plan(e.title, e.time ? String(e.time).slice(0, 5) : ''));
 
   if (!lines.length) return null;
   return { title: `${T.hello} · ${dateText}`, body: lines.join('\n'), lines };
@@ -160,15 +160,22 @@ export function createMorning({ store, prefs, ask, sendPush = (...a) => webpush.
     return { title: `${(TEXT[lang()] || TEXT.de).hello} · ${dateText}`, body: (TEXT[lang()] || TEXT.de).quiet, url: '/', tag: 'morning' };
   }
 
+  let checking = false;
   async function check(now = new Date()) {
+    if (checking) return false;
     if (!store.push.count() || !isMorning(prefs.load().morning, now)) return false;
     const key = `morning:${localDay(now)}`;
     if (store.push.wasSent(key)) return false;
-    // Marked first: a slow push service must not get it twice from the next round
-    store.push.markSent(key);
-    const message = await compose(now);
-    if (!message) return false;
-    return send(message);
+    checking = true;
+    try {
+      const message = await compose(now);
+      if (!message) return false;
+      const delivered = await send(message);
+      if (delivered) store.push.markSent(key);
+      return delivered;
+    } finally {
+      checking = false;
+    }
   }
 
   function start() {

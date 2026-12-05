@@ -3,30 +3,31 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { t } from '../i18n.js';
 import { api } from '../kit/api.js';
 import { errorText, showToast } from '../kit/util.js';
-import { addDays, daysBetween } from '../lib/calendar.js';
+import { addDays, daysBetween, plusHour } from '../lib/calendar.js';
 import { load } from '../store.js';
 import Icon from '../kit/components/Icon.vue';
 
 // A new appointment of your own, or one to change (id): the title, all day or from–to, where,
-// private or work, how it repeats and until when, notes. A repeating one changes as a whole.
-// preset (new ones): { day, time?, kind } from where you tapped.
-const props = defineProps({ id: { type: Number, default: null }, preset: { type: Object, default: () => ({}) } });
+// private or work, how it repeats and until when, notes. A repeating one changes as a whole,
+// or with `only` ({ uid, start, end } of one occurrence) just that one: it becomes an appointment
+// of its own, and "Entfernen" leaves it out of the series.
+// preset (new ones): { day, time?, kind, title?, notes? } from where you tapped (or To-do handed over).
+const props = defineProps({ id: { type: Number, default: null }, preset: { type: Object, default: () => ({}) }, only: { type: Object, default: null } });
 const emit = defineEmits(['close', 'saved']);
 
 const REPEATS = ['', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly'];
 const pad = (n) => String(n).padStart(2, '0');
-const plusHour = (time) => `${pad(Math.min(23, Number(time.slice(0, 2)) + 1))}:${time.slice(3, 5)}`;
 
 const startTime = props.preset.time || '09:00';
 const form = reactive({
-  title: '',
+  title: props.preset.title || '',
   all_day: Boolean(props.preset.allDay),
   startDay: props.preset.day,
   startTime,
   endDay: props.preset.day,
   endTime: plusHour(startTime),
   location: '',
-  notes: '',
+  notes: props.preset.notes || '',
   kind: props.preset.kind === 'work' ? 'work' : 'private',
   repeat: '',
   until: '',
@@ -52,6 +53,18 @@ onMounted(async () => {
         repeat: row.repeat,
         until: row.repeat_until || '',
       });
+      if (props.only) {
+        // This occurrence's days and times, not the series' first
+        const { start, end } = props.only;
+        Object.assign(form, {
+          startDay: start.slice(0, 10),
+          startTime: row.all_day ? '09:00' : start.slice(11, 16),
+          endDay: end.slice(0, 10),
+          endTime: row.all_day ? '10:00' : end.slice(11, 16),
+          repeat: '',
+          until: '',
+        });
+      }
       last = { day: form.startDay, time: form.startTime };
       loaded.value = true;
     } catch (err) {
@@ -101,7 +114,8 @@ async function save() {
     repeat_until: form.repeat && form.until ? form.until : null,
   };
   try {
-    const row = await api(props.id ? `/own/${props.id}` : '/own', { method: props.id ? 'PUT' : 'POST', body });
+    const only = props.only ? `?only=${encodeURIComponent(props.only.uid)}` : '';
+    const row = await api(props.id ? `/own/${props.id}${only}` : '/own', { method: props.id ? 'PUT' : 'POST', body });
     showToast(t(props.id ? 'own.saved' : 'own.added'));
     await load();
     emit('saved', row);
@@ -113,11 +127,11 @@ async function save() {
 }
 
 async function remove() {
-  if (!confirm(t(form.repeat ? 'own.removeAllConfirm' : 'own.removeConfirm', { title: form.title }))) return;
+  if (!confirm(t(props.only ? 'own.skipConfirm' : form.repeat ? 'own.removeAllConfirm' : 'own.removeConfirm', { title: form.title, when: form.startDay }))) return;
   busy.value = true;
   try {
-    await api(`/own/${props.id}`, { method: 'DELETE' });
-    showToast(t('own.removed'));
+    await api(`/own/${props.id}${props.only ? `?only=${encodeURIComponent(props.only.uid)}` : ''}`, { method: 'DELETE' });
+    showToast(t(props.only ? 'own.skipped' : 'own.removed'));
     await load();
     emit('saved', null);
   } catch (err) {
@@ -134,9 +148,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
 
 <template>
   <div class="sheet-backdrop" @click.self="emit('close')">
-    <article class="sheet card own-form" role="dialog" aria-modal="true" :aria-label="t(id ? 'own.edit' : 'own.new')">
+    <article class="sheet card own-form" role="dialog" aria-modal="true" :aria-label="t(only ? 'own.editOne' : id ? 'own.edit' : 'own.new')">
       <header class="sheet-head">
-        <h2>{{ t(id ? 'own.edit' : 'own.new') }}</h2>
+        <h2>{{ t(only ? 'own.editOne' : id ? 'own.edit' : 'own.new') }}</h2>
         <button type="button" class="icon-btn" :aria-label="t('cal.close')" @click="emit('close')"><Icon name="close" /></button>
       </header>
       <form class="form" @submit.prevent="save">
@@ -148,14 +162,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
             <span class="field-label">{{ t('own.start') }}</span>
             <span class="own-pair">
               <input v-model="form.startDay" type="date" required />
-              <input v-if="!form.all_day" v-model="form.startTime" type="time" step="300" required />
+              <input v-if="!form.all_day" v-model="form.startTime" type="time" required />
             </span>
           </label>
           <label>
             <span class="field-label">{{ t('own.end') }}</span>
             <span class="own-pair">
               <input v-model="form.endDay" type="date" :min="form.startDay" required />
-              <input v-if="!form.all_day" v-model="form.endTime" type="time" step="300" required />
+              <input v-if="!form.all_day" v-model="form.endTime" type="time" required />
             </span>
           </label>
         </div>
@@ -173,7 +187,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
           </span>
         </div>
 
-        <div class="own-when">
+        <div v-if="!only" class="own-when">
           <label>
             <span class="field-label">{{ t('own.repeat') }}</span>
             <select v-model="form.repeat">
@@ -194,7 +208,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
         <div class="row-buttons">
           <button type="submit" class="btn primary" :disabled="!canSave || busy">{{ t('own.save') }}</button>
           <button type="button" class="btn subtle" @click="emit('close')">{{ t('own.cancel') }}</button>
-          <button v-if="id" type="button" class="btn subtle danger own-remove" :disabled="busy" @click="remove"><Icon name="trash" />{{ t('own.remove') }}</button>
+          <button v-if="id" type="button" class="btn subtle danger own-remove" :disabled="busy" @click="remove"><Icon name="trash" />{{ t(only ? 'own.skipOne' : 'own.remove') }}</button>
         </div>
       </form>
     </article>

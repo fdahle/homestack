@@ -2,6 +2,7 @@
 import { computed, watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
 import { session } from './api.js';
+import { online } from './util.js';
 import { t } from './i18n.js';
 import AppShell from './kit/components/AppShell.vue';
 import ActivityPanel from './components/ActivityPanel.vue';
@@ -26,4 +27,6 @@ watchEffect(() => document.body.classList.toggle('has-activity', Boolean(showNav
 <template>
   <AppShell name="Stapel" :tabs="tabs" :extras="extras" />
   <ActivityPanel v-if="showNav" />
+  <!-- Without a network the pages show what was last loaded (web/sw.js): say so -->
+  <p v-if="showNav && !online" class="offline-pill" role="status">{{ t('home.offline') }}</p>
 </template>

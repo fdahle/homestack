@@ -34,6 +34,9 @@ services:
       # containers on the shared network homestack (deploy/README.md#apps-that-talk-to-each-other)
       TODO_LINK_TOKEN: ${TODO_LINK_TOKEN:-}
       TODO_URL: ${TODO_URL:-}
+      PEOPLE_LINK_TOKEN: ${PEOPLE_LINK_TOKEN:-}
+      PEOPLE_URL: ${PEOPLE_URL:-}
+      # The old names, from when People was Stammtisch
       STAMMTISCH_LINK_TOKEN: ${STAMMTISCH_LINK_TOKEN:-}
       STAMMTISCH_URL: ${STAMMTISCH_URL:-}
       WATCHLIST_LINK_TOKEN: ${WATCHLIST_LINK_TOKEN:-}

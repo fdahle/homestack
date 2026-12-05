@@ -19,6 +19,7 @@ const tabs = computed(() => (mode.value === 'series'
   ]
   : [
     { to: PATHS.films.library, name: 'films', icon: 'film', label: t('nav.library') },
+    { to: PATHS.films.tonight, name: 'film-tonight', icon: 'dice', label: t('nav.tonight') },
     { to: PATHS.films.add, name: 'film-add', icon: 'plus', label: t('nav.add') },
     { to: PATHS.films.stats, name: 'film-stats', icon: 'chart', label: t('nav.stats') },
   ]));

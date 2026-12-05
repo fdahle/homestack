@@ -1,9 +1,9 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { lang, t } from '../i18n.js';
-import { byDailyRandom, compareText, countBy, languageTag, rememberedRef, yearRange } from '../util.js';
+import { byDailyRandom, compareText, countBy, fold, languageTag, rememberedRef, useShortcut, yearRange } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import CoverImage from '../components/CoverImage.vue';
@@ -12,10 +12,44 @@ const route = useRoute();
 const router = useRouter();
 const series = ref(null);
 const query = ref('');
+const searchInput = ref(null);
+const issueHits = ref([]);
+const issueMore = ref(0);
+let searchTimer = null;
+let searchSeq = 0;
+
 // The chip and the sort order are remembered on this device
-const FILTERS = ['all', 'incomplete', 'complete', 'unread'];
+const FILTERS = ['all', 'incomplete', 'complete', 'unread', 'paused'];
 const filter = rememberedRef('stapel.collection.filter', 'all', { allowed: FILTERS });
 const sort = rememberedRef('stapel.collection.sort', 'name', { allowed: ['name', 'recent', 'progress', 'random'] });
+
+useShortcut('/', () => {
+  if (!searchInput.value) return false;
+  searchInput.value.focus();
+});
+
+watch(query, (value) => {
+  clearTimeout(searchTimer);
+  const q = value.trim();
+  if (q.length < 2) {
+    searchSeq++;
+    issueHits.value = [];
+    issueMore.value = 0;
+    return;
+  }
+  const seq = ++searchSeq;
+  searchTimer = setTimeout(async () => {
+    try {
+      const res = await api(`/collection/search?q=${encodeURIComponent(q)}`);
+      if (seq !== searchSeq) return;
+      issueHits.value = res.hits.filter((h) => h.kind === 'issue');
+      issueMore.value = res.more;
+    } catch {
+      if (seq === searchSeq) issueHits.value = [];
+    }
+  }, 160);
+});
+onBeforeUnmount(() => clearTimeout(searchTimer));
 
 // Publisher, language and format sit behind the filter button. They live in the address,
 // so "back" from a series returns to the same view; the panel opens when one is set.
@@ -56,16 +90,19 @@ const canFilter = computed(() => publishers.value.length > 1 || languages.value.
 
 const MATCHES = {
   all: () => true,
-  incomplete: (s) => s.owned > 0 && s.owned < s.total,
+  incomplete: (s) => !s.paused && s.owned > 0 && s.owned < s.total,
   complete: (s) => s.total > 0 && s.owned === s.total,
   unread: (s) => s.unread_owned > 0,
+  paused: (s) => Boolean(s.paused),
 };
+
+const visibleFilters = computed(() => FILTERS.filter((f) => f !== 'paused' || filter.value === 'paused' || all.value.some((s) => s.paused)));
 
 // Everything but the chip, so the chips can count what they would show
 const narrowed = computed(() => {
-  const q = query.value.trim().toLowerCase();
+  const q = fold(query.value).trim();
   return all.value
-    .filter((s) => !q || s.name.toLowerCase().includes(q) || (s.publisher_name || '').toLowerCase().includes(q))
+    .filter((s) => !q || fold(s.name).includes(q) || fold(s.publisher_name).includes(q) || fold(s.notes).includes(q))
     .filter((s) => !publisher.value || s.publisher_name === publisher.value)
     .filter((s) => !language.value || s.language === language.value)
     .filter((s) => !format.value || s.format === format.value);
@@ -109,8 +146,10 @@ const pct = (part, total) => (total ? Math.round((part / total) * 100) : 0);
     <template v-else>
       <div class="toolbar">
         <input
+          ref="searchInput"
           v-model="query" type="search" enterkeyhint="search" :placeholder="t('collection.filterPlaceholder')" :aria-label="t('collection.filterPlaceholder')"
           @keydown.enter="$event.target.blur()"
+          @keydown.escape="query = ''; $event.target.blur()"
         />
         <select v-model="sort" :aria-label="t('collection.sort')">
           <option value="name">{{ t('collection.sortName') }}</option>
@@ -141,12 +180,12 @@ const pct = (part, total) => (total ? Math.round((part / total) * 100) : 0);
         <button v-if="filterCount" class="link-btn small" @click="clearFilters"><Icon name="close" />{{ t('collection.reset') }}</button>
       </div>
       <div class="chips" role="group">
-        <button v-for="f in FILTERS" :key="f" class="chip" :class="{ active: filter === f }" @click="filter = f">
+        <button v-for="f in visibleFilters" :key="f" class="chip" :class="{ active: filter === f }" @click="filter = f">
           {{ t(`collection.filter.${f}`) }}<span class="chip-count">{{ counts[f] }}</span>
         </button>
       </div>
 
-      <ul class="series-list">
+      <ul v-if="shown.length" class="series-list">
         <li v-for="s in shown" :key="s.id">
           <RouterLink :to="`/series/${s.id}`" class="series-row">
             <CoverImage class="thumb" :issue="{ cover_file: s.cover_file, cover_url: s.cover_url, number: '' }" :series-name="s.name" />
@@ -156,6 +195,7 @@ const pct = (part, total) => (total ? Math.round((part / total) * 100) : 0);
                 <span v-if="s.publisher_name">{{ s.publisher_name }}</span>
                 <span v-if="s.year_began">{{ yearRange(s) }}</span>
                 <span v-if="s.language" class="tag">{{ languageTag(s.language) }}</span>
+                <span v-if="s.paused" class="tag paused">{{ t('series.paused') }}</span>
               </div>
               <div class="bar" :title="t('collection.ownedOf', { owned: s.owned, total: s.total })">
                 <span class="owned" :style="{ width: `${pct(s.owned, s.total)}%` }"></span>
@@ -170,7 +210,30 @@ const pct = (part, total) => (total ? Math.round((part / total) * 100) : 0);
           </RouterLink>
         </li>
       </ul>
-      <p v-if="!shown.length" class="muted center">{{ t('collection.noMatch') }}</p>
+
+      <template v-if="issueHits.length">
+        <h2 class="section">{{ t('collection.matchingIssues') }} <small>{{ issueHits.length }}<template v-if="issueMore"> ({{ t('collection.moreHits', { n: issueMore }) }})</template></small></h2>
+        <ul class="hit-list">
+          <li v-for="hit in issueHits" :key="hit.id">
+            <RouterLink :to="hit.path" class="hit-row">
+              <img v-if="hit.image" :src="hit.image" alt="" class="hit-thumb" loading="lazy" />
+              <span v-else class="hit-thumb hit-icon"><Icon name="book" /></span>
+              <span class="hit-body">
+                <span class="hit-title">{{ hit.title }}</span>
+                <span v-if="hit.detail" class="muted small">{{ hit.detail }}</span>
+                <span v-if="hit.match" class="hit-match small">{{ hit.match }}</span>
+              </span>
+              <span class="hit-flags">
+                <Icon v-if="hit.owned" name="check" class="c-owned" />
+                <Icon v-if="hit.read" name="book" class="c-read" />
+                <Icon v-if="hit.wanted" name="heart" class="c-wanted" />
+              </span>
+            </RouterLink>
+          </li>
+        </ul>
+      </template>
+
+      <p v-if="!shown.length && !issueHits.length" class="muted center">{{ t('collection.noMatch') }}</p>
     </template>
   </main>
 </template>

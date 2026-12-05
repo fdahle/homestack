@@ -229,14 +229,17 @@ test('storage limit for attached files; deleted ones no longer count', () => {
   const { notes } = setup();
   const id = randomUUID();
   notes.sync({ changes: [create(id)] });
+  assert.equal(notes.bytesUsed(), 0);
   const file = (size) => ({ id: randomUUID(), note_id: id, name: 'a', type: 'text/plain', size });
   const first = file(600);
   notes.addFile(first, 1000);
+  assert.equal(notes.bytesUsed(), 600);
   assert.throws(() => notes.checkUpload(file(500), 1000), { code: 'storage_full' });
   assert.equal(notes.checkUpload(file(400), 1000), null, 'exactly full is fine');
   // Sending the same file again doesn't count it twice
   assert.equal(notes.checkUpload(first, 1000).id, first.id);
   notes.sync({ changes: [{ kind: 'file', id: first.id, patch: { purge: true } }] });
+  assert.equal(notes.bytesUsed(), 0);
   assert.equal(notes.checkUpload(file(900), 1000), null);
 });
 

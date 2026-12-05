@@ -1,7 +1,9 @@
-// Friends from Stammtisch in a task: "@Anna" in the quick add, the names on the task.
+// Friends from People in a task: "@Anna" in the quick add, the names on the task.
 // people: [{ id, name, nickname, archived }] (server.js, GET /api/people).
 
-const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
+import { norm as fold } from './search.js';
+
+const norm = (s) => fold(s).replace(/\s+/g, '');
 const firstName = (p) => String(p.name || '').trim().split(/\s+/)[0] || '';
 
 // The ways to write someone: nickname, first name, full name without spaces

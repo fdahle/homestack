@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayTarget, dayTotals, foodLabel, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, kcalState, latestWeight, mealKey, mealLibrary, parseQuantity, per100Values, portionValues, slotFor, suggest, suggestFoods, typingPart, usual, withFood } from './food.js';
+import { dayNutrients, dayTarget, dayTotals, foodLabel, foodsFromItems, foodsIn, fromFoods, fromLibrary, garminBurn, kcalState, latestWeight, mealKey, mealLibrary, parseQuantity, per100Values, portionValues, slotFor, suggest, suggestFoods, typingPart, usual, weightTrend, withFood } from './food.js';
 
 const meal = (text, fields = {}) => ({ text, date: '2026-11-30', time: '08:00', slot: 'breakfast', kcal: 400, protein: 20, quality: 'ok', quality_note: '', items: [], estimate: 'done', deleted_at: null, ...fields });
 
@@ -221,4 +221,26 @@ test('mealLibrary: a meal put together from your foods is in it too, with its la
   const lib = mealLibrary([meal('Brötchen, Gouda', { estimate: 'foods', kcal: 250, fat: 9 })]);
   assert.equal(lib[0].kcal, 250);
   assert.equal(fromLibrary(lib[0]).fat, 9);
+});
+
+test('dayNutrients: sums the rest of the label across live meals, null when none have them', () => {
+  assert.equal(dayNutrients([meal('Apfel')]), null);
+  assert.deepEqual(dayNutrients([
+    meal('Quark', { fat: 0.5, carbs: 10, fiber: 2.3 }),
+    meal('Brot', { fat: 2.1, carbs: 30, salt: 1.1 }),
+    meal('Gelöscht', { fat: 50, deleted_at: '2026-11-30T10:00:00Z' }),
+  ]), { fat: 2.6, sat_fat: null, carbs: 40, sugar: null, fiber: 2.3, salt: 1.1 });
+});
+
+test('weightTrend: 7-day average up to the latest weigh-in on or before date', () => {
+  const weights = [
+    { kind: 'weight', date: '2026-11-10', value: 78 },
+    { kind: 'weight', date: '2026-11-26', value: 75 },
+    { kind: 'weight', date: '2026-11-28', value: 76 },
+    { kind: 'weight', date: '2026-11-30', value: 74.6 },
+  ];
+  assert.equal(weightTrend(weights), 75.2);
+  assert.equal(weightTrend(weights, '2026-11-28'), 75.5);
+  assert.equal(weightTrend(weights, '2026-11-20'), 78);
+  assert.equal(weightTrend([]), null);
 });

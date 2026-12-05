@@ -13,7 +13,7 @@ The newer apps share a look and some code through the [design kit](kit/): one se
 | [puls/](apps/puls/) | Puls: sport and health; meals in one sentence (Claude estimates kcal, protein and how good), against a daily target; training, habits, body measurements and Garmin; the week at a glance with gentle nudges, and trends over months; works offline |
 | [regal/](apps/regal/) | Your books with covers: want to read, reading, read; synced from Calibre |
 | [stammbaum/](apps/stammbaum/) | A pocket who-is-who for family gatherings |
-| [stammtisch/](apps/stammtisch/) | Stammtisch: your friends, what you did together, what you have planned; events from WhatsApp messages, reminders, calendar feed |
+| [people/](apps/people/) | People: your friends, colleagues and contacts — what you did together, what you have planned, facts worth remembering; events from WhatsApp messages, reminders, vCard, calendar feed |
 | [stapel/](apps/stapel/) | Tracks a comic collection: owned, read, missing |
 | [termine/](apps/termine/) | Termine: your calendars (Outlook, Google, iCloud, read only), appointments of your own and what the apps have on, private and work apart; list, week and month; one feed for the phone |
 | [start/](apps/start/) | Start: all your apps in one place, and what is on today in them (tasks, pinned notes, plans, trips, birthdays, new episodes, new posts, what you read and play); a quick field for tasks and notes, a private/work mode, and a layout you arrange |
@@ -30,7 +30,7 @@ Each app has its own port, so all of them can run side by side on one machine, i
 | stammbaum | 3065 | 3065 | 5165 |
 | backlog | 3066 | 3066 | 5166 |
 | stapel | 3067 | 3067 | 5167 |
-| stammtisch | 3068 | 3068 | 5168 |
+| people | 3068 | 3068 | 5168 |
 | checkpoint | 3069 | 3069 | 5169 |
 | notizbuch | 3070 | 3070 | 5170 |
 | watchlist | 3071 | 3071 | 5171 |

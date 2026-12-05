@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUserStore } from './kit/users.js';
 import { sameSecret } from './kit/links.js';
+import { broken, checkBackup, cleanRow, columnsOf, insertRow, listOf, replaceRows, restoring } from './kit/backup.js';
 
 // Termine keeps the account (the kit's users and settings tables), your calendars (their ICS
 // links and the last copy fetched of each), your own appointments, which homestack apps show in
@@ -14,8 +15,11 @@ export const DATA_DIR = process.env.DATA_DIR || './data';
 export const KINDS = ['private', 'work'];
 // The homestack apps in the calendar, each in a mode, in both, or off
 export const SOURCE_KINDS = ['private', 'work', 'both', 'off'];
-export const SOURCES = ['todo', 'stammtisch', 'stammbaum', 'fernweh'];
-const DEFAULT_SOURCES = { todo: 'both', stammtisch: 'private', stammbaum: 'private', fernweh: 'private' };
+export const SOURCES = ['todo', 'people', 'stammbaum', 'fernweh', 'watchlist', 'checkpoint'];
+const DEFAULT_SOURCES = { todo: 'both', people: 'both', stammbaum: 'private', fernweh: 'private', watchlist: 'private', checkpoint: 'private' };
+// Meeting reminders: how many minutes before
+export const REMIND_MINUTES = [5, 10, 15, 30];
+export const DEFAULT_REMIND_MINUTES = 10;
 export const COLORS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'gray'];
 
 export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
@@ -77,6 +81,22 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
       updated_at TEXT NOT NULL
     );
   `);
+  // skips: the occurrences of a repeating one left out (their starts, separated by spaces).
+  // Added later: older databases get the column here.
+  if (!db.prepare('PRAGMA table_info(own_events)').all().some((c) => c.name === 'skips')) {
+    db.exec("ALTER TABLE own_events ADD COLUMN skips TEXT NOT NULL DEFAULT ''");
+  }
+
+  db.exec(`
+    -- Devices signed up for meeting reminders (web push, reminders.js), and what went out (once)
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS push_sent (key TEXT PRIMARY KEY, sent_at TEXT NOT NULL);
+  `);
 
   const now = () => new Date().toISOString();
   const COLS = 'id, name, url, kind, color, position, fetched_at, checked_at, error, created_at';
@@ -97,6 +117,11 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
       if (keys.length) db.prepare(`UPDATE feeds SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => fields[k]), id);
     },
     remove: (id) => db.prepare('DELETE FROM feeds WHERE id = ?').run(id),
+    // ids: all feeds' ids in the new order (the settings' arrows); unknown ones are left out
+    reorder(ids) {
+      const set = db.prepare('UPDATE feeds SET position = ? WHERE id = ?');
+      ids.forEach((id, i) => set.run(i + 1, id));
+    },
     saveCopy: (id, { ics, etag, lastModified }) => db.prepare('UPDATE feeds SET ics = ?, etag = ?, last_modified = ?, fetched_at = ?, checked_at = ?, error = NULL WHERE id = ?')
       .run(ics, etag ?? null, lastModified ?? null, now(), now(), id),
     unchanged: (id) => db.prepare('UPDATE feeds SET checked_at = ?, error = NULL WHERE id = ?').run(now(), id),
@@ -111,6 +136,7 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
       } catch {
         // starts over
       }
+      if (saved.people === undefined && saved.stammtisch !== undefined) saved.people = saved.stammtisch;
       return Object.fromEntries(SOURCES.map((s) => [s, SOURCE_KINDS.includes(saved[s]) ? saved[s] : DEFAULT_SOURCES[s]]));
     },
     set(next) {
@@ -137,8 +163,8 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
     forget: (uid) => db.prepare('DELETE FROM event_notes WHERE event = ?').run(uid),
   };
 
-  const OWN_COLS = 'id, title, all_day, start_at AS start, end_at AS "end", location, notes, kind, repeat, repeat_until, created_at, updated_at';
-  const ownRow = (r) => r && { ...r, all_day: Boolean(r.all_day) };
+  const OWN_COLS = 'id, title, all_day, start_at AS start, end_at AS "end", location, notes, kind, repeat, repeat_until, skips, created_at, updated_at';
+  const ownRow = (r) => r && { ...r, all_day: Boolean(r.all_day), skips: r.skips ? r.skips.split(' ') : [] };
   const own = {
     list: () => db.prepare(`SELECT ${OWN_COLS} FROM own_events ORDER BY start_at, id`).all().map(ownRow),
     get: (id) => ownRow(db.prepare(`SELECT ${OWN_COLS} FROM own_events WHERE id = ?`).get(id)) ?? null,
@@ -151,6 +177,12 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
     update: (id, f) => db.prepare(`UPDATE own_events SET title = ?, all_day = ?, start_at = ?, end_at = ?, location = ?, notes = ?, kind = ?, repeat = ?, repeat_until = ?, updated_at = ?
       WHERE id = ?`).run(f.title, f.all_day ? 1 : 0, f.start, f.end, f.location, f.notes, f.kind, f.repeat, f.repeat_until, now(), id),
     remove: (id) => db.prepare('DELETE FROM own_events WHERE id = ?').run(id),
+    // Leaves out one occurrence of a repeating one (start: as the occurrence's uid has it)
+    skip(id, start) {
+      const row = own.get(id);
+      if (!row || row.skips.includes(start)) return;
+      db.prepare('UPDATE own_events SET skips = ?, updated_at = ? WHERE id = ?').run([...row.skips, start].sort().join(' '), now(), id);
+    },
     // The colour they show in (the settings)
     color: () => {
       const c = users.getSetting('own_color');
@@ -178,5 +210,140 @@ export function openDatabase(path = join(DATA_DIR, 'termine.db')) {
     },
   };
 
-  return { db, users, feeds, sources, notes, own, subscriptions };
+  const VALID_REPEATS = ['', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly'];
+
+  function exportAll() {
+    return {
+      own_events: db.prepare('SELECT id, title, all_day, start_at, end_at, location, notes, kind, repeat, repeat_until, skips, created_at, updated_at FROM own_events ORDER BY id')
+        .all()
+        .map((r) => ({ ...r, all_day: Boolean(r.all_day) })),
+      feeds: db.prepare('SELECT id, name, url, kind, color, position, created_at FROM feeds ORDER BY position, id').all(),
+      event_notes: db.prepare('SELECT event, series, start, note_id, created_at FROM event_notes ORDER BY start, event').all(),
+      sources: sources.get(),
+      preferences: {
+        todo_work_area: sources.workArea(),
+        own_color: own.color(),
+      },
+    };
+  }
+
+  function restoreAll(data) {
+    checkBackup(data, 'termine');
+    const at = now();
+
+    const ownCols = columnsOf(db, 'own_events');
+    const ownRows = listOf(data, 'own_events').map((item, i) => {
+      const normalized = {
+        ...item,
+        ...(item.start_at === undefined && typeof item.start === 'string' && { start_at: item.start }),
+        ...(item.end_at === undefined && typeof item.end === 'string' && { end_at: item.end }),
+      };
+      const row = cleanRow(ownCols, 'own_events', normalized, i);
+      const bad = (col) => broken(`own_events ${i + 1}: ${col}`);
+      if (!row.title || !row.title.trim()) throw bad('title');
+      if (!row.start_at || !row.end_at || row.end_at < row.start_at) throw bad('start_at');
+      if (row.kind !== undefined && !KINDS.includes(row.kind)) throw bad('kind');
+      if (row.repeat !== undefined && !VALID_REPEATS.includes(row.repeat)) throw bad('repeat');
+      if (row.skips !== undefined && (typeof row.skips !== 'string' || !/^[0-9T: -]*$/.test(row.skips))) throw bad('skips');
+      if (!row.created_at) row.created_at = at;
+      if (!row.updated_at) row.updated_at = at;
+      return row;
+    });
+
+    const feedCols = columnsOf(db, 'feeds');
+    const feedRows = listOf(data, 'feeds').map((item, i) => {
+      const { ics, etag, last_modified, fetched_at, checked_at, error, ...rest } = item;
+      const row = cleanRow(feedCols, 'feeds', rest, i);
+      const bad = (col) => broken(`feeds ${i + 1}: ${col}`);
+      if (!row.name || !row.name.trim()) throw bad('name');
+      if (!row.url || !/^https?:\/\//i.test(row.url)) throw bad('url');
+      if (row.kind !== undefined && !KINDS.includes(row.kind)) throw bad('kind');
+      if (row.color !== undefined && !COLORS.includes(row.color)) throw bad('color');
+      if (!row.created_at) row.created_at = at;
+      return row;
+    });
+
+    const noteCols = columnsOf(db, 'event_notes');
+    const seenNotes = new Set();
+    const noteRows = listOf(data, 'event_notes').map((item, i) => {
+      const row = cleanRow(noteCols, 'event_notes', item, i);
+      const bad = (col) => broken(`event_notes ${i + 1}: ${col}`);
+      if (!row.event || !row.series || !row.start || !row.note_id) throw bad('event');
+      if (seenNotes.has(row.event)) throw bad('event');
+      seenNotes.add(row.event);
+      if (!row.created_at) row.created_at = at;
+      return row;
+    });
+
+    let nextSources = null;
+    if (data.sources !== undefined) {
+      if (!data.sources || typeof data.sources !== 'object' || Array.isArray(data.sources)) throw broken('sources');
+      nextSources = {};
+      // A backup from before People was Stammtisch
+      if (data.sources.people === undefined && data.sources.stammtisch !== undefined) data.sources.people = data.sources.stammtisch;
+      for (const id of SOURCES) {
+        if (!(id in data.sources)) continue;
+        if (!SOURCE_KINDS.includes(data.sources[id])) throw broken(`sources: ${id}`);
+        nextSources[id] = data.sources[id];
+      }
+    }
+
+    let nextPrefs = null;
+    if (data.preferences !== undefined) {
+      if (!data.preferences || typeof data.preferences !== 'object' || Array.isArray(data.preferences)) throw broken('preferences');
+      nextPrefs = {};
+      if ('todo_work_area' in data.preferences) {
+        if (typeof data.preferences.todo_work_area !== 'string' || data.preferences.todo_work_area.trim().length > 40) throw broken('preferences: todo_work_area');
+        nextPrefs.todo_work_area = data.preferences.todo_work_area;
+      }
+      if ('own_color' in data.preferences) {
+        if (!COLORS.includes(data.preferences.own_color)) throw broken('preferences: own_color');
+        nextPrefs.own_color = data.preferences.own_color;
+      }
+    }
+
+    restoring(db, () => {
+      replaceRows(db, 'own_events', ownRows);
+      replaceRows(db, 'feeds', feedRows, { same: (old, row) => old.url === row.url });
+      db.prepare('DELETE FROM event_notes').run();
+      for (const row of noteRows) insertRow(db, 'event_notes', row);
+      if (nextSources) sources.set(nextSources);
+      if (nextPrefs?.todo_work_area !== undefined) sources.setWorkArea(nextPrefs.todo_work_area);
+      if (nextPrefs?.own_color !== undefined) own.setColor(nextPrefs.own_color);
+    });
+
+    return {
+      counts: {
+        own_events: ownRows.length,
+        feeds: feedRows.length,
+        event_notes: noteRows.length,
+      },
+    };
+  }
+
+  // The devices for meeting reminders; at most a few, the newest kept
+  const MAX_DEVICES = 10;
+  const push = {
+    list: () => db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions').all(),
+    count: () => db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n,
+    save({ endpoint, p256dh, auth }) {
+      db.prepare(`INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`).run(endpoint, p256dh, auth, now());
+      db.prepare(`DELETE FROM push_subscriptions WHERE endpoint NOT IN
+        (SELECT endpoint FROM push_subscriptions ORDER BY created_at DESC LIMIT ?)`).run(MAX_DEVICES);
+    },
+    remove: (endpoint) => db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint),
+    wasSent: (key) => Boolean(db.prepare('SELECT 1 FROM push_sent WHERE key = ?').get(key)),
+    markSent: (key) => db.prepare('INSERT OR IGNORE INTO push_sent (key, sent_at) VALUES (?, ?)').run(key, now()),
+    pruneSent: (before) => db.prepare('DELETE FROM push_sent WHERE sent_at < ?').run(before),
+    // How many minutes before a meeting the reminder comes; 'off' for none
+    minutes: () => {
+      const v = users.getSetting('remind_minutes');
+      if (v === 'off') return null;
+      return REMIND_MINUTES.includes(Number(v)) ? Number(v) : DEFAULT_REMIND_MINUTES;
+    },
+    setMinutes: (m) => users.setSetting('remind_minutes', m === null ? 'off' : String(m)),
+  };
+
+  return { db, users, feeds, sources, notes, own, subscriptions, push, exportAll, restoreAll };
 }

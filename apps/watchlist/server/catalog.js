@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import * as store from './db.js';
 import { refreshedStatus } from './progress.js';
-import { countries, fetchImage, movieDetails, seasonEpisodes, tvDetails, watchProviders } from './tmdb.js';
+import { countries, fetchImage, movieCollection, movieDetails, seasonEpisodes, tvDetails, watchProviders } from './tmdb.js';
 
 // --- posters ---
 
@@ -79,8 +79,9 @@ export async function addSeries(tmdbId, fields = {}, { createdAt = null } = {}) 
   return id;
 }
 
+// The specials (season 0) come along when the series says so (series.specials)
 export async function refreshSeries(s) {
-  const { series, episodes } = await tvDetails(s.tmdb_id);
+  const { series, episodes } = await tvDetails(s.tmdb_id, { specials: Boolean(s.specials) });
   if (!KINDS.series.get(s.id)) return; // deleted while TMDB answered
   const t = store.now();
   store.updateSeries(s.id, { ...series, providers_at: t, refreshed_at: t, overviews_at: t }, { touch: false });
@@ -131,6 +132,26 @@ export async function fillMissingCountries() {
     }
   }
   if (filled) console.log(`Looked up the countries of ${filled} titles on TMDB`);
+}
+
+// --- collections of films added before Watchlist kept them (once, in the background) ---
+
+export async function fillMissingCollections() {
+  let filled = 0;
+  for (const film of store.filmsWithoutCollection()) {
+    try {
+      store.updateFilm(film.id, await movieCollection(film.tmdb_id), { touch: false });
+      filled++;
+    } catch (err) {
+      // As for the countries: gone from TMDB means none; anything else stops until the next start
+      if (err.code === 'not_found') store.updateFilm(film.id, { collection_id: 0 }, { touch: false });
+      else {
+        console.warn(`Collection of "${film.title}": ${err.message}`);
+        break;
+      }
+    }
+  }
+  if (filled) console.log(`Looked up the collections of ${filled} films on TMDB`);
 }
 
 // --- the daily refresh of shows that may still get episodes ---

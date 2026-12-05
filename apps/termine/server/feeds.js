@@ -73,7 +73,7 @@ export async function fetchIcs(url, { etag, lastModified, fetch = globalThis.fet
 }
 
 // store: openDatabase()'s feeds
-export function createFeeds(store, { fetch, log = console } = {}) {
+export function createFeeds(store, { fetch, log = console, onChanged } = {}) {
   const parsed = new Map(); // id → { fetched_at, cal }
 
   // The calendar of a feed, parsed once per copy
@@ -97,7 +97,10 @@ export function createFeeds(store, { fetch, log = console } = {}) {
     try {
       const got = await fetchIcs(feed.url, { etag: feed.etag, lastModified: feed.last_modified, fetch });
       if (got.unchanged) store.unchanged(id);
-      else store.saveCopy(id, got);
+      else {
+        store.saveCopy(id, got);
+        onChanged?.();
+      }
     } catch (err) {
       if (!(err instanceof FeedError)) throw err;
       log.warn(`Calendar "${feed.name}": ${err.code}`);
@@ -124,6 +127,7 @@ export function createFeeds(store, { fetch, log = console } = {}) {
   }
 
   const forget = (id) => parsed.delete(id);
+  const forgetAll = () => parsed.clear();
 
-  return { calendarOf, refresh, refreshAll, start, forget };
+  return { calendarOf, refresh, refreshAll, start, forget, forgetAll };
 }

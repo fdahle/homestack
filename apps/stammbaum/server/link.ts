@@ -12,7 +12,7 @@ import { anniversaryIn, isStandIn, OLDEST, parseDate, today as todayParts, type 
  * The link API for the other homestack apps, server to server, as the kit's
  * kit/server/links.js has it for the others: over the shared Docker network,
  * never through nginx or Authelia, so it comes before the proxy's checks and the
- * token is the key. LINK_TOKEN holds one token per app that may ask (Start's and
+ * token is the key. LINK_TOKEN holds one token per app that may ask (Start's, Fernweh's and
  * Termine's STAMMBAUM_LINK_TOKEN), separated by spaces; without it, the token
  * derived from HOMESTACK_LINK_SECRET. With neither, the routes aren't there (404);
  * a missing or wrong token gets a 401. There is one family, so `?user=` is ignored.
@@ -28,6 +28,12 @@ import { anniversaryIn, isStandIn, OLDEST, parseDate, today as todayParts, type 
  *   → { events: [{ id, title, date, kind: 'birthday' | 'anniversary', age?, years?, partnership?, detail, path }] }
  *   Birthdays (age: the one they turn) and anniversaries (years: how many; partnership:
  *   'married' or 'together'; title: the couple), as for Start; detail is empty.
+ *
+ *   GET /api/link/places   (Fernweh, relatives on its map)
+ *   → { people: [{ id, name, place, years, path }] }
+ *   Everyone with a place: where they live — or lived — if the file says, else where they were
+ *   born. years: `1920–1990`, `*1985`, `†1990` or ''. Nothing else of them: no dates beyond
+ *   the years, no notes, no photos.
  *
  *   GET /api/link/search?q=<text>   (Start's search across the apps; 2 to 100 characters)
  *   → { hits: [{ id, title, detail, path, image? }], more }
@@ -158,6 +164,24 @@ export function searchPeople(family: Family, rawQuery: string | null, thumbs: Se
   return { hits, more: Math.max(0, found.length - hits.length) };
 }
 
+/** Fernweh's map: everyone with a place, and the years they lived. */
+export function placesOf(family: Family) {
+  const people = family.people().filter((person) => !isStandIn(person) && !person.stub && (person.lives || person.birthplace));
+  return {
+    people: people.map((person) => {
+      const born = parseDate(person.born)?.y;
+      const died = parseDate(person.died)?.y;
+      return {
+        id: person.id,
+        name: person.name,
+        place: (person.lives || person.birthplace)!,
+        years: born && died ? `${born}–${died}` : born ? `*${born}` : died ? `†${died}` : '',
+        path: personPath(person.id),
+      };
+    }),
+  };
+}
+
 /**
  * The handler: answers /api/link/… and returns true, or returns false for anything else.
  * Call it before the proxy's checks.
@@ -198,6 +222,8 @@ export function linkApi(options: LinkOptions) {
           const { from, to } = range(url.searchParams);
           return { events: between(await family(), from, to) };
         }
+        case '/api/link/places':
+          return placesOf(await family());
         case '/api/link/search':
           return searchPeople(await family(), url.searchParams.get('q'), await thumbs());
         default:

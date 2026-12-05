@@ -4,8 +4,8 @@
   <div v-if="route.meta.requiresAuth && authStore.sessionExpired" class="app-banner" role="alert">
     {{ t('app.expired') }} <a href="/login" target="_blank" rel="noopener">{{ t('app.expiredLink') }}</a>{{ t('app.expiredAfter') }}
   </div>
-  <div v-else-if="route.meta.requiresAuth && authStore.offline" class="app-banner" role="status">
-    {{ t('app.offline') }}
+  <div v-else-if="route.meta.requiresAuth && (authStore.offline || offlineCopy)" class="app-banner" role="status">
+    {{ offlineCopy ? t('app.offlineCopy') : t('app.offline') }}
   </div>
 </template>
 
@@ -13,6 +13,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { useAuthStore } from './stores/auth.js'
+import { offlineCopy } from './api.js'
 import { t } from './i18n.js'
 
 const authStore = useAuthStore()
@@ -116,4 +117,9 @@ label {
   text-align: center;
 }
 .app-banner a { color: inherit; font-weight: 700; }
+
+/* Relatives from Stammbaum on the map (composables/useFamilyLayer.js) */
+.family-popup ul { margin: 4px 0; padding-left: 16px; }
+.family-popup li { margin: 2px 0; }
+.family-popup .family-years, .family-popup small { color: var(--text-2); }
 </style>

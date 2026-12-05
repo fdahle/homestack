@@ -57,5 +57,68 @@ test('a broken backup changes nothing', () => {
   assert.throws(() => store.restoreMarks({ app: 'stapel', items: [{ ...item, rating: 9 }] }), { code: 'bad_backup', detail: 'items 1: rating' });
   assert.throws(() => store.restoreMarks({ app: 'stapel', items: [item, { ...item, series: '' }] }), { detail: 'items 2: series' });
   assert.throws(() => store.restoreMarks({ app: 'stapel', items: [{ ...item, owned_at: 'gestern' }] }), { detail: 'items 1: owned_at' });
+  assert.throws(() => store.restoreMarks({ app: 'stapel', series: [{ name: 'Bad', cv_state: 'bogus' }], items: [] }), { code: 'bad_backup', detail: 'series 1: cv_state' });
   assert.deepEqual(exported().items, before.items);
+});
+
+test('full backup preserves paused series, barcodes, Comic Vine links, and unmarked collected series', () => {
+  const fullExport = () => JSON.parse(JSON.stringify({ app: 'stapel', exportedAt: store.now(), series: store.exportSeries(), items: store.exportRows() }));
+
+  const sId = store.seriesByGcd(500).id;
+  store.setPaused(sId, true);
+  store.setCvVolume(sId, { volumeId: 99123, name: 'LTB CV', state: 'manual' });
+  const first = issue(sId, '1');
+  store.updateIssueInfo(first.id, { barcode: '4190123456789' });
+
+  // Collected series with zero marked issues, plus metadata fields
+  const unmarked = store.upsertSeries({
+    gcd_id: 777,
+    name: 'Unmarkierte Serie',
+    year_began: 2010,
+    year_ended: 2020,
+    publisher_gcd_id: 42,
+    publisher_name: 'Splitter',
+    language: 'de',
+    country: 'de',
+    format: 'Hardcover',
+    notes: 'Noch kein Heft markiert',
+  });
+  store.setCollected(unmarked, true);
+  store.setCvVolume(unmarked, { volumeId: 88456, name: 'Unmarkierte CV', state: 'auto' });
+
+  const backup = fullExport();
+  assert.equal(backup.series.length, 3);
+  assert.equal(backup.items.find((i) => i.gcd_issue_id === 5001).barcode, '4190123456789');
+
+  // Wipe and restore from scratch
+  for (const s of store.listCollection()) store.deleteSeries(s.id);
+  assert.equal(store.listCollection().length, 0);
+
+  store.restoreMarks(backup);
+
+  const restoredLtb = store.seriesByGcd(500);
+  assert.equal(restoredLtb.paused, 1);
+  assert.equal(restoredLtb.cv_volume_id, 99123);
+  assert.equal(restoredLtb.cv_volume_name, 'LTB CV');
+  assert.equal(restoredLtb.cv_state, 'manual');
+  assert.equal(issue(restoredLtb.id, '1').barcode, '4190123456789');
+
+  const restoredUnmarked = store.seriesByGcd(777);
+  assert.ok(restoredUnmarked, 'unmarked collected series is restored');
+  assert.ok(restoredUnmarked.collected_at, 'stays in collection');
+  assert.equal(restoredUnmarked.year_ended, 2020);
+  assert.equal(restoredUnmarked.publisher_gcd_id, 42);
+  assert.equal(restoredUnmarked.country, 'de');
+  assert.equal(restoredUnmarked.format, 'Hardcover');
+  assert.equal(restoredUnmarked.notes, 'Noch kein Heft markiert');
+  assert.equal(restoredUnmarked.cv_volume_id, 88456);
+  assert.equal(restoredUnmarked.cv_state, 'auto');
+
+  assert.deepEqual(fullExport().series, backup.series);
+  assert.deepEqual(fullExport().items, backup.items);
+
+  // Restoring over an existing DB resets paused when backup has paused: false
+  const unpausedBackup = { ...backup, series: backup.series.map((s) => ({ ...s, paused: false })) };
+  store.restoreMarks(unpausedBackup);
+  assert.equal(store.seriesByGcd(500).paused, 0);
 });

@@ -336,11 +336,12 @@ const int = (v, key, min, max) => {
   if (!Number.isInteger(v) || v < min || v > max) throw new BadRequest(`bad_${key}`);
   return v;
 };
-// Any number from min to max (or null), to one decimal
-const num = (v, key, min, max) => {
+// Any number from min to max (or null), to `digits` decimals
+const num = (v, key, min, max, digits = 1) => {
   if (v === null) return null;
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new BadRequest(`bad_${key}`);
-  return Math.round(v * 10) / 10;
+  const f = 10 ** digits;
+  return Math.round(v * f) / f;
 };
 const id = (v, key) => {
   if (v !== null && !UUID.test(String(v))) throw new BadRequest(`bad_${key}`);
@@ -429,7 +430,7 @@ function cleanSets(sets) {
     return {
       exercise: text(s.exercise ?? '', 'sets', 80),
       reps: int(s.reps ?? null, 'sets', 0, 10_000),
-      weight: num(s.weight ?? null, 'sets', 0, 2000),
+      weight: num(s.weight ?? null, 'sets', 0, 2000, 2),
     };
   });
 }

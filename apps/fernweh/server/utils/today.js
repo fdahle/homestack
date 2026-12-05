@@ -15,24 +15,45 @@
 //   address (detail: the address, or the country), no case, accents or umlauts (utils/search.js),
 //   at most 6; more counts the rest. Deleted places are in deleted_markers, so never found.
 
+import { normDate } from '../../shared/dates.js'
 import { search } from './search.js'
 
 const DAY = 86_400_000
 const shift = (iso, days) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * DAY).toISOString().slice(0, 10)
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+// Trip dates may be a year ('2026') or month ('2026-05') as well as 'YYYY-MM-DD': pad start to the
+// first day and end to the last day before comparing against 'YYYY-MM-DD' windows or sending to
+// Start and Termine (which format ISO calendar days).
+function matchingTrips(db, from, to, { byName = false, limit = 100 } = {}) {
+  const countPlaces = db.prepare('SELECT COUNT(*) AS places FROM marker_collections WHERE collection_id = ?')
+  return db.prepare("SELECT id, name, start_date, end_date, color FROM collections WHERE start_date IS NOT NULL AND start_date != ''").all()
+    .map((c) => ({
+      ...c,
+      start_date: normDate(c.start_date, false),
+      end_date: normDate(c.end_date || c.start_date, true),
+    }))
+    .filter((c) => c.start_date <= to && c.end_date >= from)
+    .sort((a, b) => cmp(a.start_date, b.start_date) || (byName ? cmp(a.name, b.name) : 0) || a.id - b.id)
+    .slice(0, limit)
+    .map((c) => ({ ...c, places: countPlaces.get(c.id).places }))
+}
+
+function matchingPlanned(db, from, to, { byLabel = false, limit = 300 } = {}) {
+  return db.prepare(`
+    SELECT id, label, planned_at, address FROM markers
+    WHERE planned_at IS NOT NULL AND planned_at != '' AND (visited_at IS NULL OR visited_at = '')`).all()
+    .map((m) => ({ ...m, planned_at: normDate(m.planned_at, false) }))
+    .filter((m) => m.planned_at >= from && m.planned_at <= to)
+    .sort((a, b) => cmp(a.planned_at, b.planned_at) || (byLabel ? cmp(a.label || '', b.label || '') : 0) || a.id - b.id)
+    .slice(0, limit)
+}
 
 export function startToday(db, today) {
-  const trips = db.prepare(`
-    SELECT c.id, c.name, c.start_date, COALESCE(c.end_date, c.start_date) AS end_date, c.color,
-      (SELECT COUNT(*) FROM marker_collections mc WHERE mc.collection_id = c.id) AS places
-    FROM collections c
-    WHERE c.start_date IS NOT NULL AND c.start_date <= ? AND COALESCE(c.end_date, c.start_date) >= ?
-    ORDER BY c.start_date, c.name LIMIT 4`).all(shift(today, 60), today)
-  const planned = db.prepare(`
-    SELECT id, label, planned_at, address FROM markers
-    WHERE planned_at IS NOT NULL AND planned_at >= ? AND planned_at <= ? AND (visited_at IS NULL OR visited_at = '')
-    ORDER BY planned_at, label LIMIT 6`).all(shift(today, -7), shift(today, 30))
+  const trips = matchingTrips(db, today, shift(today, 60), { byName: true, limit: 4 })
+  const planned = matchingPlanned(db, shift(today, -7), shift(today, 30), { byLabel: true, limit: 6 })
   return {
-    trips: trips.map((c) => ({ ...c, path: `/?collection=${c.id}` })),
+    trips: trips.map(({ id, name, start_date, end_date, color, places }) => ({ id, name, start_date, end_date, color, places, path: `/?collection=${id}` })),
     planned: planned.map((m) => ({ ...m, label: m.label || '', address: m.address || '', path: `/?marker=${m.id}` })),
   }
 }
@@ -40,15 +61,8 @@ export function startToday(db, today) {
 // For Termine (GET /api/link/calendar?from=…&to=…): trips that overlap the range (date: the first
 // day, end_date: the last) and places planned in it, the same few fields as above
 export function calendarBetween(db, from, to) {
-  const trips = db.prepare(`
-    SELECT id, name, start_date, COALESCE(end_date, start_date) AS end_date,
-      (SELECT COUNT(*) FROM marker_collections mc WHERE mc.collection_id = collections.id) AS places
-    FROM collections WHERE start_date IS NOT NULL AND start_date <= ? AND COALESCE(end_date, start_date) >= ?
-    ORDER BY start_date LIMIT 100`).all(to, from)
-  const planned = db.prepare(`
-    SELECT id, label, planned_at, address FROM markers
-    WHERE planned_at >= ? AND planned_at <= ? AND (visited_at IS NULL OR visited_at = '')
-    ORDER BY planned_at LIMIT 300`).all(from, to)
+  const trips = matchingTrips(db, from, to, { limit: 100 })
+  const planned = matchingPlanned(db, from, to, { limit: 300 })
   return {
     events: [
       ...trips.map((c) => ({ id: `c${c.id}`, title: c.name, date: c.start_date, end_date: c.end_date, time: null, detail: '', places: c.places, kind: 'trip', path: `/?collection=${c.id}` })),

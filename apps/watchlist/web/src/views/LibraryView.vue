@@ -3,7 +3,10 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { byDailyRandom, byTitle, compareText, countBy, countryName, errorText, fade, isDone, itemChange, PATHS, rememberedRef, STATUS_ICONS, STATUSES, useShortcut } from '../util.js';
+import {
+  byDailyRandom, byTitle, compareText, countBy, countryName, errorText, fade, fold, isDone, itemChange, onMyServices, PATHS, rememberedRef, serverSettings, STATUS_ICONS, STATUSES,
+  useShortcut,
+} from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -26,32 +29,39 @@ const genre = ref(String(route.query.genre || ''));
 const country = ref(String(route.query.country || ''));
 const sort = rememberedRef(`watchlist.sort.${props.mode}`, 'recent', { allowed: SORT_KEYS, initial: route.query.sort && String(route.query.sort) });
 const q = ref(String(route.query.q || ''));
+// Only what's on your streaming services (settings), with a subscription or for free
+const mine = ref(route.query.mine === '1');
+const myProviders = ref([]);
 
-// Genre and country sit behind the filter button; open when one of them is set
-const filterCount = computed(() => [genre.value, country.value].filter(Boolean).length);
+// Genre, country and your services sit behind the filter button; open when one of them is set
+const filterCount = computed(() => [genre.value, country.value, mine.value].filter(Boolean).length);
 const showFilters = ref(filterCount.value > 0);
 
-watch([status, genre, country, sort, q], () => {
+watch([status, genre, country, mine, sort, q], () => {
   if (route.matched.length > 1) return;
   const query = {};
   if (status.value !== 'all') query.status = status.value;
   if (genre.value) query.genre = genre.value;
   if (country.value) query.country = country.value;
+  if (mine.value) query.mine = '1';
   if (sort.value !== 'recent') query.sort = sort.value;
   if (q.value.trim()) query.q = q.value.trim();
   router.replace({ query });
 });
 
-// Links like ?genre=… from the stats, while the list is already open
+// Links like ?genre=… from the stats or a title's page (?q=a name), while the list is already open
 watch(() => route.query, (query) => {
   if (route.matched.length > 1) return;
   if (query.genre !== undefined) genre.value = String(query.genre);
   if (query.country !== undefined) country.value = String(query.country);
   if (query.status !== undefined) status.value = String(query.status);
+  // (not while typing: the address has the text trimmed, the box keeps its space)
+  if (query.q !== undefined && String(query.q) !== q.value.trim()) q.value = String(query.q);
   if (query.genre || query.country) showFilters.value = true;
 });
 
 onMounted(async () => {
+  serverSettings().then((settings) => (myProviders.value = settings.myProviders || [])).catch(() => {});
   try {
     const data = await api(isSeries.value ? '/series' : '/films');
     items.value = isSeries.value ? data.series : data.films;
@@ -83,7 +93,7 @@ const genres = computed(() => countBy(items.value || [], (x) => x.genres).map(([
 const countries = computed(() => countBy(items.value || [], (x) => x.countries)
   .map(([code]) => ({ code, name: countryName(code) }))
   .sort((a, b) => compareText(a.name, b.name)));
-const canFilter = computed(() => genres.value.length > 1 || countries.value.length > 1);
+const canFilter = computed(() => genres.value.length > 1 || countries.value.length > 1 || myProviders.value.length > 0 || mine.value);
 
 const released = (x) => x.release_date || x.first_air_date || '';
 const SORTS = computed(() => ({
@@ -98,14 +108,17 @@ const SORTS = computed(() => ({
   random: byDailyRandom((x) => x.id),
 }));
 
+// The search ignores case, accents and umlauts ("muller" finds "Müller")
+const people = (x) => [...(x.recommended_by || []), ...(x.watched_with || [])].map((p) => p.name);
 const shown = computed(() => {
-  const needle = q.value.trim().toLowerCase();
+  const needle = fold(q.value.trim());
   return (items.value || [])
     .filter((x) => status.value === 'all' || x.status === status.value)
     .filter((x) => !genre.value || x.genres.includes(genre.value))
     .filter((x) => !country.value || x.countries.includes(country.value))
-    .filter((x) => !needle || [x.title, x.original_title, x.director, x.creators, ...(x.cast_names || []), ...x.countries.map(countryName)]
-      .some((s) => s?.toLowerCase().includes(needle)))
+    .filter((x) => !mine.value || onMyServices(x, myProviders.value))
+    .filter((x) => !needle || [x.title, x.original_title, x.director, x.creators, x.collection_name, ...(x.cast_names || []), ...x.countries.map(countryName), ...people(x)]
+      .some((s) => s && fold(s).includes(needle)))
     .sort(SORTS.value[sort.value] || SORTS.value.recent);
 });
 
@@ -117,6 +130,7 @@ const selected = (x) => String(x.id) === route.params.id;
 function clearFilters() {
   genre.value = '';
   country.value = '';
+  mine.value = false;
 }
 
 function resetFilters() {
@@ -181,6 +195,9 @@ function resetFilters() {
             <option value="">{{ t('library.allCountries') }}</option>
             <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }}</option>
           </select>
+          <label v-if="myProviders.length || mine" class="check-label mine-filter">
+            <input v-model="mine" type="checkbox" />{{ t('library.mine') }}
+          </label>
           <button v-if="filterCount" class="link-btn small" @click="clearFilters"><Icon name="close" />{{ t('library.reset') }}</button>
         </div>
         <div class="chips" role="group" :aria-label="t('library.status')">

@@ -5,7 +5,6 @@
 // which TreeView.vue puts on screen.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { lang, t, warningText } from '../i18n';
-import { loadApps } from '@source';
 import { session } from '../kit/api.js';
 import { lang as kitLang } from '../kit/i18n.js';
 import HeaderCorner from '../kit/components/HeaderCorner.vue';
@@ -19,8 +18,10 @@ import SourceView from '../views/SourceView.vue';
 import RelationView from '../views/RelationView.vue';
 import PersonView from '../views/PersonView.vue';
 import TreeView from '../views/TreeView.vue';
+import HistoryView from '../views/HistoryView.vue';
+import PeopleView from '../views/PeopleView.vue';
 import SIcon from './SIcon.vue';
-import { dismissWarnings, familyTitle, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
+import { askLinks, dismissWarnings, familyTitle, links, parseRoute, show, shownWarnings, state, toast, welcome } from './store';
 
 const words = computed(() => (state.version, t()));
 const title = computed(() => (state.version, familyTitle()));
@@ -29,6 +30,7 @@ const kind = computed(() => route.value?.kind ?? 'tree');
 
 const TABS = [
   { kind: 'tree', href: '#/', icon: 'tree', label: () => words.value.navTree },
+  { kind: 'people', href: '#/people', icon: 'person', label: () => words.value.navPeople },
   { kind: 'dates', href: '#/dates', icon: 'cake', label: () => words.value.dates },
   { kind: 'stats', href: '#/stats', icon: 'chart', label: () => words.value.navStats },
 ] as const;
@@ -98,15 +100,35 @@ function afterSheet(): void {
 
 // The app switcher at the top right (kit HeaderCorner) lists the other homestack apps the server
 // knows of, and speaks the app's language.
-void loadApps().then((apps) => ((session as { user: unknown }).user = { apps }));
+// The same list gives Fernweh's address for the map links on places (store.ts, mapLink).
+askLinks();
+watch(() => links.apps, (apps) => ((session as { user: unknown }).user = { apps }));
 watch(() => (state.version, lang()), (value) => (kitLang.value = value), { immediate: true });
+
+// "/" goes to the search, as on most sites — unless one is typing somewhere, or a sheet is open.
+function searchKey(event: KeyboardEvent): void {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('dialog[open]')) return;
+  // On a computer the field is in the bar across the top; on a phone the search icon opens it.
+  const field = [...document.querySelectorAll<HTMLInputElement>('.search-input')].find((input) => input.offsetParent !== null);
+  const toggle = [...document.querySelectorAll<HTMLButtonElement>('.search-toggle')].find((button) => button.offsetParent !== null);
+  if (!field && !toggle) return;
+  event.preventDefault();
+  if (field) field.focus();
+  else toggle?.click();
+}
 
 onMounted(() => {
   document.addEventListener('close', afterSheet, true);
+  document.addEventListener('keydown', searchKey);
   welcome();
   render();
 });
-onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
+onBeforeUnmount(() => {
+  document.removeEventListener('close', afterSheet, true);
+  document.removeEventListener('keydown', searchKey);
+});
 </script>
 
 <template>
@@ -129,12 +151,14 @@ onBeforeUnmount(() => document.removeEventListener('close', afterSheet, true));
     </nav>
 
     <div class="app-shell">
-      <AppBar class="phone-only" :back="!['tree', 'dates', 'stats'].includes(kind)" :settings-open="kind === 'settings'" />
+      <AppBar class="phone-only" :back="!['tree', 'dates', 'stats', 'people'].includes(kind)" :settings-open="kind === 'settings'" />
       <main v-show="kind !== 'settings'" id="view" ref="view" class="view" @focusin="rememberFocus">
         <DatesView v-if="kind === 'dates'" :key="state.hash" />
         <StatsView v-else-if="kind === 'stats'" :key="state.hash" />
         <MissingView v-else-if="kind === 'missing'" :key="state.hash" />
         <SourceView v-else-if="kind === 'file'" :key="state.hash" />
+        <HistoryView v-else-if="kind === 'history'" :key="state.hash" />
+        <PeopleView v-else-if="route?.kind === 'people'" :key="state.hash" :filter="route.filter" />
         <RelationView v-else-if="route?.kind === 'relation'" :key="state.hash" :a="route.a" :b="route.b" />
         <PersonView v-else-if="route?.kind === 'person'" :key="state.hash" :person="route.person" />
         <TreeView v-else-if="route && kind !== 'settings'" :key="state.hash" />

@@ -21,8 +21,12 @@ db.exec(`
   -- poster_source: 'tmdb' (downloaded) or 'photo' (your own, never replaced).
   -- providers: where to stream it in the chosen country (JSON, from TMDB/JustWatch), as of providers_at.
   -- rating: 1–10, shown as half stars.
+  -- recommended_by, watched_with: JSON [{ id, name }], people from People; the name is kept so
+  -- it still shows without People.
 
   -- status: watchlist, watched, dropped. runtime in minutes.
+  -- collection_id, collection_name: the series of films it belongs to on TMDB ("Harry Potter");
+  -- 0 = none, NULL = not looked up yet (films added before Watchlist kept it, see catalog.js).
   CREATE TABLE IF NOT EXISTS films (
     id INTEGER PRIMARY KEY,
     tmdb_id INTEGER UNIQUE,
@@ -44,6 +48,10 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'watchlist',
     rating INTEGER,
     notes TEXT,
+    collection_id INTEGER,
+    collection_name TEXT,
+    recommended_by TEXT NOT NULL DEFAULT '[]',
+    watched_with TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -69,6 +77,8 @@ db.exec(`
   -- (it counts up when you ask for another episode, see progress.js).
   -- spoilers: 1 = blur the descriptions of episodes you haven't seen, 0 = show them,
   -- NULL = as the general setting says (hide_spoilers in settings).
+  -- specials: 1 = TMDB's specials (season 0) are fetched too; they never count towards progress.
+  -- rewatch: 0 the first time through; from 1 on, which time you watch it again (see startRewatch).
   CREATE TABLE IF NOT EXISTS series (
     id INTEGER PRIMARY KEY,
     tmdb_id INTEGER UNIQUE,
@@ -99,6 +109,10 @@ db.exec(`
     overviews_at TEXT,
     shuffle INTEGER NOT NULL DEFAULT 0,
     spoilers INTEGER,
+    specials INTEGER NOT NULL DEFAULT 0,
+    rewatch INTEGER NOT NULL DEFAULT 0,
+    recommended_by TEXT NOT NULL DEFAULT '[]',
+    watched_with TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -120,6 +134,18 @@ db.exec(`
     watched_on TEXT,
     UNIQUE (series_id, season, number)
   );
+
+  -- Episodes seen on an earlier time through a series (run 0 the first time, 1 the first rewatch, …),
+  -- kept when you start watching it again so the stats still count them. watched_on as in episodes.
+  CREATE TABLE IF NOT EXISTS past_watches (
+    id INTEGER PRIMARY KEY,
+    series_id INTEGER NOT NULL REFERENCES series (id) ON DELETE CASCADE,
+    run INTEGER NOT NULL,
+    season INTEGER NOT NULL,
+    number INTEGER NOT NULL,
+    watched_on TEXT
+  );
+  CREATE INDEX IF NOT EXISTS past_watches_series ON past_watches (series_id);
 `);
 
 // Columns added after the first version
@@ -129,6 +155,12 @@ for (const name of ['films', 'series']) {
   if (name === 'series' && !columns.includes('shuffle')) db.exec('ALTER TABLE series ADD COLUMN shuffle INTEGER NOT NULL DEFAULT 0');
   if (name === 'series' && !columns.includes('overviews_at')) db.exec('ALTER TABLE series ADD COLUMN overviews_at TEXT');
   if (name === 'series' && !columns.includes('spoilers')) db.exec('ALTER TABLE series ADD COLUMN spoilers INTEGER');
+  if (name === 'series' && !columns.includes('specials')) db.exec('ALTER TABLE series ADD COLUMN specials INTEGER NOT NULL DEFAULT 0');
+  if (name === 'series' && !columns.includes('rewatch')) db.exec('ALTER TABLE series ADD COLUMN rewatch INTEGER NOT NULL DEFAULT 0');
+  if (name === 'films' && !columns.includes('collection_id')) db.exec('ALTER TABLE films ADD COLUMN collection_id INTEGER; ALTER TABLE films ADD COLUMN collection_name TEXT');
+  for (const column of ['recommended_by', 'watched_with']) {
+    if (!columns.includes(column)) db.exec(`ALTER TABLE ${name} ADD COLUMN ${column} TEXT NOT NULL DEFAULT '[]'`);
+  }
 }
 if (!db.prepare('PRAGMA table_info(episodes)').all().some((c) => c.name === 'overview')) db.exec('ALTER TABLE episodes ADD COLUMN overview TEXT');
 
@@ -198,10 +230,11 @@ function table(name, columns, jsonColumns) {
 
 // --- films ---
 
-const FILM_JSON = ['genres', 'cast_names', 'countries', 'providers'];
+const FILM_JSON = ['genres', 'cast_names', 'countries', 'providers', 'recommended_by', 'watched_with'];
 const films = table('films', [
   'tmdb_id', 'title', 'original_title', 'tagline', 'overview', 'release_date', 'runtime', 'genres', 'director', 'cast_names',
   'countries', 'tmdb_poster', 'poster_file', 'poster_source', 'providers', 'providers_at', 'status', 'rating', 'notes',
+  'collection_id', 'collection_name', 'recommended_by', 'watched_with',
 ], FILM_JSON);
 
 export const insertFilm = films.insert;
@@ -210,15 +243,55 @@ export const deleteFilm = films.remove;
 export const filmByTmdbId = films.byTmdbId;
 export const filmIdsByTmdbId = films.idsByTmdbId;
 
+// The streaming services a title is on with a subscription or for free (their names), from the
+// offers kept with it: for "my streaming services" (settings) in the library and the picker
+const STREAM_KINDS = ['flatrate', 'free'];
+export function streamProviders(providers) {
+  if (!providers) return [];
+  const parsed = typeof providers === 'string' ? JSON.parse(providers) : providers;
+  const names = new Set();
+  for (const kind of STREAM_KINDS) {
+    for (const p of parsed?.[kind] || []) if (p?.name) names.add(p.name);
+  }
+  return [...names];
+}
+
+// Every streaming service any title is on (subscription or free), the most common first:
+// what "my streaming services" in the settings offers. → [{ name, logo, count }]
+export function listProviders() {
+  const byName = new Map();
+  const rows = [
+    ...db.prepare('SELECT providers FROM films WHERE providers IS NOT NULL').all(),
+    ...db.prepare('SELECT providers FROM series WHERE providers IS NOT NULL').all(),
+  ];
+  for (const r of rows) {
+    const parsed = JSON.parse(r.providers);
+    const seen = new Set();
+    for (const kind of STREAM_KINDS) {
+      for (const p of parsed?.[kind] || []) {
+        if (!p?.name || seen.has(p.name)) continue;
+        seen.add(p.name);
+        const known = byName.get(p.name);
+        if (known) {
+          known.count += 1;
+          known.logo ||= p.logo || null;
+        } else byName.set(p.name, { name: p.name, logo: p.logo || null, count: 1 });
+      }
+    }
+  }
+  return [...byName.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
 // The list leaves out the long texts; watch_dates are for the stats
 export const listFilms = () => db.prepare(`
   SELECT f.id, f.tmdb_id, f.title, f.original_title, f.release_date, f.runtime, f.genres, f.director, f.cast_names,
-    f.countries, f.poster_file, f.status, f.rating, f.created_at, f.updated_at,
+    f.countries, f.poster_file, f.providers, f.status, f.rating, f.collection_id, f.collection_name, f.recommended_by, f.watched_with,
+    f.created_at, f.updated_at,
     (SELECT COUNT(*) FROM film_watches w WHERE w.film_id = f.id) AS watch_count,
     (SELECT MAX(watched_on) FROM film_watches w WHERE w.film_id = f.id) AS last_watched,
     (SELECT json_group_array(watched_on) FROM film_watches w WHERE w.film_id = f.id AND watched_on IS NOT NULL) AS watch_dates
   FROM films f ORDER BY f.title COLLATE NOCASE`).all()
-  .map((r) => ({ ...films.fromRow({ ...r, providers: null }), watch_dates: JSON.parse(r.watch_dates || '[]') }));
+  .map((r) => ({ ...films.fromRow({ ...r, providers: null }), stream_providers: streamProviders(r.providers), watch_dates: JSON.parse(r.watch_dates || '[]') }));
 
 // Undated watches first (they are the oldest, as a rule), then by date
 export const watchesOf = (filmId) => db.prepare(`SELECT id, watched_on, created_at FROM film_watches WHERE film_id = ?
@@ -228,7 +301,17 @@ export function getFilm(id) {
   const film = films.fromRow(db.prepare('SELECT * FROM films WHERE id = ?').get(id));
   if (!film) return film;
   const watches = watchesOf(id);
-  return { ...film, watches, watch_count: watches.length, last_watched: watches.map((w) => w.watched_on).filter(Boolean).sort().pop() || null };
+  // The other films of its TMDB collection that are in the library, in the order they came out
+  const collection = film.collection_id ? db.prepare(`SELECT id, title, release_date, poster_file, status FROM films
+    WHERE collection_id = ? AND id != ? ORDER BY release_date IS NULL, release_date, title COLLATE NOCASE`).all(film.collection_id, id) : [];
+  return {
+    ...film,
+    collection_films: collection,
+    stream_providers: streamProviders(film.providers),
+    watches,
+    watch_count: watches.length,
+    last_watched: watches.map((w) => w.watched_on).filter(Boolean).sort().pop() || null,
+  };
 }
 
 export function addWatch(filmId, watchedOn) {
@@ -237,16 +320,27 @@ export function addWatch(filmId, watchedOn) {
 }
 export const updateWatch = (filmId, watchId, watchedOn) =>
   db.prepare('UPDATE film_watches SET watched_on = ? WHERE id = ? AND film_id = ?').run(watchedOn ?? null, watchId, filmId).changes > 0;
-export const deleteWatch = (filmId, watchId) => db.prepare('DELETE FROM film_watches WHERE id = ? AND film_id = ?').run(watchId, filmId).changes > 0;
+// Deleting the last watch of a watched film moves it back to the watchlist so it isn't counted as an undated watch
+export function deleteWatch(filmId, watchId) {
+  const deleted = db.prepare('DELETE FROM film_watches WHERE id = ? AND film_id = ?').run(watchId, filmId).changes > 0;
+  if (!deleted) return false;
+  const remaining = db.prepare('SELECT COUNT(*) AS n FROM film_watches WHERE film_id = ?').get(filmId).n;
+  if (remaining === 0) {
+    db.prepare("UPDATE films SET status = 'watchlist', updated_at = ? WHERE id = ? AND status = 'watched'").run(now(), filmId);
+  }
+  touchFilm(filmId);
+  return true;
+}
 export const touchFilm = (id) => db.prepare('UPDATE films SET updated_at = ? WHERE id = ?').run(now(), id);
 
 // --- series ---
 
-const SERIES_JSON = ['genres', 'networks', 'cast_names', 'countries', 'seasons', 'providers'];
+const SERIES_JSON = ['genres', 'networks', 'cast_names', 'countries', 'seasons', 'providers', 'recommended_by', 'watched_with'];
 const seriesTable = table('series', [
   'tmdb_id', 'title', 'original_title', 'tagline', 'overview', 'first_air_date', 'last_air_date', 'tmdb_status', 'genres', 'creators',
   'networks', 'cast_names', 'countries', 'episode_runtime', 'seasons', 'next_air_date', 'tmdb_poster', 'poster_file', 'poster_source',
-  'providers', 'providers_at', 'status', 'rating', 'notes', 'refreshed_at', 'overviews_at', 'shuffle', 'spoilers',
+  'providers', 'providers_at', 'status', 'rating', 'notes', 'refreshed_at', 'overviews_at', 'shuffle', 'spoilers', 'specials', 'rewatch',
+  'recommended_by', 'watched_with',
 ], SERIES_JSON);
 
 export const insertSeries = seriesTable.insert;
@@ -276,14 +370,39 @@ function allEpisodesBySeries() {
 }
 
 const LIST_SERIES = `SELECT id, tmdb_id, title, original_title, first_air_date, last_air_date, tmdb_status, genres, creators, networks,
-  cast_names, countries, episode_runtime, next_air_date, poster_file, status, rating, shuffle, created_at, updated_at FROM series ORDER BY title COLLATE NOCASE`;
+  cast_names, countries, episode_runtime, next_air_date, poster_file, providers, status, rating, shuffle, rewatch, recommended_by, watched_with,
+  created_at, updated_at FROM series ORDER BY title COLLATE NOCASE`;
 
 const withSummary = (s, episodes, today) => ({ ...s, ...summary(episodes, today, { manual: !s.tmdb_id, runtime: s.episode_runtime, random: shuffleSeed(s) }) });
 
-// The library: each series with its progress (no episode lists)
+// What earlier times through a series add to the stats: { series id → { episodes, minutes, years } },
+// the runtime of each episode as it is now (or the series' typical one)
+function pastBySeries() {
+  const out = new Map();
+  const rows = db.prepare(`SELECT p.series_id, p.watched_on, COALESCE(e.runtime, s.episode_runtime, 0) AS runtime FROM past_watches p
+    JOIN series s ON s.id = p.series_id
+    LEFT JOIN episodes e ON e.series_id = p.series_id AND e.season = p.season AND e.number = p.number`).all();
+  for (const r of rows) {
+    if (!out.has(r.series_id)) out.set(r.series_id, { episodes: 0, minutes: 0, years: {} });
+    const past = out.get(r.series_id);
+    past.episodes++;
+    past.minutes += r.runtime;
+    if (r.watched_on) past.years[r.watched_on.slice(0, 4)] = (past.years[r.watched_on.slice(0, 4)] || 0) + 1;
+  }
+  return out;
+}
+const noPast = { episodes: 0, minutes: 0, years: {} };
+
+// The library: each series with its progress (no episode lists); past: what earlier times
+// through it add to the stats
 export function listSeries(today) {
   const episodes = allEpisodesBySeries();
-  return db.prepare(LIST_SERIES).all().map((r) => withSummary(seriesTable.fromRow({ ...r, seasons: null, providers: null }), episodes.get(r.id) || [], today));
+  const past = pastBySeries();
+  return db.prepare(LIST_SERIES).all().map((r) => ({
+    ...withSummary(seriesTable.fromRow({ ...r, seasons: null, providers: null }), episodes.get(r.id) || [], today),
+    stream_providers: streamProviders(r.providers),
+    past: past.get(r.id) || noPast,
+  }));
 }
 
 // For the up next page: each series with its episodes
@@ -291,7 +410,11 @@ export function seriesWithEpisodes(today) {
   const episodes = allEpisodesBySeries();
   return db.prepare(LIST_SERIES).all().map((r) => {
     const eps = episodes.get(r.id) || [];
-    return { ...withSummary(seriesTable.fromRow({ ...r, seasons: null, providers: null }), eps, today), episodes: eps };
+    return {
+      ...withSummary(seriesTable.fromRow({ ...r, seasons: null, providers: null }), eps, today),
+      stream_providers: streamProviders(r.providers),
+      episodes: eps,
+    };
   });
 }
 
@@ -299,7 +422,30 @@ export function getSeries(id, today) {
   const s = seriesTable.fromRow(db.prepare('SELECT * FROM series WHERE id = ?').get(id));
   if (!s) return s;
   const episodes = episodesOf(id);
-  return { ...withSummary(s, episodes, today), episodes };
+  const past = db.prepare('SELECT COUNT(*) AS n FROM past_watches WHERE series_id = ?').get(id).n;
+  return { ...withSummary(s, episodes, today), stream_providers: streamProviders(s.providers), past_episodes: past, episodes };
+}
+
+// Watching a series again: the episodes seen so far are kept for the stats (past_watches, as
+// this time through), every episode is unseen again and the series is one you are watching.
+// Specials stay as they are. → how many episodes were put aside (0: none seen, nothing changed)
+export function startRewatch(seriesId) {
+  const show = db.prepare('SELECT rewatch FROM series WHERE id = ?').get(seriesId);
+  if (!show) return 0;
+  db.exec('BEGIN');
+  try {
+    const { changes } = db.prepare(`INSERT INTO past_watches (series_id, run, season, number, watched_on)
+      SELECT series_id, ?, season, number, watched_on FROM episodes WHERE series_id = ? AND season > 0 AND watched = 1`).run(show.rewatch, seriesId);
+    if (changes) {
+      db.prepare('UPDATE episodes SET watched = 0, watched_on = NULL WHERE series_id = ? AND season > 0').run(seriesId);
+      db.prepare("UPDATE series SET rewatch = rewatch + 1, status = 'watching', updated_at = ? WHERE id = ?").run(now(), seriesId);
+    }
+    db.exec('COMMIT');
+    return Number(changes);
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 // Takes TMDB's episode list: new episodes are added, known ones get their new names and
@@ -352,6 +498,10 @@ export function setWatched(seriesId, episodeIds, watched, watchedOn = null) {
   const args = watched ? [watchedOn, seriesId, ...episodeIds] : [seriesId, ...episodeIds];
   return Number(db.prepare(sql).run(...args).changes);
 }
+
+// Changes or clears the watch date of an episode already marked as watched
+export const updateEpisodeDate = (seriesId, episodeId, watchedOn) =>
+  db.prepare('UPDATE episodes SET watched_on = ? WHERE id = ? AND series_id = ? AND watched = 1').run(watchedOn ?? null, episodeId, seriesId).changes > 0;
 
 // Ticks episodes with a date each (imports): [{ id, on }]
 export function tickEpisodes(seriesId, ticks) {
@@ -422,6 +572,54 @@ export function linkToday(today, { days = 7, limit = 8 } = {}) {
   return items.slice(0, limit);
 }
 
+// --- Termine's calendar (GET /api/link/calendar) ---
+
+// Between `from` and `to` (days, both included): the unseen episodes of the shows you follow (as
+// for Start: watching, or paused or finished while still running) on the day they air, and the
+// films on your watchlist on the day they come out, where TMDB knows the day.
+// → { events: [{ id: 'ep-<episode id>' | 'film-<film id>', title, date, time: null, detail, kind, path }] }
+export function linkCalendar(from, to) {
+  const rows = db.prepare(`
+    SELECT e.id, e.series_id, e.season, e.number, e.name, e.air_date, s.title AS show_title, s.status, s.tmdb_status
+    FROM episodes e
+    JOIN series s ON s.id = e.series_id
+    WHERE e.season > 0 AND e.watched = 0 AND e.air_date >= ? AND e.air_date <= ?
+      AND s.status IN ('watching', 'paused', 'finished')
+    ORDER BY e.air_date, s.title COLLATE NOCASE, e.season, e.number
+    LIMIT 500
+  `).all(from, to);
+  const events = [];
+  for (const r of rows) {
+    if (r.status !== 'watching' && isEnded(r.tmdb_status)) continue;
+    const code = `S${r.season} E${r.number}`;
+    events.push({
+      id: `ep-${r.id}`,
+      title: r.show_title,
+      date: r.air_date,
+      time: null,
+      detail: r.name ? `${code} · ${r.name}` : code,
+      kind: 'episode',
+      path: `/serien/${r.series_id}`,
+    });
+  }
+  const films = db.prepare(`SELECT id, title, release_date, director FROM films
+    WHERE status = 'watchlist' AND length(release_date) = 10 AND release_date >= ? AND release_date <= ?
+    ORDER BY release_date, title COLLATE NOCASE LIMIT 200`).all(from, to);
+  for (const f of films) {
+    events.push({
+      id: `film-${f.id}`,
+      title: f.title,
+      date: f.release_date,
+      time: null,
+      detail: f.director ? `Film · ${f.director}` : 'Film',
+      kind: 'film',
+      path: `/filme/${f.id}`,
+    });
+  }
+  events.sort((a, b) => a.date.localeCompare(b.date));
+  return { events };
+}
+
 // --- for Start's search (GET /api/link/search) ---
 
 // Lower case, without accents and umlauts (Müller → muller, ß → ss), for matching
@@ -484,6 +682,9 @@ export const titlesWithoutCountries = () => [
   ...db.prepare('SELECT id, tmdb_id, title FROM series WHERE tmdb_id IS NOT NULL AND countries IS NULL').all().map((r) => ({ ...r, mode: 'series' })),
 ];
 
+// Films from TMDB whose collection hasn't been looked up yet (added before Watchlist kept it)
+export const filmsWithoutCollection = () => db.prepare('SELECT id, tmdb_id, title FROM films WHERE tmdb_id IS NOT NULL AND collection_id IS NULL').all();
+
 // The streaming country changed: every title's offers are for the old one. Without a date
 // they count as stale, so a title's page fetches new ones when it's opened.
 export function forgetProviders() {
@@ -502,6 +703,9 @@ export const exportAll = () => ({
     .map((s) => ({
       ...withoutFiles(s),
       watched: episodesOf(s.id).filter((e) => e.watched).sort(byEpisode).map((e) => ({ season: e.season, episode: e.number, on: e.watched_on })),
+      // Episodes seen on earlier times through it (see startRewatch)
+      past: db.prepare('SELECT run, season, number, watched_on FROM past_watches WHERE series_id = ? ORDER BY run, season, number').all(s.id)
+        .map((p) => ({ run: p.run, season: p.season, episode: p.number, on: p.watched_on })),
     })),
 });
 
@@ -538,7 +742,9 @@ export function restoreAll(data, { statuses, isPartialDate }) {
     const list = s.watched ?? [];
     const episode = (e) => e && Number.isSafeInteger(e.season) && e.season >= 0 && Number.isSafeInteger(e.episode) && e.episode >= 0 && (e.on == null || date(e.on));
     if (!Array.isArray(list) || !list.every(episode)) throw broken(`series ${i + 1}: watched`);
-    return list;
+    const past = s.past ?? [];
+    if (!Array.isArray(past) || !past.every((e) => episode(e) && Number.isSafeInteger(e.run) && e.run >= 0)) throw broken(`series ${i + 1}: past`);
+    return { list, past };
   });
   const result = restoring(db, () => {
     const f = replaceRows(db, 'films', films, { same });
@@ -550,10 +756,14 @@ export function restoreAll(data, { statuses, isPartialDate }) {
     });
     const tick = db.prepare(`INSERT INTO episodes (series_id, season, number, watched, watched_on) VALUES (?, ?, ?, 1, ?)
       ON CONFLICT (series_id, season, number) DO UPDATE SET watched = 1, watched_on = excluded.watched_on`);
+    const addPast = db.prepare('INSERT INTO past_watches (series_id, run, season, number, watched_on) VALUES (?, ?, ?, ?, ?)');
     series.forEach((show, i) => {
       db.prepare('UPDATE episodes SET watched = 0, watched_on = NULL WHERE series_id = ?').run(show.id);
-      for (const e of seen[i]) tick.run(show.id, e.season, e.episode, e.on ?? null);
+      for (const e of seen[i].list) tick.run(show.id, e.season, e.episode, e.on ?? null);
+      db.prepare('DELETE FROM past_watches WHERE series_id = ?').run(show.id);
+      for (const e of seen[i].past) addPast.run(show.id, e.run, e.season, e.episode, e.on ?? null);
     });
+    db.exec('DELETE FROM past_watches WHERE series_id NOT IN (SELECT id FROM series)');
     return { f, s };
   });
   const fromTmdb = (mode, rows, added) => rows.filter((r) => r.tmdb_id != null && added.has(r.id)).map((r) => ({ mode, id: r.id }));

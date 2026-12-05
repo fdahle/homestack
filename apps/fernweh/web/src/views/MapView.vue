@@ -209,6 +209,7 @@
     <StatsModal
       v-if="statsOpen"
       @close="statsOpen = false"
+      @show="onStatsShow"
     />
 
     <!-- The settings (a child route), over the map, which stays loaded underneath -->
@@ -271,6 +272,7 @@ import { useMapControl } from '../composables/useMapControl.js'
 import { useTripRouteLayer } from '../composables/useTripRouteLayer.js'
 import TripSummaryChip from '../components/TripSummaryChip.vue'
 import { loadStammtischStatus } from '../composables/useStammtisch.js'
+import { useFamilyLayer } from '../composables/useFamilyLayer.js'
 
 const styleStore = useStyleStore()
 const markersStore = useMarkersStore()
@@ -519,13 +521,14 @@ function takeSharedText() {
   history.replaceState(history.state, '', location.pathname + (query ? `?${query}` : '') + location.hash)
   return shared
 }
-// Stammtisch links here as /?stammtisch=<friend id>: show that friend's address pin. Nothing happens
+// People links here as /?people=<contact id> (Stammtisch, its older name, as /?stammtisch=): show their address pin. Nothing happens
 // when no person is linked to the friend or they have no address pin.
 function focusStammtischFriend() {
   if (!globalThis.location?.search) return
   const params = new URLSearchParams(location.search)
-  const friendId = params.get('stammtisch')
+  const friendId = params.get('people') ?? params.get('stammtisch')
   if (friendId == null) return
+  params.delete('people')
   params.delete('stammtisch')
   const query = params.toString()
   history.replaceState(history.state, '', location.pathname + (query ? `?${query}` : '') + location.hash)
@@ -557,10 +560,46 @@ function focusFromStart() {
     return
   }
   const collection = collectionsStore.items.find((c) => String(c.id) === collectionId)
-  if (!collection) return
-  markersStore.setGroupFilter({ type: 'collection', id: collection.id })
-  const points = markersStore.items.filter((m) => m.collections?.some((c) => c.id === collection.id)).map((m) => [m.lat, m.lng])
+  if (collection) showCollection(collection.id)
+}
+
+// A row in the Stats window: a category or collection becomes the filter, a country or a year
+// fits the map to its places
+function onStatsShow({ ids, filter }) {
+  statsOpen.value = false
+  if (!map) return
+  if (filter) {
+    markersStore.setGroupFilter(filter)
+    const key = filter.type === 'category' ? 'categories' : 'collections'
+    ids = markersStore.items.filter((m) => m[key]?.some((g) => g.id === filter.id)).map((m) => m.id)
+  }
+  const wanted = new Set(ids)
+  const points = markersStore.items.filter((m) => wanted.has(m.id)).map((m) => [m.lat, m.lng])
   if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 14 })
+}
+
+// A collection's places as the filter, fitted on the map (also after a track became a trip)
+function showCollection(id) {
+  if (!map) return
+  markersStore.setGroupFilter({ type: 'collection', id })
+  const points = markersStore.items.filter((m) => m.collections?.some((c) => c.id === id)).map((m) => [m.lat, m.lng])
+  if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 14 })
+}
+
+// People (an event's place) and Stammbaum (a relative's places) link here as /?q=<text>: the text
+// goes into the search field and is searched at once, your own places first, then OpenStreetMap.
+function searchFromUrl() {
+  if (!globalThis.location?.search) return
+  const params = new URLSearchParams(location.search)
+  const q = params.get('q')?.replace(/\s+/g, ' ').trim()
+  if (params.get('q') == null) return
+  params.delete('q')
+  const query = params.toString()
+  history.replaceState(history.state, '', location.pathname + (query ? `?${query}` : '') + location.hash)
+  if (!q) return
+  searchQuery.value = q.slice(0, 300)
+  onSearchInput()
+  onSearchSubmit()
 }
 
 function openSharedText() {
@@ -583,6 +622,8 @@ function handleSearchSelect(r) {
     openMarkerModal(markersStore.items.find((m) => m.id === id) ?? r._markerObj)
   }
 }
+// Relatives from Stammbaum, when switched on in the settings (composables/useFamilyLayer.js)
+const { loadFamily, disposeFamily } = useFamilyLayer(getMap)
 const { locationPanelOpen, locationLatLng, locationInfo, locationLoading, locationError, poiData, poiLoading, poiError, poiStatus, poiAlternatives, placeHint, openLocationPanel, closeLocationPanel, selectAlternativePoi } = useLocationPanel(getMap)
 const { renderMarkers, initClusterGroup, reconfigureClustering } = useMarkerLayer(getMap, (marker) => {
   closeLocationPanel()
@@ -678,7 +719,9 @@ async function initializeMap() {
   authStore.offline = false
   // Not awaited: slow routing services must not keep "Loading map…" up; route errors show on their own.
   renderTripRoute()
+  loadFamily()
   openSharedText()
+  searchFromUrl()
   focusStammtischFriend()
   focusFromStart()
   } catch (err) {
@@ -690,6 +733,7 @@ onMounted(initializeMap)
 
 onUnmounted(() => {
   disposed = true
+  disposeFamily()
   clearTimeout(deleteToastTimer)
   markersStore.lastDeleted = null
   disposeTripRoute()
@@ -783,6 +827,13 @@ provide('fernwehMap', {
   close: closeSettings,
   openMarkerTable: () => leaveSettingsFor(() => { markerTableOpen.value = true }),
   openPlacesImport: () => leaveSettingsFor(() => { csvImportOpen.value = true }),
+  showCollection: (id) => leaveSettingsFor(() => showCollection(id)),
+  openMarker: (id) => leaveSettingsFor(() => {
+    const marker = markersStore.items.find((m) => m.id === id)
+    if (!marker || !map) return
+    map.setView([marker.lat, marker.lng], Math.max(map.getZoom(), 17))
+    openMarkerModal(marker)
+  }),
 })
 
 

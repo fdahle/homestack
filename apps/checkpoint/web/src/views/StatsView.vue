@@ -2,18 +2,21 @@
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { BEATEN, countBy, errorText, formatHours, formatNumber, PLAYED, starValue, STATUSES, yearOf } from '../util.js';
+import { BEATEN, countBy, errorText, formatHours, formatMinutes, formatNumber, PLAYED, playMinutes, starValue, STATUSES, yearOf } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import BarList from '../kit/components/BarList.vue';
 import GameTile from '../components/GameTile.vue';
 
 const games = ref(null);
+const runs = ref([]); // earlier playthroughs that ended: { game_id, status, finished_on }
 const error = ref('');
 
 onMounted(async () => {
   try {
-    games.value = (await api('/games')).games;
+    const data = await api('/games');
+    runs.value = data.runs || [];
+    games.value = data.games;
   } catch (err) {
     error.value = errorText(err);
   }
@@ -34,19 +37,29 @@ const tiles = computed(() => {
     { label: t('stats.beaten'), value: formatNumber(beaten.value.length), icon: 'flag', sub: t('stats.completedSub', { n: count('completed') }) },
     { label: t('stats.finishRate'), value: beaten.value.length + dropped ? `${formatNumber((beaten.value.length / (beaten.value.length + dropped)) * 100)} %` : '–', icon: 'stop', sub: t('stats.droppedSub', { n: dropped }) },
     { label: t('stats.avgRating'), value: avg ? `${starValue(Math.round(avg * 2) / 2)} ★` : '–', icon: 'trophy', sub: t('stats.ratedSub', { n: rated.value.length }) },
-  ];
+    timed.value.length && { label: t('stats.playTime'), value: formatMinutes(totalMinutes.value), icon: 'clock', sub: t('stats.playTimeSub', { n: timed.value.length }) },
+  ].filter(Boolean);
 });
 
-// Beaten per year, from the newest year back to the first, years without any included
+// Play time: yours where you entered it, else Steam's
+const timed = computed(() => all.value.filter((g) => playMinutes(g) > 0));
+const totalMinutes = computed(() => timed.value.reduce((s, g) => s + playMinutes(g), 0));
+const mostPlayed = computed(() => [...timed.value].sort((a, b) => playMinutes(b) - playMinutes(a)).slice(0, 10));
+const mostPlayedRows = computed(() => mostPlayed.value.map((g) => [g.name, Math.round(playMinutes(g) / 6) / 10]));
+const mostPlayedLink = (name) => `/game/${mostPlayed.value.find((g) => g.name === name)?.id}`;
+
+// Beaten per year, from the newest year back to the first, years without any included. A game
+// played through again counts in each year it was beaten.
+const beatenRuns = computed(() => [...beaten.value, ...runs.value.filter((r) => BEATEN.includes(r.status))]);
 const perYear = computed(() => {
-  const counts = new Map(countBy(beaten.value, (g) => yearOf(g.finished_on)));
+  const counts = new Map(countBy(beatenRuns.value, (g) => yearOf(g.finished_on)));
   if (!counts.size) return [];
   const years = [...counts.keys()];
   const rows = [];
   for (let y = Math.max(...years); y >= Math.min(...years); y--) rows.push([String(y), counts.get(y) || 0]);
   return rows;
 });
-const beatenWithoutDate = computed(() => beaten.value.filter((g) => !g.finished_on).length);
+const beatenWithoutDate = computed(() => beatenRuns.value.filter((g) => !g.finished_on).length);
 
 const statusRows = computed(() => STATUSES.map((s) => [t(`status.${s}`), count(s), s]).filter(([, n]) => n));
 const statusLink = (label) => `/?status=${statusRows.value.find(([l]) => l === label)?.[2]}`;
@@ -112,6 +125,11 @@ const backlogHours = computed(() => {
         <section v-if="genreRows.length" class="card">
           <h2 class="card-title">{{ t('stats.genres') }}</h2>
           <BarList :rows="genreRows" :to="(g) => `/?genre=${encodeURIComponent(g)}`" />
+        </section>
+
+        <section v-if="mostPlayed.length" class="card">
+          <h2 class="card-title">{{ t('stats.mostPlayed') }}</h2>
+          <BarList :rows="mostPlayedRows" :to="mostPlayedLink" :unit="formatHours" />
         </section>
 
         <section v-if="rated.length" class="card">

@@ -2,9 +2,9 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
-import { showToast } from '../util.js';
+import { showToast, useShortcut } from '../util.js';
 import { LIST_COLORS } from '../lib/labels.js';
-import { byDone, byUrgency, deleteList, liveTasks, store, updateList } from '../store/tasks.js';
+import { byDone, byUrgency, deleteList, lists, liveTasks, moveList, store, updateList } from '../store/tasks.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -15,9 +15,11 @@ import SyncState from '../components/SyncState.vue';
 // One list (or the inbox): its open tasks, most important first, and the done ones folded away
 const route = useRoute();
 const router = useRouter();
+useShortcut('/', () => router.push({ name: 'lists', query: { search: '' } }));
 
 const listId = computed(() => (route.params.listId === 'inbox' ? null : String(route.params.listId)));
 const list = computed(() => (listId.value ? store.lists.get(listId.value) : null));
+const listIndex = computed(() => (listId.value ? lists.value.findIndex((l) => l.id === listId.value) : -1));
 const missing = computed(() => store.ready && listId.value && (!list.value || list.value.deleted_at));
 const name = computed(() => (listId.value ? list.value?.name ?? '' : t('lists.inbox')));
 
@@ -65,6 +67,13 @@ function remove() {
             <div class="color-picker">
               <button :class="{ active: !list.color }" class="swatch none" :aria-label="t('task.clear')" @click="updateList(list.id, { color: null })"></button>
               <button v-for="c in LIST_COLORS" :key="c" class="swatch" :class="[`c-${c}`, { active: list.color === c }]" :aria-label="c" @click="updateList(list.id, { color: c })"><i class="dot"></i></button>
+            </div>
+          </div>
+          <div v-if="lists.length > 1 && listIndex >= 0" class="list-order-row">
+            <span class="field-label">{{ t('lists.order') }}</span>
+            <div class="row-buttons">
+              <button type="button" class="btn small" :disabled="listIndex === 0" @click="moveList(list.id, -1)"><Icon name="chevron-up" />{{ t('lists.moveUp') }}</button>
+              <button type="button" class="btn small" :disabled="listIndex === lists.length - 1" @click="moveList(list.id, 1)"><Icon name="chevron-down" />{{ t('lists.moveDown') }}</button>
             </div>
           </div>
           <button class="btn danger small" @click="remove"><Icon name="trash" />{{ t('lists.delete') }}</button>

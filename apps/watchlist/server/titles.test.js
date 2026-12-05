@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BadRequest, cleanFilmInput, cleanSeriesInput, countriesOf, episodesFromSeason, fromTmdbMovie, fromTmdbTv, imageType, isPartialDate, overviewOf, providersFor, searchHit, tmdbLink,
+  BadRequest, cleanFilmInput, cleanSeriesInput, collectionOf, countriesOf, episodesFromSeason, fromTmdbMovie, fromTmdbTv, imageType, isPartialDate, overviewOf, providersFor, searchHit, tmdbLink,
   withEnglishOverviews,
 } from './titles.js';
 
@@ -114,6 +114,27 @@ test('TMDB film → database fields', () => {
   assert.deepEqual(film.cast_names, ['Keanu Reeves', 'Laurence Fishburne', 'Carrie-Anne Moss']);
   assert.equal(film.tmdb_poster, '/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg');
   assert.equal(film.providers.flatrate.length, 2);
+  assert.deepEqual([film.collection_id, film.collection_name], [0, null]);
+});
+
+test('the collection a film belongs to', () => {
+  assert.deepEqual(collectionOf({ belongs_to_collection: { id: 2344, name: ' Matrix Filmreihe ' } }), { collection_id: 2344, collection_name: 'Matrix Filmreihe' });
+  assert.deepEqual(collectionOf({ belongs_to_collection: null }), { collection_id: 0, collection_name: null });
+  assert.deepEqual(collectionOf({}), { collection_id: 0, collection_name: null });
+  assert.equal(fromTmdbMovie({ id: 1, title: 'X', belongs_to_collection: { id: 9, name: 'Reihe' } }).collection_id, 9);
+});
+
+test('people from People: recommended by, watched with', () => {
+  assert.deepEqual(cleanFilmInput({ recommendedBy: [{ id: 3, name: ' Anna ' }, { id: 3, name: 'Anna again' }], watchedWith: [] }), {
+    recommended_by: [{ id: 3, name: 'Anna' }], watched_with: [],
+  });
+  assert.deepEqual(cleanSeriesInput({ watchedWith: null }), { watched_with: [] });
+  for (const bad of ['Anna', [{ id: 'x' }], [{ id: 0 }], [null], Array.from({ length: 21 }, (_, i) => ({ id: i + 1 }))]) {
+    assert.throws(() => cleanFilmInput({ watchedWith: bad }), /bad_people/);
+  }
+  assert.ok(!('recommended_by' in cleanFilmInput({ rating: 3 })));
+  // Specials on or off for a series
+  assert.deepEqual([true, false].map((specials) => cleanSeriesInput({ specials }).specials), [1, 0]);
 });
 
 test('countries a title comes from', () => {
@@ -184,12 +205,14 @@ test('episodes of a season', () => {
     episodes: [
       { season_number: 1, episode_number: 1, name: 'Pilot', air_date: '2008-01-20', runtime: 58, overview: ' Walt erfährt … ' },
       { season_number: 1, episode_number: 2, name: '', air_date: null, runtime: null, overview: '' },
-      { season_number: 0, episode_number: 1, name: 'Special' },
+      { season_number: null, episode_number: 3, name: 'Broken' },
     ],
   }), [
     { season: 1, number: 1, name: 'Pilot', air_date: '2008-01-20', runtime: 58, overview: 'Walt erfährt …' },
     { season: 1, number: 2, name: null, air_date: null, runtime: null, overview: null },
   ]);
+  // The specials, when they are asked for (season 0)
+  assert.deepEqual(episodesFromSeason({ episodes: [{ season_number: 0, episode_number: 1, name: 'Special' }] }).map((e) => [e.season, e.number, e.name]), [[0, 1, 'Special']]);
   assert.deepEqual(episodesFromSeason(undefined), []);
 });
 

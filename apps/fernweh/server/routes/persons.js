@@ -67,7 +67,7 @@ router.delete('/:id', (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Not found' })
 
   db.prepare('DELETE FROM persons WHERE id = ?').run(id)
-  // Deleted here means deleted: the Stammtisch import doesn't bring the friend back.
+  // Deleted here means deleted: the People import doesn't bring the friend back.
   if (existing.stammtisch_friend_id != null) db.prepare('INSERT OR IGNORE INTO stammtisch_ignored (friend_id) VALUES (?)').run(existing.stammtisch_friend_id)
   res.json({ ok: true })
 })

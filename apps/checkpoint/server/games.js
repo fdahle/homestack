@@ -36,6 +36,52 @@ function nameList(v, code) {
   return [...new Set(v.map((s) => String(s ?? '').trim().slice(0, 80)).filter(Boolean))].slice(0, 30);
 }
 
+// Your own play time, in whole minutes (0 to about 11 years)
+function cleanMinutes(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = typeof v === 'string' ? Number(v.trim()) : Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 6_000_000) throw new BadRequest('bad_minutes');
+  return Math.round(n);
+}
+
+// Your own time to beat, in hours to a tenth ("12,5" works too)
+function cleanHours(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = typeof v === 'string' ? Number(v.trim().replace(',', '.')) : Number(v);
+  if (!Number.isFinite(n) || n <= 0 || n > 10_000) throw new BadRequest('bad_hours');
+  return Math.round(n * 10) / 10;
+}
+
+// The Steam game to link: its app id, or its store address
+function cleanSteamAppid(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const s = String(v).trim();
+  const m = /^https?:\/\/store\.steampowered\.com\/app\/(\d+)/i.exec(s);
+  const n = Number(m ? m[1] : s);
+  if (!Number.isInteger(n) || n <= 0 || n > 2 ** 31) throw new BadRequest('bad_steam_appid');
+  return n;
+}
+
+// People from People: [{ id, name }], at most 20; the name is kept so it shows without People
+function cleanPeople(v) {
+  if (v === undefined) return undefined;
+  if (v === null) return [];
+  if (!Array.isArray(v) || v.length > 20) throw new BadRequest('bad_people');
+  const seen = new Set();
+  return v.flatMap((p) => {
+    if (!p || typeof p !== 'object' || !Number.isInteger(p.id) || p.id < 1) throw new BadRequest('bad_people');
+    if (seen.has(p.id)) return [];
+    seen.add(p.id);
+    return [{ id: p.id, name: String(p.name ?? '').trim().slice(0, 200) }];
+  });
+}
+
+// A list of platforms (a single name still works, as a list of one)
+const platformList = (v, code) => nameList(v === null || v === '' ? [] : typeof v === 'string' ? [v] : v, code).map((s) => s.slice(0, 60)).slice(0, 10);
+
 // What you can change about a game. `manual` also allows the catalog fields
 // (for games entered by hand, which IGDB doesn't fill in).
 export function cleanGameInput(body, { manual = false } = {}) {
@@ -49,14 +95,19 @@ export function cleanGameInput(body, { manual = false } = {}) {
     if (r !== null && !(Number.isInteger(r) && r >= 1 && r <= 10)) throw new BadRequest('bad_rating');
     out.rating = r;
   }
-  // Where you played it: a list of platforms (a single name still works, as a list of one)
-  if (body.playedOn !== undefined) {
-    const list = body.playedOn === null || body.playedOn === '' ? [] : typeof body.playedOn === 'string' ? [body.playedOn] : body.playedOn;
-    out.played_on = nameList(list, 'bad_played_on').map((s) => s.slice(0, 60)).slice(0, 10);
-  }
+  // Where you played it, and where you have it (or want it) while you haven't played it yet
+  if (body.playedOn !== undefined) out.played_on = platformList(body.playedOn, 'bad_played_on');
+  if (body.ownedOn !== undefined) out.owned_on = platformList(body.ownedOn, 'bad_owned_on');
   out.started_on = partialDate(body.startedOn, 'bad_date');
   out.finished_on = partialDate(body.finishedOn, 'bad_date');
   out.notes = text(body.notes, 20_000);
+  out.manual_minutes = cleanMinutes(body.manualMinutes);
+  // Your own time to beat stays when IGDB's is loaded again; empty goes back to IGDB's
+  out.hours_main = cleanHours(body.hoursMain);
+  if (out.hours_main !== undefined) out.hours_main_own = out.hours_main === null ? 0 : 1;
+  out.steam_appid = cleanSteamAppid(body.steamAppid);
+  out.played_with = cleanPeople(body.playedWith);
+  out.recommended_by = cleanPeople(body.recommendedBy);
 
   if (manual) {
     if (body.name !== undefined) {
@@ -82,12 +133,14 @@ export function datesInOrder(started, finished) {
 }
 
 // Dates filled in for you when the status changes in the app (not when a game is
-// added: a game added as "finished" may have been finished years ago).
+// added: a game added as "finished" may have been finished years ago). A game you start
+// playing is played where you have it, unless you said otherwise.
 export function datesForStatusChange(game, newStatus, today) {
   const out = {};
   if (!newStatus || newStatus === game.status) return out;
   if (newStatus === 'playing' && !game.started_on) out.started_on = today;
   if (DONE_STATUSES.includes(newStatus) && !game.finished_on && game.status === 'playing') out.finished_on = today;
+  if (!['wishlist', 'backlog'].includes(newStatus) && !game.played_on?.length && game.owned_on?.length) out.played_on = game.owned_on;
   return out;
 }
 
@@ -141,5 +194,15 @@ export function fromIgdb(g, timeToBeat = null) {
     hours_main: hours(timeToBeat?.normally ?? timeToBeat?.hastily),
     hours_complete: hours(timeToBeat?.completely),
     igdb_cover_id: g.cover?.image_id || null,
+    ...igdbKind(g),
   };
+}
+
+// What kind of game it is ('DLC', 'Expansion', …; null for a main game) and, for one that
+// belongs to another (a DLC, an expansion, an episode), the IGDB id of that game
+export function igdbKind(g) {
+  const type = String(g.game_type?.type || '').trim();
+  const game_type = type && !/^main game$/i.test(type) ? type.slice(0, 40) : null;
+  const parent = typeof g.parent_game === 'object' ? g.parent_game?.id : g.parent_game;
+  return { game_type, parent_igdb_id: game_type && Number.isInteger(parent) && parent > 0 ? parent : null };
 }

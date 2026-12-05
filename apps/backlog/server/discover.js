@@ -662,9 +662,14 @@ const CONTENT_SELECTORS = ['.entry-content', '.post-content', '.article-content'
 const NOISE = 'nav, header, footer, aside, form, script, style, .comments, #comments, .sharedaddy, .jp-relatedposts, .related-posts, .share, .social, .subscribe, .widget, .sidebar';
 const FILE_LINK = /\.(jpe?g|png|gif|webp|svg|pdf|mp3|mp4|zip|epub|docx?)(\?|$)/i;
 
-function outboundLinks($, pageUrl) {
+// The post body without menus, comments and sharing buttons
+function contentRoot($) {
   const root = CONTENT_SELECTORS.map((sel) => $(sel).first()).find((el) => el.length) ?? $('body');
   root.find(NOISE).remove();
+  return root;
+}
+
+function outboundLinks($, root, pageUrl) {
   const ownHost = hostOf(pageUrl);
   const links = new Map();
   root.find('a[href]').each((_, a) => {
@@ -688,7 +693,37 @@ export async function fetchArticleDetails(url) {
     });
   }
   const title = meta('meta[property="og:title"]') || $('h1').first().text().trim() || $('title').first().text().trim();
-  return { title: title?.replace(/\s+/g, ' ') || null, published: toIsoDate(published), links: outboundLinks($, finalUrl) };
+  const root = contentRoot($);
+  const description = meta('meta[property="og:description"]') || meta('meta[name="description"]');
+  return {
+    title: title?.replace(/\s+/g, ' ') || null,
+    published: toIsoDate(published),
+    links: outboundLinks($, root, finalUrl),
+    ...postLength($, root, description),
+  };
+}
+
+// How long a post is (words in its body) and a preview: the page's own description, or else
+// the first real paragraph, cut at a word to about 240 characters
+const EXCERPT = 240;
+export function postLength($, root, description = '') {
+  const clean = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+  // Text piece by piece, so the end of one paragraph and the start of the next stay two words
+  const texts = [];
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (node.type === 'text') texts.push(node.data);
+      else if (node.children) walk(node.children);
+    }
+  };
+  walk(root.toArray());
+  const words = clean(texts.join(' ')).split(' ').filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  let excerpt = clean(description);
+  if (excerpt.length < 40) {
+    excerpt = root.find('p').toArray().map((p) => clean($(p).text())).find((text) => text.length >= 60) || excerpt;
+  }
+  if (excerpt.length > EXCERPT) excerpt = `${excerpt.slice(0, EXCERPT).replace(/\s+\S*$/, '')} …`;
+  return { words, excerpt: excerpt || null };
 }
 
 // --- Quick look at a suggested site: is it a blog, what is it called, what are its latest posts? ---

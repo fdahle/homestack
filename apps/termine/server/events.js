@@ -15,30 +15,64 @@
 import { askLink, linkTarget } from './kit/links.js';
 import { KINDS, SOURCES } from './db.js';
 import { ownId } from './own.js';
+import { fold } from './search.js';
 
-const NAMES = { todo: 'To-do', stammtisch: 'Stammtisch', stammbaum: 'Stammbaum', fernweh: 'Fernweh' };
+const NAMES = { todo: 'To-do', people: 'People', stammbaum: 'Stammbaum', fernweh: 'Fernweh', watchlist: 'Watchlist', checkpoint: 'Checkpoint' };
 
-export const appTargets = (env = process.env) => Object.fromEntries(SOURCES.map((id) => [id, linkTarget(id.toUpperCase(), NAMES[id], env)]));
+// People was Stammtisch: PEOPLE_URL / PEOPLE_LINK_TOKEN, else the old STAMMTISCH_LINK_TOKEN (at
+// STAMMTISCH_URL, else the people container)
+function target(id, env) {
+  const found = linkTarget(id.toUpperCase(), NAMES[id], env);
+  if (id !== 'people' || found.enabled || !env.STAMMTISCH_LINK_TOKEN) return found;
+  return linkTarget('STAMMTISCH', NAMES[id], { ...env, STAMMTISCH_URL: env.STAMMTISCH_URL || env.PEOPLE_URL || 'http://people:3000' });
+}
+export const appTargets = (env = process.env) => Object.fromEntries(SOURCES.map((id) => [id, target(id, env)]));
+
+// A birthday both People and Stammbaum know (the same day, the same first name, the same age
+// when both say it) shows once: Stammbaum's, which knows the family.
+const firstName = (title) => fold(title).trim().split(/\s+/)[0] || '';
+export function sameBirthday(a, b) {
+  if (a.start.slice(0, 10) !== b.start.slice(0, 10) || firstName(a.title) !== firstName(b.title)) return false;
+  return a.age === undefined || b.age === undefined || a.age === b.age;
+}
+function withoutTwins(events) {
+  const family = events.filter((e) => e.kind === 'birthday' && e.source.id === 'stammbaum');
+  if (!family.length) return events;
+  return events.filter((e) => !(e.kind === 'birthday' && e.source.id === 'people' && family.some((f) => sameBirthday(e, f))));
+}
 
 const wanted = (kind, mode) => mode === 'all' || kind === mode || kind === 'both';
 
 const pad = (n) => String(n).padStart(2, '0');
-const dayAfter = (iso) => {
+const shiftDay = (iso, n) => {
   const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + n);
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 };
+const dayAfter = (iso) => shiftDay(iso, 1);
+const MAX_APP_SPAN = 119; // linked apps answer at most 120 days per request
+function appChunks(from, to) {
+  const chunks = [];
+  let cur = from;
+  while (cur <= to) {
+    const cap = shiftDay(cur, MAX_APP_SPAN);
+    const chunkTo = cap < to ? cap : to;
+    chunks.push([cur, chunkTo]);
+    cur = dayAfter(chunkTo);
+  }
+  return chunks;
+}
 // Midnight of a day in the server's zone (Node reads TZ for local time)
 export const localMidnight = (iso) => new Date(`${iso}T00:00:00`);
 
-// An app's entry as an event: a day (all day), or a time on it (an hour long, for the week view)
+// An app's entry as an event: a day (all day), or a time on it (an hour long, capped at 23:59)
 function fromApp(app, e) {
   const time = typeof e.time === 'string' && /^\d{2}:\d{2}/.test(e.time) ? e.time.slice(0, 5) : null;
   const date = String(e.date);
   let end = typeof e.end_date === 'string' && e.end_date >= date ? e.end_date : date;
   if (time) {
-    const h = Math.min(23, Number(time.slice(0, 2)) + 1);
-    end = `${date}T${pad(h)}:${time.slice(3, 5)}`;
+    const mins = Math.min(23 * 60 + 59, Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 60);
+    end = `${date}T${pad(Math.floor(mins / 60))}:${pad(mins % 60)}`;
   }
   return {
     uid: `${app}:${e.id}`,
@@ -99,12 +133,21 @@ export async function eventsBetween({ store, feeds, own, targets, from, to, appF
     sources.push(source);
     if (!on) return;
     try {
-      // At work, To-do's tasks of its work area only (as Start asks it)
+      // At work, To-do's tasks of its work area only (as Start asks it); People its colleagues at
+      // work and everyone else in private. Ranges over 120 days are asked in chunks.
       const area = app === 'todo' && mode === 'work' ? store.sources.workArea() : '';
-      const query = `from=${appFrom}&to=${appTo}${area ? `&area=${encodeURIComponent(area)}` : ''}`;
-      const answer = await askLink(target, `/api/link/calendar?${query}`, { fetch, timeoutMs });
-      for (const e of Array.isArray(answer.events) ? answer.events : []) {
-        if (typeof e?.date === 'string' && e.date <= appTo && (e.end_date || e.date) >= appFrom) events.push(fromApp(app, e));
+      const extra = (area ? `&area=${encodeURIComponent(area)}` : '') + (app === 'people' && mode !== 'all' ? `&mode=${mode}` : '');
+      const seen = new Set();
+      for (const [chunkFrom, chunkTo] of appChunks(appFrom, appTo)) {
+        const query = `from=${chunkFrom}&to=${chunkTo}${extra}`;
+        const answer = await askLink(target, `/api/link/calendar?${query}`, { fetch, timeoutMs });
+        for (const e of Array.isArray(answer.events) ? answer.events : []) {
+          if (typeof e?.date !== 'string' || e.date > chunkTo || (e.end_date || e.date) < chunkFrom) continue;
+          const ev = fromApp(app, e);
+          if (seen.has(ev.uid)) continue;
+          seen.add(ev.uid);
+          events.push(ev);
+        }
       }
     } catch (err) {
       console.warn(`Termine: ${err.message}`);
@@ -112,8 +155,9 @@ export async function eventsBetween({ store, feeds, own, targets, from, to, appF
     }
   }));
 
-  events.sort((a, b) => a.start.slice(0, 10).localeCompare(b.start.slice(0, 10)) || Number(b.all_day) - Number(a.all_day) || a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+  const shown = withoutTwins(events);
+  shown.sort((a, b) => a.start.slice(0, 10).localeCompare(b.start.slice(0, 10)) || Number(b.all_day) - Number(a.all_day) || a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
   const order = { feed: 0, own: 1, app: 2 };
   sources.sort((a, b) => order[a.type] - order[b.type] || (a.type === 'app' ? SOURCES.indexOf(a.id) - SOURCES.indexOf(b.id) : 0));
-  return { events, sources };
+  return { events: shown, sources };
 }

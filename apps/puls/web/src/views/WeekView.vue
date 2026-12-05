@@ -1,10 +1,12 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { api, errorText, online, showToast } from '../api.js';
 import { lang, t } from '../i18n.js';
+import { NUTRIENTS } from '../lib/food.js';
 import { addDays, formatMinutes, weekNumber, weekStart } from '../lib/training.js';
 import { bodyKind, nudges, summarize, weekDays } from '../lib/trends.js';
-import { sportOf, store, today, trendInput } from '../store/puls.js';
+import { isDone, sportOf, store, today, toggleHabit, trainingStreakNow, trendInput } from '../store/puls.js';
 import { formatNumber, toDate } from '../kit/util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
@@ -38,6 +40,35 @@ const before = computed(() => [4, 3, 2, 1].map((n) => {
 const days = computed(() => weekDays(trendInput.value, start.value, settings.value, today.value));
 const notes = computed(() => nudges(week.value, before.value, { goal: settings.value.goal, elapsed: week.value.days }));
 
+// --- weekly AI summary (cached per week on the server) ---
+const summary = ref(null);
+const summaryBusy = ref(false);
+const hasWeekData = computed(() => week.value.food.days > 0 || week.value.training.count > 0 || Boolean(week.value.recovery));
+watch(() => [start.value, online.value], async ([w, isOnline]) => {
+  summary.value = null;
+  if (!isOnline) return;
+  try {
+    const res = await api(`/summary/${w}`);
+    if (start.value === w) summary.value = res.text ? res : null;
+  } catch {
+    // offline or unavailable: stay quiet
+  }
+}, { immediate: true });
+
+async function writeSummary(force = false) {
+  if (summaryBusy.value) return;
+  summaryBusy.value = true;
+  const w = start.value;
+  try {
+    const res = await api(`/summary/${w}`, { method: 'POST', body: { force } });
+    if (start.value === w) summary.value = res;
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    summaryBusy.value = false;
+  }
+}
+
 const short = (iso, opts) => new Intl.DateTimeFormat(lang.value, opts).format(toDate(iso));
 const title = computed(() => {
   if (start.value === thisWeek.value) return t('week.thisWeek');
@@ -62,6 +93,11 @@ const shares = computed(() => {
   const s = food.value.shares;
   return s ? ['good', 'ok', 'poor'].map((q) => ({ q, pct: Math.round(s[q] * 100) })).filter((x) => x.pct > 0) : [];
 });
+const weekNutrients = computed(() => {
+  const n = food.value.nutrients;
+  if (!n) return [];
+  return NUTRIENTS.slice(2).filter((k) => n[k] != null).map((k) => ({ key: k, label: t(`nutrients.${k}`), value: `${formatNumber(n[k], 1)} g` }));
+});
 
 // --- training ---
 const training = computed(() => week.value.training);
@@ -80,6 +116,13 @@ const minutePoints = computed(() => days.value.map((d) => ({
   value: d.future ? null : d.minutes,
 })));
 const count = (n) => (n === 1 ? t('training.one') : t('training.many', { n }));
+const habitDayCols = computed(() => days.value.map((d) => ({
+  date: d.date,
+  short: short(d.date, { weekday: 'narrow' }),
+  label: short(d.date, { weekday: 'long', day: 'numeric', month: 'short' }),
+  today: d.today,
+  future: d.future,
+})));
 
 // --- recovery: each against the four weeks before ---
 const avgOf = (key) => {
@@ -100,6 +143,7 @@ const recovery = computed(() => {
   if (r.sleep) out.push({ key: 'sleep', label: t('week.sleep'), value: clock(r.sleep), extra: r.sleepScore ? t('week.sleepScore', { n: r.sleepScore }) : '', delta: delta(r.sleep, avgOf('sleep'), 0, ' min') });
   if (r.hrv) out.push({ key: 'hrv', label: t('week.hrv'), value: formatNumber(r.hrv), delta: delta(r.hrv, avgOf('hrv')) });
   if (r.rhr) out.push({ key: 'rhr', label: t('week.rhr'), value: formatNumber(r.rhr), delta: delta(r.rhr, avgOf('rhr')) });
+  if (r.stress) out.push({ key: 'stress', label: t('week.stress'), value: formatNumber(r.stress), delta: delta(r.stress, avgOf('stress')) });
   if (r.steps) out.push({ key: 'steps', label: t('week.steps'), value: formatNumber(r.steps), extra: t('week.perDay'), delta: delta(r.steps, avgOf('steps')) });
   return out;
 });
@@ -137,6 +181,23 @@ const body = computed(() => week.value.body.map((b) => {
         </li>
       </ul>
 
+      <section v-if="summary || (store.settings.ai && online && hasWeekData)" class="card week-card week-summary">
+        <div class="summary-head">
+          <h2 class="card-title"><Icon name="sparkle" />{{ t('week.summaryTitle') }}</h2>
+          <button
+            v-if="summary && store.settings.ai && online" type="button" class="link-btn small" :disabled="summaryBusy"
+            @click="writeSummary(true)"
+          ><Icon name="refresh" />{{ summaryBusy ? t('week.summaryWriting') : t('week.summaryRewrite') }}</button>
+        </div>
+        <p v-if="summary" class="summary-text">{{ summary.text }}</p>
+        <div v-else class="summary-empty">
+          <p class="muted small">{{ t('week.summaryHow') }}</p>
+          <button type="button" class="btn small" :disabled="summaryBusy" @click="writeSummary(false)">
+            <Icon name="sparkle" />{{ summaryBusy ? t('week.summaryWriting') : t('week.summaryWrite') }}
+          </button>
+        </div>
+      </section>
+
       <div class="week-grid">
         <section class="card week-card">
           <h2 class="card-title"><Icon name="plate" />{{ t('week.food') }}</h2>
@@ -159,6 +220,12 @@ const body = computed(() => week.value.body.map((b) => {
               {{ t('week.quality') }}:
               <span v-for="s in shares" :key="s.q"><span class="q-dot" :class="`q-${s.q}`"></span>{{ t(`quality.${s.q}`) }} {{ s.pct }} %</span>
             </p>
+            <details v-if="weekNutrients.length" class="more-nutrients day-nutrients">
+              <summary>{{ t('week.moreNutrients') }}</summary>
+              <div class="nutrient-summary small">
+                <span v-for="n in weekNutrients" :key="n.key"><span class="muted">{{ n.label }}</span> <strong>{{ n.value }}</strong></span>
+              </div>
+            </details>
           </template>
           <p v-else class="muted small">{{ t('week.noFood') }}</p>
           <TrendChart v-if="food.days || hasToday" :points="kcalPoints" type="bar" :height="130" :format="(v) => formatNumber(v)" :label="t('week.kcalDay')" />
@@ -176,6 +243,7 @@ const body = computed(() => week.value.body.map((b) => {
             <p class="week-facts small" :title="t('week.loadHow')">
               <span>{{ t('week.load', { n: formatNumber(training.load) }) }}</span>
               <span v-if="loadBefore" class="muted">{{ t('week.loadBefore', { n: formatNumber(loadBefore) }) }}</span>
+              <span v-if="start === thisWeek && trainingStreakNow.weeks >= 2" class="streak">{{ t('training.streak', { n: trainingStreakNow.weeks }) }}</span>
             </p>
             <BarList v-if="sportRows.length > 1" :rows="sportRows" :unit="formatMinutes" />
             <TrendChart :points="minutePoints" type="bar" :height="110" :format="(v) => `${formatNumber(v)} min`" :label="t('week.minutesDay')" />
@@ -212,7 +280,24 @@ const body = computed(() => week.value.body.map((b) => {
 
         <section v-if="week.habits.length" class="card week-card">
           <h2 class="card-title"><Icon name="check" />{{ t('week.habits') }}</h2>
-          <BarList :rows="week.habits.map((h) => [`${h.icon || '✅'} ${h.name}`, h.done])" :unit="(n) => t('week.habitDays', { n, of: week.days })" />
+          <div class="habit-grid">
+            <div class="habit-grid-head">
+              <span></span>
+              <span v-for="d in habitDayCols" :key="d.date" class="habit-day-label" :class="{ today: d.today }">{{ d.short }}</span>
+              <span></span>
+            </div>
+            <div v-for="h in week.habits" :key="h.id" class="habit-grid-row">
+              <span class="habit-grid-name"><span aria-hidden="true">{{ h.icon || '✅' }}</span>{{ h.name }}</span>
+              <button
+                v-for="d in habitDayCols" :key="d.date" type="button" class="habit-dot"
+                :class="{ done: isDone(h.id, d.date), today: d.today }" :disabled="d.future"
+                :aria-pressed="isDone(h.id, d.date)" :aria-label="`${h.name} · ${d.label}`" :title="d.label"
+                @click="toggleHabit(h.id, d.date)"
+              ><Icon v-if="isDone(h.id, d.date)" name="check" /></button>
+              <span class="muted small habit-grid-count">{{ h.done }}/{{ h.of }}</span>
+            </div>
+          </div>
+          <p class="muted small week-note">{{ t('week.habitsHint') }}</p>
         </section>
       </div>
     </template>

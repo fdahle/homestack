@@ -1,11 +1,11 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { lang, t } from '../i18n.js';
 import {
-  bookChange, COVER_SIZE, coverPhoto, errorText, formatIsbn, formatNumber, hasText, languageName, progressOf,
-  NOT_STARTED, seriesText, showToast, STATUS_ICONS, STATUSES,
+  bookChange, COVER_SIZE, coverPhoto, errorText, FORMAT_ICONS, FORMATS, formatIsbn, formatNumber, formatPartial,
+  hasText, languageName, progressOf, NOT_STARTED, seriesText, showToast, STATUS_ICONS, STATUSES,
 } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
@@ -13,12 +13,16 @@ import BookCover from '../components/BookCover.vue';
 import StarRating from '../kit/components/StarRating.vue';
 import PartialDate from '../kit/components/PartialDate.vue';
 import ReaderCard from '../components/ReaderCard.vue';
+import PeopleField from '../components/PeopleField.vue';
 
 const props = defineProps({ id: String });
 const router = useRouter();
 const book = ref(null);
 const calibreWebUrl = ref(null);
 const series = ref([]); // the books of its series in Regal, in order
+const reads = ref([]); // past finished readings
+const allTags = ref([]); // all tags in library for autocomplete
+const tagInput = ref('');
 const reader = ref(null); // its Lesehilfe: whether it can have one, how far it is
 const error = ref('');
 const saveState = ref(''); // '', 'saving', 'saved'
@@ -28,7 +32,7 @@ const showDescription = ref(false);
 // Your entries, as the form shows them
 const form = ref({});
 const fromBook = (b) => ({
-  status: b.status, rating: b.rating, startedOn: b.started_on || '', finishedOn: b.finished_on || '', notes: b.notes || '',
+  status: b.status, format: b.format || null, rating: b.rating, startedOn: b.started_on || '', finishedOn: b.finished_on || '', notes: b.notes || '',
   currentPage: b.current_page ?? '', pages: b.pages ?? '',
 });
 
@@ -38,15 +42,27 @@ function setBook(b, { changed = true } = {}) {
   if (changed) bookChange.value = { id: b.id, book: b };
 }
 
-onMounted(async () => {
+async function loadBook(bookId) {
+  error.value = '';
+  editing.value = null;
   try {
-    const data = await api(`/books/${props.id}`);
+    const data = await api(`/books/${bookId}`);
     setBook(data.book, { changed: false });
     calibreWebUrl.value = data.calibreWebUrl;
     series.value = data.series || [];
+    reads.value = data.reads || [];
+    allTags.value = data.allTags || [];
     reader.value = data.reader || null;
   } catch (err) {
     error.value = errorText(err);
+  }
+}
+
+onMounted(() => loadBook(props.id));
+watch(() => props.id, (nextId, prevId) => {
+  if (nextId && nextId !== prevId) {
+    saveNotes();
+    loadBook(nextId);
   }
 });
 
@@ -54,7 +70,10 @@ let savedTimer = null;
 async function save(patch) {
   saveState.value = 'saving';
   try {
-    const { book: b } = await api(`/books/${book.value.id}`, { method: 'PATCH', body: patch });
+    const data = await api(`/books/${book.value.id}`, { method: 'PATCH', body: patch });
+    const b = data.book;
+    if (data.series) series.value = data.series;
+    if (data.allTags) allTags.value = data.allTags;
     // Keep notes being typed; take everything else from the server (it may fill in dates)
     const notes = form.value.notes;
     setBook(b);
@@ -70,8 +89,52 @@ async function save(patch) {
 }
 
 const setStatus = (status) => status !== form.value.status && save({ status });
+const setFormat = (fmt) => save({ format: form.value.format === fmt ? null : fmt });
 const setRating = (rating) => save({ rating });
 const setDate = (key, value) => save({ [key]: value || null });
+
+function addTag() {
+  const raw = tagInput.value.replace(/[,;]+$/, '').trim();
+  tagInput.value = '';
+  if (!raw || !book.value) return;
+  const current = book.value.tags || [];
+  if (current.some((x) => x.toLowerCase() === raw.toLowerCase())) return;
+  save({ tags: [...current, raw] });
+}
+
+function removeTag(tag) {
+  if (!book.value) return;
+  save({ tags: (book.value.tags || []).filter((x) => x !== tag) });
+}
+
+const tagSuggestions = computed(() => {
+  const current = new Set((book.value?.tags || []).map((x) => x.toLowerCase()));
+  return allTags.value.filter((x) => !current.has(x.toLowerCase()));
+});
+
+async function reread() {
+  busy.value = true;
+  try {
+    const data = await api(`/books/${book.value.id}/reread`, { method: 'POST' });
+    setBook(data.book);
+    reads.value = data.reads || [];
+    if (data.series) series.value = data.series;
+    showToast(t('book.rereadStarted'));
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function removeRead(readId) {
+  try {
+    const data = await api(`/books/${book.value.id}/reads/${readId}`, { method: 'DELETE' });
+    reads.value = data.reads || [];
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
 
 // --- where you are ---
 
@@ -116,7 +179,6 @@ const facts = computed(() => {
     b.pages && [t('book.pages'), formatNumber(b.pages)],
     b.isbns.length && [t('book.isbn'), b.isbns.map(formatIsbn).join(', ')],
     b.language && [t('book.language'), languageName(b.language)],
-    b.tags.length && [t('book.tags'), b.tags.join(', ')],
   ].filter(Boolean);
 });
 
@@ -169,7 +231,9 @@ async function refresh() {
   busy.value = true;
   try {
     const notes = form.value.notes;
-    setBook((await api(`/books/${book.value.id}/refresh`, { method: 'POST' })).book);
+    const data = await api(`/books/${book.value.id}/refresh`, { method: 'POST' });
+    setBook(data.book);
+    if (data.series) series.value = data.series;
     form.value.notes = notes;
     showToast(t('book.refreshed'));
   } catch (err) {
@@ -243,10 +307,13 @@ async function remove() {
             <span v-if="book.pages">{{ t('book.pagesN', { n: formatNumber(book.pages) }) }}</span>
             <span v-if="book.language && book.language !== lang">{{ languageName(book.language) }}</span>
           </p>
-          <div v-if="book.in_calibre || book.calibre_id" class="tags">
+          <div v-if="book.in_calibre || book.calibre_id || book.format || book.tags.length || book.lent_to?.length" class="tags">
+            <span v-if="book.lent_to?.length" class="tag lent"><Icon name="user" />{{ t('book.lentToNames', { names: book.lent_to.map((p) => p.name).join(', ') }) }}</span>
+            <span v-if="book.format" class="tag"><Icon :name="FORMAT_ICONS[book.format]" />{{ t(`formats.${book.format}`) }}</span>
             <span v-if="book.in_calibre && book.formats.length" class="tag ebook"><Icon name="tablet" />{{ t('book.ebook') }} · {{ book.formats.join(', ') }}</span>
             <span v-else-if="book.in_calibre" class="tag" :title="t('book.noFileHint')">{{ t('book.noFile') }}</span>
-            <span v-else class="tag gone">{{ t('book.goneFromCalibre') }}</span>
+            <span v-else-if="book.calibre_id" class="tag gone">{{ t('book.goneFromCalibre') }}</span>
+            <RouterLink v-for="tg in book.tags" :key="tg" :to="{ path: '/', query: { tag: tg } }" class="tag clickable-tag">{{ tg }}</RouterLink>
           </div>
         </div>
       </section>
@@ -323,6 +390,51 @@ async function remove() {
         <div v-if="showFinished" class="date-field">
           <span class="field-label">{{ form.status === 'dropped' ? t('book.dropped') : t('book.finished') }}</span>
           <PartialDate :model-value="form.finishedOn" @update:model-value="setDate('finishedOn', $event)" />
+        </div>
+
+        <div v-if="form.status === 'read'" class="row-buttons">
+          <button type="button" class="btn small" :disabled="busy" @click="reread"><Icon name="book-open" />{{ t('book.reread') }}</button>
+        </div>
+
+        <div>
+          <span class="field-label">{{ t('book.format') }}</span>
+          <div class="chips" role="group" :aria-label="t('book.format')">
+            <button v-for="fmt in FORMATS" :key="fmt" type="button" class="chip" :class="{ active: form.format === fmt }" @click="setFormat(fmt)">
+              <Icon :name="FORMAT_ICONS[fmt]" />{{ t(`formats.${fmt}`) }}
+            </button>
+          </div>
+        </div>
+
+        <PeopleField :label="t('book.lentTo')" :model-value="book.lent_to || []" @update:model-value="save({ lentTo: $event })" />
+        <PeopleField :label="t('book.recommendedBy')" :model-value="book.recommended_by || []" @update:model-value="save({ recommendedBy: $event })" />
+
+        <!-- A Calibre book's tags are Calibre's: the sync would put them back, so they're only shown above -->
+        <div v-if="!book.in_calibre">
+          <label for="book-tag-input"><span>{{ t('book.tags') }}</span></label>
+          <div class="tag-editor">
+            <span v-for="tg in book.tags" :key="tg" class="tag-chip">
+              <RouterLink :to="{ path: '/', query: { tag: tg } }">{{ tg }}</RouterLink>
+              <button type="button" class="chip-x" :aria-label="t('delete')" @click="removeTag(tg)"><Icon name="close" /></button>
+            </span>
+            <input
+              id="book-tag-input" v-model="tagInput" list="regal-tag-list" :placeholder="t('book.tagPlaceholder')"
+              @keydown.enter.prevent="addTag" @input="tagInput.endsWith(',') && addTag()" @blur="addTag"
+            />
+          </div>
+          <datalist id="regal-tag-list"><option v-for="tg in tagSuggestions" :key="tg" :value="tg" /></datalist>
+        </div>
+
+        <div v-if="reads.length" class="reads-history">
+          <span class="field-label">{{ t('book.pastReads') }}</span>
+          <ul class="reads-list">
+            <li v-for="r in reads" :key="r.id">
+              <span class="grow">
+                {{ [r.started_on && formatPartial(r.started_on), r.finished_on && formatPartial(r.finished_on)].filter(Boolean).join(' – ') || t('book.readEarlier') }}
+                <small v-if="r.rating" class="muted"> · {{ (r.rating / 2).toFixed(r.rating % 2 ? 1 : 0) }} ★</small>
+              </span>
+              <button type="button" class="icon-btn small danger" :aria-label="t('delete')" @click="removeRead(r.id)"><Icon name="close" /></button>
+            </li>
+          </ul>
         </div>
 
         <label>

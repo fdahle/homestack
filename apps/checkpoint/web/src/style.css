@@ -45,6 +45,33 @@
 .hours { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
 .hours .icon { width: 17px; height: 17px; }
 .manual { margin-top: 16px; }
+.quiet-link { color: inherit; }
+.quiet-link:hover { color: var(--accent); }
+a.tag:hover { color: var(--accent); border-color: var(--accent); }
+.replay { align-self: flex-start; margin-top: -4px; }
+/* Your own play time: a short field with its unit */
+.with-unit { display: flex; align-items: center; gap: 8px; }
+.with-unit input { width: 7em; }
+/* People: their names as chips, each with a cross */
+.people-field .chip { gap: 2px; padding-right: 4px; }
+.people-field .chip a { color: inherit; }
+.chip-x { display: inline-flex; border: 0; background: none; color: inherit; padding: 2px; cursor: pointer; opacity: 0.7; }
+.chip-x:hover { opacity: 1; }
+.chip-x .icon { width: 13px; height: 13px; }
+/* Earlier playthroughs */
+.runs li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.runs li:last-child { border-bottom: 0; }
+.runs .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.runs .meta { font-size: 0.82rem; }
+.run-icon { width: 20px; height: 20px; color: var(--st, var(--muted)); flex: none; }
+.runs .icon-btn { color: var(--muted); }
+
+/* --- library --- */
+
+/* How many DLC sit with a game (they open from its page) */
+.dlc-pin { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.72rem; font-weight: 650; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+/* The release radar above the wishlist */
+.radar .tile small { color: var(--s-wishlist); font-weight: 600; }
 
 /* --- up next --- */
 
@@ -105,7 +132,9 @@
 .steam-list .icon-btn .icon { width: 18px; height: 18px; }
 /* The button to bring the picked games in stays in reach while you scroll */
 .steam-bar { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px); display: flex; justify-content: center; margin-top: 14px; }
-.steam-bar .btn { box-shadow: var(--shadow); }
+.steam-bar { gap: 8px; }
+.steam-bar .btn, .steam-bar select { box-shadow: var(--shadow); }
+.steam-bar select { width: auto; }
 @media (min-width: 1024px) {
   .steam-bar { bottom: 20px; }
 }

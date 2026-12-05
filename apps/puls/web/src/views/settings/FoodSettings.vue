@@ -1,8 +1,10 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { api, errorText, online, showToast } from '../../api.js';
 import { lang, t } from '../../i18n.js';
 import { NUTRIENTS, per100Values, portionValues, QUALITY, readNumber } from '../../lib/food.js';
+import { readPhoto } from '../../lib/image.js';
 import { deleteFood, liveFoods, store, updateFood } from '../../store/puls.js';
 import TopBar from '../../kit/components/TopBar.vue';
 import Icon from '../../kit/components/Icon.vue';
@@ -56,6 +58,34 @@ const lines = computed(() => {
   ].filter(Boolean);
 });
 
+const scanInput = ref(null);
+const scanning = ref(false);
+async function scanPhoto(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || scanning.value || !food.value) return;
+  scanning.value = true;
+  try {
+    const img = await readPhoto(file);
+    const scanned = await api('/scan-label', { method: 'POST', body: img });
+    const patch = {
+      basis: scanned.basis,
+      unit: scanned.unit,
+      ...Object.fromEntries(NUTRIENTS.filter((k) => scanned[k] != null).map((k) => [k, scanned[k]])),
+    };
+    if (scanned.brand && !food.value.brand) patch.brand = scanned.brand;
+    if (scanned.portion_name && !food.value.portion_name) patch.portion_name = scanned.portion_name;
+    if (scanned.portion_amount && !food.value.portion_amount) patch.portion_amount = scanned.portion_amount;
+    if (scanned.quality && !food.value.quality) patch.quality = scanned.quality;
+    updateFood(props.id, patch);
+    showToast(t('food.scanned'));
+  } catch (err) {
+    showToast(errorText(err));
+  } finally {
+    scanning.value = false;
+  }
+}
+
 function remove() {
   deleteFood(props.id);
   router.replace('/settings/foods');
@@ -87,6 +117,12 @@ function remove() {
     </section>
 
     <section class="card form">
+      <div v-if="store.settings.ai && online" class="scan-row">
+        <input ref="scanInput" type="file" accept="image/*" capture="environment" class="sr-only" @change="scanPhoto" />
+        <button type="button" class="btn small" :disabled="scanning" @click="scanInput?.click()">
+          <Icon :name="scanning ? 'sparkle' : 'camera'" />{{ scanning ? t('food.scanning') : t('food.scanLabel') }}
+        </button>
+      </div>
       <div class="field">
         <span>{{ t('food.valuesFor') }}</span>
         <div class="segmented wide" role="radiogroup" :aria-label="t('food.valuesFor')">

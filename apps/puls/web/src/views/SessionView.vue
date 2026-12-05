@@ -1,10 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { t } from '../i18n.js';
-import { EFFORTS, formatMinutes, parseNumber } from '../lib/training.js';
-import { deleteSession, mergeSessions, sportOf, store, twinsOf, updateSession } from '../store/puls.js';
-import { formatNumber, showToast } from '../kit/util.js';
+import { lang, t } from '../i18n.js';
+import { EFFORTS, formatMinutes, lastWorkoutSets, parseNumber } from '../lib/training.js';
+import { deleteSession, liveSessions, mergeSessions, sportOf, store, twinsOf, updateSession } from '../store/puls.js';
+import { formatNumber, showToast, toDate } from '../kit/util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SportPicker from '../components/SportPicker.vue';
@@ -49,6 +49,13 @@ function setDistance(value) {
 // The exercises show once there are some, or when you ask for them
 const showSets = ref(false);
 const hasSets = computed(() => session.value?.sets?.length > 0);
+const prevWorkout = computed(() => (session.value && !hasSets.value ? lastWorkoutSets(liveSessions.value, session.value) : null));
+const prevDate = computed(() => (prevWorkout.value ? new Intl.DateTimeFormat(lang.value, { day: 'numeric', month: 'short' }).format(toDate(prevWorkout.value.date)) : ''));
+function copyLastWorkout() {
+  if (!prevWorkout.value) return;
+  set({ sets: prevWorkout.value.sets });
+  showSets.value = true;
+}
 
 // Logged yourself and from Garmin too: one tap makes them one
 const twins = computed(() => (session.value ? twinsOf(session.value) : []));
@@ -139,7 +146,13 @@ function remove() {
       <GymSets v-if="hasSets || showSets" :session="session" />
       <template v-else>
         <p class="muted small">{{ t('session.setsHow') }}</p>
-        <button type="button" class="btn small" @click="showSets = true"><Icon name="plus" />{{ t('session.addSets') }}</button>
+        <div class="row-buttons">
+          <button v-if="prevWorkout" type="button" class="btn small primary" @click="copyLastWorkout">
+            <Icon name="repeat" />{{ t('session.copyLast', { date: prevDate }) }}
+          </button>
+          <button type="button" class="btn small" @click="showSets = true"><Icon name="plus" />{{ t('session.addSets') }}</button>
+        </div>
+        <p v-if="prevWorkout" class="muted small">{{ prevWorkout.exercises.join(' · ') }}</p>
       </template>
     </section>
 

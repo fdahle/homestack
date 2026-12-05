@@ -27,3 +27,14 @@ test('umlauts and ß either way; the title before the place', () => {
 test('a query too short or too long is refused', () => {
   for (const q of ['', 'a', 'x'.repeat(101), undefined]) assert.throws(() => searchEvents(events, q, now), /bad_query/);
 });
+
+test('in-app search supports details, limit and description matching', () => {
+  const withDesc = [
+    ...events,
+    { uid: 'd#2026-12-07T14:00', title: 'Besprechung', start: '2026-12-07T14:00', end: '2026-12-07T15:00', all_day: false, location: '', description: 'Budgetplanung 2027', source: { type: 'own', id: 1 } },
+  ];
+  const res = searchEvents(withDesc, 'budget', now, { limit: 20, details: true });
+  assert.equal(res.hits.length, 1);
+  assert.deepEqual(res.hits[0].day, '2026-12-07');
+  assert.deepEqual(res.hits[0].source, { type: 'own', id: 1 });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homestackApps, megabytes, missingSecret, proxySecret, switchedOn } from '../server/settings';
+import { homestackApps, megabytes, missingSecret, proxySecret, switchedOn, withFernweh } from '../server/settings';
 
 describe('the settings the server reads', () => {
   it('takes yes however a .env file writes it', () => {
@@ -42,5 +42,12 @@ describe('homestackApps', () => {
       { id: 'watchlist', url: 'https://watch.example.org' },
     ]);
     expect(homestackApps(undefined)).toEqual([]);
+  });
+
+  it("takes Fernweh's address from FERNWEH_URL over HOMESTACK_APPS", () => {
+    const apps = homestackApps('fernweh=https://places.example.org todo=https://tasks.example.org');
+    expect(withFernweh(apps, undefined)).toEqual(apps);
+    expect(withFernweh(apps, 'https://map.example.org/')).toEqual([{ id: 'todo', url: 'https://tasks.example.org' }, { id: 'fernweh', url: 'https://map.example.org' }]);
+    expect(withFernweh([], 'not an address')).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { t } from '../i18n.js';
 import { byDay, layoutDay } from '../lib/calendar.js';
-import { colorOf, range, state, timeRange, today, weekdayShort } from '../store.js';
+import { colorOf, range, timeRange, today, visibleEvents, weekdayShort } from '../store.js';
 
 // The week: an hour grid from Monday to Sunday, the all-day events above it. Meetings that
 // overlap stand side by side. Opens scrolled to the morning; a line marks now. A tap on a free
@@ -12,10 +12,10 @@ const HOUR = 48; // px per hour
 const hours = Array.from({ length: 24 }, (_, h) => h);
 
 const allDay = computed(() => {
-  const map = byDay(state.events.filter((e) => e.all_day), range.value.days);
+  const map = byDay(visibleEvents.value.filter((e) => e.all_day), range.value.days);
   return range.value.days.map((d) => ({ day: d, events: map.get(d) }));
 });
-const columns = computed(() => range.value.days.map((d) => ({ day: d, boxes: layoutDay(state.events, d, { minHeight: 22 }) })));
+const columns = computed(() => range.value.days.map((d) => ({ day: d, boxes: layoutDay(visibleEvents.value, d, { minHeight: 22 }) })));
 
 const nowMinutes = ref(0);
 const tick = () => {

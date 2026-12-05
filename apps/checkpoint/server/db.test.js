@@ -28,5 +28,5 @@ test('"played on": one platform as text becomes a list, nothing becomes an empty
   // And the Steam columns came along
   const columns = store.db.prepare('PRAGMA table_info(games)').all().map((c) => c.name);
   for (const c of ['steam_appid', 'steam_minutes', 'steam_deck_minutes', 'steam_last_played']) assert.ok(columns.includes(c), c);
-  assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(store.db.prepare('PRAGMA user_version').get().user_version, 3);
 });

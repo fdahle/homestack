@@ -38,8 +38,8 @@ const TASKS_SCHEMA = `
   --   Ticking off a repeating task moves it to its next date (and keeps a done copy).
   -- priority: 0 none, 1 low, 2 medium, 3 high. subtasks: JSON [{ id, title, done }].
   -- remind: 1 = a push at due_time. done_at / deleted_at: when (NULL: not).
-  -- people: JSON [{ id, name }], friends from Stammtisch ("@Anna"); the name is kept so it
-  --   still shows without Stammtisch.
+  -- people: JSON [{ id, name }], friends from People ("@Anna"); the name is kept so it
+  --   still shows without People.
   CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
     list_id TEXT,
@@ -83,12 +83,32 @@ export function createTaskStore(db) {
     CREATE INDEX IF NOT EXISTS tasks_open ON tasks (done_at, due_date);
   `);
 
+  let engine;
+  function purgeTask(row) {
+    db.prepare("UPDATE tasks SET title = '', note = '', subtasks = '[]', people = '[]', repeat = NULL, purged = 1, seq = ? WHERE id = ?")
+      .run(engine.nextSeq(), row.id);
+  }
+
   const kinds = {
-    task: { table: 'tasks', clean: cleanTaskPatch, json: ['repeat', 'subtasks', 'people'], bool: ['remind'], out: taskOut },
+    task: {
+      table: 'tasks',
+      clean: cleanTaskPatch,
+      json: ['repeat', 'subtasks', 'people'],
+      bool: ['remind'],
+      out: taskOut,
+      apply({ row, patch, write }) {
+        if (patch.purge) {
+          if (row) purgeTask(row);
+          return {};
+        }
+        write(patch);
+        return {};
+      },
+    },
     list: { table: 'lists', clean: cleanListPatch, out: listOut },
     area: areaKind(db, { member: listId }),
   };
-  const engine = createSync(db, { kinds });
+  engine = createSync(db, { kinds });
 
   // POST /api/sync (kit/sync.js)
   const sync = (body) => engine.sync(body).answer;
@@ -121,7 +141,7 @@ export function createTaskStore(db) {
                 AND due_time IS NOT NULL AND (due_date || 'T' || due_time) > ? AND (due_date || 'T' || due_time) <= ?`)
       .all(from, to).map(taskOut);
 
-  // For Stammtisch (link.js, /api/link/tasks): a friend's tasks, open ones first, then the
+  // For People (link.js, /api/link/tasks): a friend's tasks, open ones first, then the
   // last few done
   function tasksAbout(personId) {
     const about = `deleted_at IS NULL AND purged = 0
@@ -238,7 +258,7 @@ function cleanSubtasks(subtasks) {
   });
 }
 
-// Friends from Stammtisch: their id there and their name
+// Friends from People: their id there and their name
 function cleanPeople(people) {
   if (!Array.isArray(people) || people.length > 20) throw new BadRequest('bad_people');
   const seen = new Set();
@@ -252,6 +272,7 @@ function cleanPeople(people) {
 
 export function cleanTaskPatch(patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new BadRequest('bad_patch');
+  if (patch.purge === true) return { purge: true };
   const out = {};
   if ('title' in patch) out.title = text(patch.title, 'title', 500);
   if ('note' in patch) out.note = text(patch.note, 'note', 20_000);

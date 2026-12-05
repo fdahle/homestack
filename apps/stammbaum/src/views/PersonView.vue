@@ -13,7 +13,7 @@ import { ageOf, displayName, hasBirthday, longDate, parseDate, shortName, today,
 import type { IconName } from '../ui/icons';
 import { openLightbox } from '../ui/lightbox';
 import { showsCauses } from '../ui/prefs';
-import { addToPerson, editable, editPerson, getFamily, pickRelative, state, viewer } from '../app/store';
+import { addToPerson, editable, editPerson, getFamily, mapLink, peopleLink, pickRelative, state, viewer } from '../app/store';
 import PersonBubble from './PersonBubble.vue';
 import PersonTile from './PersonTile.vue';
 import SIcon from '../app/SIcon.vue';
@@ -123,6 +123,24 @@ const lines = computed(() => {
   return out;
 });
 
+/**
+ * Where they live, were born and died, each on Fernweh's map — when Fernweh is there
+ * (FERNWEH_URL or HOMESTACK_APPS). The same place once.
+ */
+const places = computed(() => {
+  void state.version;
+  const { person } = props;
+  const seen = new Set<string>();
+  const out: Array<{ text: string; href: string }> = [];
+  for (const place of [person.lives, person.birthplace, person.deathplace]) {
+    if (!place || seen.has(place.toLowerCase())) continue;
+    seen.add(place.toLowerCase());
+    const href = mapLink(place);
+    if (href) out.push({ text: placeName(place), href });
+  }
+  return out;
+});
+
 /** What can be done from here: a link where there is a place to go, a button where something happens. */
 const actions = computed(() => {
   void state.version;
@@ -137,6 +155,9 @@ const actions = computed(() => {
   if (page.value.hasChildren) out.push({ icon: 'down', label: w.descendants, href: `#/down/${id}` });
   // The same choices as on the tree, not only deep in the editor.
   if (editable()) out.push({ icon: 'plus', label: w.addMenu, click: () => addToPerson(person) });
+  // A contact in People by the same name: their page there.
+  const contact = peopleLink(person);
+  if (contact) out.push({ icon: 'person', label: w.openInPeople, href: contact });
   return out;
 });
 const canEdit = computed(() => (state.version, editable()));
@@ -241,6 +262,10 @@ onBeforeUnmount(() => {
             <img :src="url" alt="" loading="lazy" />
           </button>
         </div>
+        <p v-if="places.length" class="focus-places">
+          <span>{{ words.onMap }}</span>
+          <a v-for="place in places" :key="place.href" :href="place.href">{{ place.text }}</a>
+        </p>
         <div class="focus-actions">
           <template v-for="action in actions" :key="action.label">
             <a v-if="action.href" :href="action.href" class="btn btn-sm btn-soft btn-primary"><SIcon :name="action.icon" />{{ action.label }}</a>

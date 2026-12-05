@@ -7,7 +7,7 @@ import { api } from './kit/api.js';
 import { rememberedRef } from './kit/util.js';
 import { APPS, otherApps } from './kit/links.js';
 import { lang, t } from './i18n.js';
-import { addDays, AGENDA_DAYS, iso, toDate, viewRange } from './lib/calendar.js';
+import { addDays, AGENDA_DAYS, iso, MAX_AGENDA_DAYS, toDate, viewRange } from './lib/calendar.js';
 
 const wide = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches;
 export const view = rememberedRef('termine.view', wide ? 'week' : 'agenda', { allowed: ['agenda', 'week', 'month'] });
@@ -16,18 +16,23 @@ export const mode = rememberedRef('termine.mode', 'all', { allowed: ['all', 'pri
 export const today = ref(iso(new Date()));
 setInterval(() => (today.value = iso(new Date())), 60_000);
 export const anchor = ref(today.value);
-// The list grows by 30 days at a time ("Weitere 30 Tage")
+// The list grows by 30 days at a time ("Weitere 30 Tage"), up to a full year
 export const agendaDays = ref(AGENDA_DAYS);
+export function moreAgendaDays() {
+  agendaDays.value = Math.min(MAX_AGENDA_DAYS, agendaDays.value + AGENDA_DAYS);
+}
 
 export const range = computed(() => {
   const r = viewRange(view.value, anchor.value);
   if (view.value !== 'agenda' || agendaDays.value === AGENDA_DAYS) return r;
-  const to = addDays(anchor.value, agendaDays.value - 1);
-  return { ...r, to, days: Array.from({ length: agendaDays.value }, (_, i) => addDays(anchor.value, i)) };
+  const count = Math.min(MAX_AGENDA_DAYS, agendaDays.value);
+  const to = addDays(anchor.value, count - 1);
+  return { ...r, to, days: Array.from({ length: count }, (_, i) => addDays(anchor.value, i)) };
 });
 
 // notes: whether meeting notes can be made (Notizbuch is linked)
 export const state = reactive({ events: [], sources: [], notes: false, loading: false, failed: false, loadedKey: '' });
+export const refreshing = ref(false);
 
 let asked = 0;
 export async function load() {
@@ -47,6 +52,62 @@ export async function load() {
 }
 watch([range, mode], () => load());
 
+// Trigger a server-side feed refresh and reload the current calendar range
+export async function refreshNow() {
+  if (refreshing.value) return false;
+  refreshing.value = true;
+  try {
+    await api('/feeds/refresh', { method: 'POST' });
+    await load();
+    return true;
+  } finally {
+    refreshing.value = false;
+  }
+}
+
+// --- quick source/calendar visibility toggles (kept on this device) ---
+
+const HIDDEN_KEY = 'termine.hidden';
+function readHidden() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((v) => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+export const hiddenSources = ref(readHidden());
+watch(hiddenSources, (list) => {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(list));
+  } catch {
+    // storage unavailable
+  }
+});
+
+export const sourceKey = (s) => (s.type === 'own' ? 'own' : `${s.type}:${s.id}`);
+export const eventSourceKey = (e) => (e.source.type === 'own' ? 'own' : `${e.source.type}:${e.source.id}`);
+export const isSourceHidden = (key) => hiddenSources.value.includes(key);
+export function toggleSource(key) {
+  hiddenSources.value = hiddenSources.value.includes(key)
+    ? hiddenSources.value.filter((k) => k !== key)
+    : [...hiddenSources.value, key];
+}
+export function unhideSource(key) {
+  if (hiddenSources.value.includes(key)) hiddenSources.value = hiddenSources.value.filter((k) => k !== key);
+}
+export function showAllSources() {
+  hiddenSources.value = [];
+}
+
+export const activeSources = computed(() => state.sources.filter((s) => s.on));
+export const hiddenCount = computed(() => activeSources.value.filter((s) => hiddenSources.value.includes(sourceKey(s))).length);
+export const visibleEvents = computed(() => {
+  if (!hiddenSources.value.length) return state.events;
+  const hidden = new Set(hiddenSources.value);
+  return state.events.filter((e) => !hidden.has(eventSourceKey(e)));
+});
+
 // --- the sources: a feed's colour, an app's colour and address ---
 
 export const FEED_COLORS = ['blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'gray'];
@@ -55,6 +116,12 @@ export function sourceOf(e) {
   if (e.source.type === 'own') return state.sources.find((s) => s.type === 'own') || null;
   return state.sources.find((s) => s.type === e.source.type && s.id === e.source.id) || null;
 }
+export function sourceColor(s) {
+  if (!s) return 'var(--cal-blue)';
+  if (s.type === 'app') return APPS[s.id]?.color || 'var(--muted)';
+  return `var(--cal-${FEED_COLORS.includes(s.color) ? s.color : 'blue'})`;
+}
+export const sourceLabel = (s) => (s.type === 'own' ? t('own.name') : s.type === 'app' ? APPS[s.id]?.name || s.name || s.id : s.name || '');
 // A CSS colour for the event: the feed's (a variable in style.css) or the app's own
 export function colorOf(e) {
   if (e.source.type === 'app') return APPS[e.source.id]?.color || 'var(--muted)';
@@ -101,4 +168,6 @@ export function detailOf(e) {
   if (e.kind === 'anniversary') return t(e.partnership === 'married' ? 'cal.wedding' : 'cal.anniversary', { n: e.years || '?' });
   return e.detail || '';
 }
-export const iconOf = (e) => ({ task: 'circle', birthday: 'cake', anniversary: 'heart', trip: 'map', place: 'pin', plan: 'users' })[e.kind] || null;
+// Watchlist's episodes and Checkpoint's releases come without a kind: their app's icon
+export const iconOf = (e) => ({ task: 'circle', birthday: 'cake', anniversary: 'heart', trip: 'map', place: 'pin', plan: 'users' })[e.kind]
+  || (e.source.type === 'app' && { watchlist: 'play', checkpoint: 'flag' }[e.source.id]) || null;

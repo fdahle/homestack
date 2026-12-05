@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { addMonths, nextWeekday, weekday } from './dates.js';
 import { anchored, firstDue, nextDue, presetOf, PRESETS } from './repeat.js';
 import { parseQuick } from './quick.js';
+import { matchesQuery, norm } from './search.js';
+import { moveSubtaskList, reorderedPositions } from './order.js';
 
 // 2026-11-21 is a Saturday
 const today = '2026-11-21';
@@ -136,4 +138,59 @@ test('quick add: a tapped-away chip keeps its words', () => {
   const r = quick('Guten Morgen sagen', ['date']);
   assert.equal(r.title, 'Guten Morgen sagen');
   assert.deepEqual(r.fields, {});
+});
+
+test('search: norm and matchesQuery fold accents, umlauts and ß', () => {
+  assert.equal(norm('Müller'), 'muller');
+  assert.equal(norm('Straße'), 'strasse');
+  assert.equal(norm('Café Éclair'), 'cafe eclair');
+
+  const sample = {
+    title: 'Brief an Familie Müller',
+    note: 'Hauptstraße 12, Café nebenan',
+    subtasks: [{ id: 's1', title: 'Brötchen holen', done: false }],
+    people: [{ id: 1, name: 'Jürgen Weiß' }],
+  };
+  assert.equal(matchesQuery(sample, 'muller'), true);
+  assert.equal(matchesQuery(sample, 'hauptstrasse'), true);
+  assert.equal(matchesQuery(sample, 'muller strasse'), true);
+  assert.equal(matchesQuery(sample, 'cafe brotchen'), true);
+  assert.equal(matchesQuery(sample, 'jurgen weiss'), true);
+  assert.equal(matchesQuery(sample, 'muller fehlend'), false);
+  assert.equal(matchesQuery(sample, '   '), false);
+});
+
+test('order: moving subtasks up and down', () => {
+  const subs = [{ id: 'a', title: '1' }, { id: 'b', title: '2' }, { id: 'c', title: '3' }];
+  assert.deepEqual(moveSubtaskList(subs, 'b', -1).map((s) => s.id), ['b', 'a', 'c']);
+  assert.deepEqual(moveSubtaskList(subs, 'b', 1).map((s) => s.id), ['a', 'c', 'b']);
+  assert.equal(moveSubtaskList(subs, 'a', -1), null);
+  assert.equal(moveSubtaskList(subs, 'c', 1), null);
+  assert.equal(moveSubtaskList(subs, 'nope', 1), null);
+});
+
+test('order: moving lists updates positions cleanly, including within an area', () => {
+  const all = [
+    { id: 'a', position: 0 },
+    { id: 'b', position: 0 },
+    { id: 'c', position: 0 },
+  ];
+  assert.deepEqual(reorderedPositions(all, 'a', 1), [
+    { id: 'b', position: 1 },
+    { id: 'a', position: 2 },
+    { id: 'c', position: 3 },
+  ]);
+
+  const ordered = [
+    { id: 'a', position: 1 },
+    { id: 'b', position: 2 },
+    { id: 'c', position: 3 },
+  ];
+  // Area showing only a and c: moving a down swaps a and c, leaving b at 2
+  assert.deepEqual(reorderedPositions(ordered, 'a', 1, [ordered[0], ordered[2]]), [
+    { id: 'c', position: 1 },
+    { id: 'a', position: 3 },
+  ]);
+  assert.deepEqual(reorderedPositions(ordered, 'a', -1), []);
+  assert.deepEqual(reorderedPositions(ordered, 'c', 1), []);
 });

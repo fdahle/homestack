@@ -29,6 +29,7 @@ export const router = createRouter({
       children: [{ path: ':id(\\d+)', name: 'film', component: film, props: true }],
     },
     { path: '/filme/neu', name: 'film-add', component: add, props: films, meta: { ...films, page: 'add' } },
+    { path: '/filme/heute-abend', name: 'film-tonight', component: () => import('./views/TonightView.vue'), meta: { ...films, page: 'tonight' } },
     { path: '/filme/statistik', name: 'film-stats', component: () => import('./views/FilmStatsView.vue'), meta: { ...films, page: 'stats' } },
 
     // Series
@@ -57,6 +58,8 @@ export const router = createRouter({
       component: () => import('./views/SettingsView.vue'),
       children: [
         { path: 'tmdb', name: 'settings-tmdb', component: () => import('./views/settings/TmdbSettings.vue') },
+        { path: 'dienste', name: 'settings-services', component: () => import('./views/settings/ServicesSettings.vue') },
+        { path: 'import', name: 'settings-import', component: () => import('./views/settings/ImportSettings.vue') },
         { path: 'konto', name: 'settings-account', component: () => import('./kit/components/AccountPage.vue'), props: { back: '/einstellungen' } },
       ],
     },

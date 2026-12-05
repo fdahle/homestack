@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { openDatabase } from './db.js';
-import { estimateMeal, EstimateError, toPatch } from './estimate.js';
+import { estimateMeal, EstimateError, scanLabel, scanMeal, toPatch } from './estimate.js';
 import { cleanMealPatch, cleanSessionPatch, createPulsStore, isRealDate } from './puls.js';
+import { createWeeklySummary } from './summary.js';
+import { createNudges, isValidPushEndpoint } from './nudges.js';
 
 function setup() {
   const store = openDatabase(':memory:');
@@ -70,7 +72,7 @@ test('sessions keep their sets, ticks their habit and day', () => {
   ] });
   assert.deepEqual(r.rejected, []);
   assert.equal(r.items.sport[0].name, 'Gym');
-  assert.deepEqual(r.items.session[0].sets, [{ exercise: 'Bankdrücken', reps: 8, weight: 70.3 }]);
+  assert.deepEqual(r.items.session[0].sets, [{ exercise: 'Bankdrücken', reps: 8, weight: 70.25 }]);
   assert.equal(r.items.tick[0].habit_id, habit);
   assert.equal(r.items.measurement[0].value, 74.4);
 });
@@ -97,10 +99,11 @@ test('checks: dates, numbers, the garmin id', () => {
 
 test('the target: defaults, changes, limits', () => {
   const { store } = setup();
-  assert.deepEqual(store.target(), { goal: 'hold', offsetKcal: 0, baseKcal: 2200, proteinPerKg: 1.6 });
-  assert.deepEqual(store.setTarget({ goal: 'lose', offsetKcal: -300 }), { goal: 'lose', offsetKcal: -300, baseKcal: 2200, proteinPerKg: 1.6 });
+  assert.deepEqual(store.target(), { goal: 'hold', offsetKcal: 0, baseKcal: 2200, proteinPerKg: 1.6, streakSessionsPerWeek: 2 });
+  assert.deepEqual(store.setTarget({ goal: 'lose', offsetKcal: -300, streakSessionsPerWeek: 3 }), { goal: 'lose', offsetKcal: -300, baseKcal: 2200, proteinPerKg: 1.6, streakSessionsPerWeek: 3 });
   assert.throws(() => store.setTarget({ goal: 'bulk' }), /bad_goal/);
   assert.throws(() => store.setTarget({ baseKcal: 200 }), /bad_baseKcal/);
+  assert.throws(() => store.setTarget({ streakSessionsPerWeek: 0 }), /bad_streakSessionsPerWeek/);
   assert.throws(() => store.setTarget({ other: 1 }), /bad_target/);
 });
 
@@ -165,4 +168,101 @@ test('food checks: basis, unit, a portion size above 0, grams to one decimal', (
   assert.deepEqual(bad({ quality: 'great' }), ['bad_quality']);
   const r = store.puls.sync({ since: 0, changes: [change('food', randomUUID(), { name: 'Quark', basis: '100', protein: 11.27, sugar: 4.04 })] });
   assert.deepEqual([r.items.food[0].protein, r.items.food[0].sugar], [11.3, 4]);
+});
+
+test('photo scans: label scan produces a clean food patch, meal scan produces text + estimate', async () => {
+  const label = await scanLabel({ data: 'QUJD', mediaType: 'image/jpeg' }, {
+    client: fakeClient({
+      stop_reason: 'end_turn',
+      parsed_output: {
+        name: 'Magerquark', brand: 'Milbona', basis: '100', unit: 'g', portion_name: 'Becher', portion_amount: 250,
+        kcal: 67.4, protein: 12.16, fat: 0.2, sat_fat: 0.1, carbs: 4, sugar: 4, fiber: 0, salt: 0.1, quality: 'good',
+      },
+    }),
+  });
+  assert.deepEqual(label, {
+    name: 'Magerquark', brand: 'Milbona', basis: '100', unit: 'g', portion_name: 'Becher', portion_amount: 250,
+    kcal: 67, protein: 12.2, fat: 0.2, sat_fat: 0.1, carbs: 4, sugar: 4, fiber: 0, salt: 0.1, quality: 'good',
+  });
+  await assert.rejects(scanLabel({ data: 'not-base64!', mediaType: 'image/jpeg' }, { client: fakeClient({}) }), (e) => e.code === 'bad_image');
+  await assert.rejects(scanLabel({ data: 'QUJD', mediaType: 'image/svg+xml' }, { client: fakeClient({}) }), (e) => e.code === 'bad_image');
+
+  const scanned = await scanMeal({ data: 'QUJD', mediaType: 'image/jpeg', slot: 'dinner' }, {
+    client: fakeClient({
+      stop_reason: 'end_turn',
+      parsed_output: {
+        text: 'Lachs mit Reis und Brokkoli', kcal: 642, protein: 42, fat: 20, sat_fat: 4, carbs: 65, sugar: 3, fiber: 6, salt: 1.5,
+        quality: 'good', quality_note: 'viel Protein und Gemüse', items: [{ name: 'Lachs', kcal: 320, protein: 32, fat: 18, sat_fat: 3.5, carbs: 0, sugar: 0, fiber: 0, salt: 0.3, quality: 'good' }],
+      },
+    }),
+  });
+  assert.equal(scanned.text, 'Lachs mit Reis und Brokkoli');
+  assert.equal(scanned.kcal, 640);
+  assert.equal(scanned.protein, 42);
+});
+
+test('weekly AI summary caches per ISO week and surfaces on Start', async () => {
+  const { store } = setup();
+  const sport = randomUUID();
+  store.puls.sync({ since: 0, changes: [
+    change('sport', sport, { name: 'Laufen', icon: '🏃', position: 1 }),
+    change('session', randomUUID(), { date: '2026-12-02', sport_id: sport, minutes: 45, effort: 4 }),
+  ] });
+  let calls = 0;
+  const client = {
+    beta: {
+      messages: {
+        parse: async () => {
+          calls++;
+          return { stop_reason: 'end_turn', parsed_output: { text: 'Gute Trainingswoche mit solidem Lauf.', one_line: 'Solider Lauf diese Woche.' } };
+        },
+      },
+    },
+  };
+  // Sunday 6 Dec 2026, 20:00 (same ISO week starting Monday 2026-11-30)
+  const summary = createWeeklySummary({ store, client, now: () => new Date(2026, 11, 6, 20, 0) });
+  assert.equal(summary.get('2026-12-03'), null);
+  const first = await summary.generate('2026-12-03');
+  assert.equal(first.week, '2026-11-30');
+  assert.equal(first.text, 'Gute Trainingswoche mit solidem Lauf.');
+  assert.equal(calls, 1);
+  // Cached on second call unless force: true
+  await summary.generate('2026-12-02');
+  assert.equal(calls, 1);
+  await summary.generate('2026-12-02', { force: true });
+  assert.equal(calls, 2);
+  assert.deepEqual(summary.forStart(), { week: '2026-11-30', kw: 49, text: 'Solider Lauf diese Woche.', path: '/week?w=2026-11-30' });
+});
+
+test('Web Push nudges: endpoint validation, schedule rules, and max 2 per day cap', async () => {
+  const { store } = setup();
+  assert.equal(isValidPushEndpoint('https://fcm.googleapis.com/fcm/send/abc'), true);
+  assert.equal(isValidPushEndpoint('https://web.push.apple.com/xyz'), true);
+  assert.equal(isValidPushEndpoint('http://127.0.0.1/push'), false);
+  assert.equal(isValidPushEndpoint('https://evil.example.com/push'), false);
+
+  store.push.save({ endpoint: 'https://fcm.googleapis.com/fcm/send/1', p256dh: 'k', auth: 'a' });
+  store.setNudges({ noTrainingDays: 4, dinnerHour: 19, weighInDay: 1, habitsHour: 19 });
+  const sport = randomUUID();
+  const habit = randomUUID();
+  store.puls.sync({ since: 0, changes: [
+    change('sport', sport, { name: 'Laufen', position: 1 }),
+    change('session', randomUUID(), { date: '2026-11-25', sport_id: sport, minutes: 30 }), // 5 days before Nov 30
+    change('meal', randomUUID(), { date: '2026-11-30', slot: 'lunch', text: 'Salat', kcal: 400 }),
+    change('habit', habit, { name: 'Dehnen', position: 1 }),
+  ] });
+
+  const sent = [];
+  const nudges = createNudges(store, { sendPush: async (_sub, payload) => sent.push(JSON.parse(payload)) });
+  // Monday morning 08:00: weigh-in day fires
+  const monMorning = new Date(2026, 10, 30, 8, 0);
+  await nudges.check(monMorning);
+  assert.deepEqual(sent.map((m) => m.tag), ['weighin']);
+  // Monday evening 19:30: noTraining + dinner + habits would all match, but capped at 2 total per day (1 left)
+  const monEvening = new Date(2026, 10, 30, 19, 30);
+  await nudges.check(monEvening);
+  assert.equal(sent.length, 2);
+  // Checking again on the same day sends nothing more
+  await nudges.check(monEvening);
+  assert.equal(sent.length, 2);
 });

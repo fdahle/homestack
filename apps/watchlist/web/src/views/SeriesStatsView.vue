@@ -24,10 +24,14 @@ const all = computed(() => series.value || []);
 const started = computed(() => all.value.filter((s) => SEEN.series.includes(s.status) || s.watched));
 const rated = computed(() => all.value.filter((s) => s.rating));
 const count = (status) => all.value.filter((s) => s.status === status).length;
+// Episodes seen on earlier times through a show (watched again) count too
+const seenEpisodes = (s) => s.watched + (s.past?.episodes || 0);
+const seenMinutes = (s) => s.minutes + (s.past?.minutes || 0);
+const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
 
 const tiles = computed(() => {
-  const episodes = all.value.reduce((n, s) => n + s.watched, 0);
-  const minutes = all.value.reduce((n, s) => n + s.minutes, 0);
+  const episodes = all.value.reduce((n, s) => n + seenEpisodes(s), 0);
+  const minutes = all.value.reduce((n, s) => n + seenMinutes(s), 0);
   const avg = rated.value.length ? rated.value.reduce((sum, s) => sum + s.rating, 0) / rated.value.length : null;
   return [
     { label: t('stats.seriesStarted'), value: formatNumber(started.value.length), icon: 'tv', sub: t('stats.finishedSub', { n: count('finished') }) },
@@ -40,11 +44,13 @@ const tiles = computed(() => {
 // Episodes per year, from the newest year back to the first
 const perYear = computed(() => {
   const counts = new Map();
-  for (const s of all.value) for (const [y, n] of Object.entries(s.years)) counts.set(Number(y), (counts.get(Number(y)) || 0) + n);
+  for (const s of all.value) {
+    for (const years of [s.years, s.past?.years || {}]) for (const [y, n] of Object.entries(years)) counts.set(Number(y), (counts.get(Number(y)) || 0) + n);
+  }
   if (!counts.size) return [];
   return yearRows(counts);
 });
-const withoutDate = computed(() => all.value.reduce((n, s) => n + s.watched - Object.values(s.years).reduce((a, b) => a + b, 0), 0));
+const withoutDate = computed(() => all.value.reduce((n, s) => n + seenEpisodes(s) - sum(s.years) - sum(s.past?.years), 0));
 
 const statusRows = computed(() => SERIES_STATUSES.map((s) => [t(`status.${s}`), count(s), s]).filter(([, n]) => n));
 const statusLink = (label) => `${PATHS.series.library}?status=${statusRows.value.find(([l]) => l === label)?.[2]}`;
@@ -54,8 +60,8 @@ const countryRows = computed(() => countBy(started.value, (x) => x.countries).sl
 const countryLink = (name) => `${PATHS.series.library}?country=${countryRows.value.find(([l]) => l === name)?.[2]}`;
 const networkRows = computed(() => countBy(started.value, (s) => s.networks).slice(0, 8));
 // Where the hours went: the shows you spent the most time with
-const timeRows = computed(() => [...all.value].filter((s) => s.minutes).sort((a, b) => b.minutes - a.minutes).slice(0, 8)
-  .map((s) => [s.title, Math.round(s.minutes / 60)]));
+const timeRows = computed(() => [...all.value].filter((s) => seenMinutes(s)).sort((a, b) => seenMinutes(b) - seenMinutes(a)).slice(0, 8)
+  .map((s) => [s.title, Math.round(seenMinutes(s) / 60)]));
 const ratingRows = computed(() => {
   const counts = new Map(countBy(rated.value, (s) => s.rating));
   const ratings = [...counts.keys()];

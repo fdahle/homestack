@@ -93,3 +93,44 @@ export function gpxFilename(name) {
   const fallback = t('trip.file')
   return `${(name || fallback).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || fallback}.gpx`
 }
+
+// The shortest order of stops as the crow flies, starting at the first one (a route, not a round
+// trip): nearest neighbour first, then 2-opt swaps while they shorten it. Fine for the few dozen
+// stops a trip has. points: [{ lat, lng }] → their indexes in the new order.
+export function optimizeOrder(points) {
+  const n = points.length
+  if (n < 3) return points.map((_, i) => i)
+  const d = points.map((a) => points.map((b) => haversineMeters(a, b)))
+  const order = [0]
+  const left = new Set(points.keys())
+  left.delete(0)
+  while (left.size) {
+    const last = order.at(-1)
+    let best = null
+    for (const i of left) if (best === null || d[last][i] < d[last][best]) best = i
+    order.push(best)
+    left.delete(best)
+  }
+  // Reversing order[i..j] swaps the legs (i-1 → i) and (j → j+1); at the end there is no j+1
+  const gain = (i, j) => {
+    const before = d[order[i - 1]][order[i]] + (j + 1 < n ? d[order[j]][order[j + 1]] : 0)
+    const after = d[order[i - 1]][order[j]] + (j + 1 < n ? d[order[i]][order[j + 1]] : 0)
+    return before - after
+  }
+  for (let improved = true, rounds = 0; improved && rounds < 50; rounds++) {
+    improved = false
+    for (let i = 1; i < n - 1; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (gain(i, j) > 0.01) {
+          order.splice(i, j - i + 1, ...order.slice(i, j + 1).reverse())
+          improved = true
+        }
+      }
+    }
+  }
+  return order
+}
+
+// The day of a stop, for grouping a trip's stops by day: the day it is planned for, or the day it
+// was visited (only full dates; 'YYYY-MM-DD' or null)
+export const stopDay = (marker) => [marker?.planned_at, marker?.visited_at].find((d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '')) ?? null

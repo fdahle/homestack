@@ -6,7 +6,9 @@ import { useMarkersStore } from '../src/stores/markers.js'
 import { useCategoriesStore } from '../src/stores/categories.js'
 import { useCollectionsStore } from '../src/stores/collections.js'
 import { useImportExport } from '../src/composables/useImportExport.js'
-import { parsePlaces, detectFormat, htmlToText, readKmz } from '../src/utils/geoImport.js'
+import { parsePlaces, detectFormat, htmlToText, readKmz, parseTrack, simplifyTrack } from '../src/utils/geoImport.js'
+import { toGeoJson, toKml, toGpx, tripStops, exportFilename } from '../src/utils/geoExport.js'
+import { trackTrip } from '../src/composables/useTrackImport.js'
 import { lang } from '../src/kit/i18n.js'
 
 // The assertions compare English texts
@@ -351,4 +353,84 @@ test('folders can become categories or be ignored; the export import refuses Geo
   transfer.onFileSelected({ target: { files: [{ name: 'places.json', text: JSON.stringify({ type: 'FeatureCollection', features: [] }) }] } })
   assert.match(transfer.importError.value, /GeoJSON/)
   assert.equal(transfer.importMarkers.value, null)
+})
+
+// ── Places out, for other map apps (utils/geoExport.js), and tracks in as trips ──
+
+const trip = { id: 7, name: 'Portugal & Spanien', is_trip: 1 }
+const places = [
+  { id: 2, lat: 41.15, lng: -8.61, label: 'Porto', description: 'Brücke <Dom Luís>', address: 'Ribeira', country: 'Portugal', external_url: 'https://porto.example', image_url: '/api/photos/abcdefgh12.jpg', collections: [{ id: 7, name: 'Portugal & Spanien', position: 2 }], categories: [{ id: 1, name: 'Stadt' }] },
+  { id: 1, lat: 38.72, lng: -9.14, label: 'Lissabon', collections: [{ id: 7, name: 'Portugal & Spanien', position: 1 }], categories: [] },
+  { id: 3, lat: 40, lng: -8, label: 'Ohne Stopp', collections: [{ id: 7, name: 'Portugal & Spanien', position: null }], categories: [] },
+]
+
+test('export: GeoJSON round-trips through the import, a trip adds its line in stop order', () => {
+  assert.deepEqual(tripStops(places, trip).map(m => m.label), ['Lissabon', 'Porto'])
+  assert.equal(tripStops(places, { id: 7, is_trip: 0 }), null)
+  const data = JSON.parse(toGeoJson(places, { trip }))
+  assert.equal(data.features.length, 4)
+  assert.deepEqual(data.features[3].geometry, { type: 'LineString', coordinates: [[-9.14, 38.72], [-8.61, 41.15]] })
+  assert.equal(data.features[0].properties.image, undefined) // a photo on this server means nothing elsewhere
+  const { rows, skipped } = parsePlaces(JSON.stringify(data), 'x.geojson')
+  assert.equal(data.features[0].properties.folder, 'Portugal & Spanien')
+  assert.equal(skipped, 1) // the line
+  assert.deepEqual(rows.map(r => [r.label, r.coords.lat, r.address ?? null, r.group]), [['Porto', 41.15, 'Ribeira', 'Portugal & Spanien'], ['Lissabon', 38.72, null, 'Portugal & Spanien'], ['Ohne Stopp', 40, null, 'Portugal & Spanien']])
+  assert.equal(rows[0].external_url, 'https://porto.example')
+})
+
+test('export: KML and GPX read back as the same places, escaped, the trip in its order', () => {
+  const kml = toKml('Portugal & Spanien', places, { trip })
+  assert.match(kml, /<name>Portugal &amp; Spanien<\/name>/)
+  assert.match(kml, /<LineString><coordinates>-9\.140000,38\.720000 -8\.610000,41\.150000<\/coordinates><\/LineString>/)
+  const fromKml = parse(kml, 'trip.kml')
+  assert.deepEqual(fromKml.rows.map(r => r.label), ['Lissabon', 'Porto', 'Ohne Stopp'])
+  assert.equal(fromKml.rows[1].description, 'Brücke <Dom Luís>')
+  assert.equal(fromKml.rows[1].external_url, 'https://porto.example')
+  assert.equal(fromKml.skipped, 1)
+
+  const gpx = toGpx('Portugal', places, { trip })
+  assert.match(gpx, /<rte>[\s\S]*<rtept lat="38\.720000" lon="-9\.140000">[\s\S]*<rtept lat="41\.150000"/)
+  const fromGpx = parse(gpx, 'trip.gpx')
+  assert.deepEqual(fromGpx.rows.map(r => [r.label, r.group]), [['Lissabon', 'Portugal & Spanien'], ['Porto', 'Portugal & Spanien'], ['Ohne Stopp', 'Portugal & Spanien']])
+  assert.equal(fromGpx.rows[1].external_url, 'https://porto.example')
+  // Not a trip: the places as they come, no route
+  assert.doesNotMatch(toGpx('Alle', places), /<rte>/)
+  assert.equal(exportFilename('Portugal & Spanien', 'kml'), 'portugal-spanien.kml')
+})
+
+test('a GPX or KML track is read as one line, thinned out to fit a trip leg', () => {
+  const gpx = `<?xml version="1.0"?>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>Datei</name></metadata>
+  <wpt lat="1" lon="1"><name>Not part of the line</name></wpt>
+  <trk><name>Rundweg Herzogstand</name>
+    <trkseg><trkpt lat="47.60" lon="11.30"><time>2026-08-14T07:12:00Z</time></trkpt><trkpt lat="47.61" lon="11.31"/></trkseg>
+    <trkseg><trkpt lat="47.62" lon="11.32"/><trkpt lat="95" lon="11.33"/></trkseg>
+  </trk>
+</gpx>`
+  const track = parseTrack(gpx, 'walk.gpx', { DOMParser: MiniDOMParser })
+  assert.deepEqual(track, { name: 'Rundweg Herzogstand', date: '2026-08-14', points: [{ lat: 47.6, lng: 11.3 }, { lat: 47.61, lng: 11.31 }, { lat: 47.62, lng: 11.32 }] })
+
+  const kml = `<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document><name>Doc</name>
+    <Placemark><name>Pin</name><Point><coordinates>1,1</coordinates></Point></Placemark>
+    <Placemark><name>Fahrt</name><LineString><coordinates>11.3,47.6,0 11.4,47.7,0
+      11.5,47.8,0</coordinates></LineString></Placemark></Document></kml>`
+  assert.deepEqual(parseTrack(kml, 'drive.kml', { DOMParser: MiniDOMParser }).points.map(p => p.lat), [47.6, 47.7, 47.8])
+  const gx = '<kml><Placemark><gx:Track><when>2025-05-01T10:00:00Z</when><gx:coord>11.3 47.6 500</gx:coord><gx:coord>11.4 47.7 510</gx:coord></gx:Track></Placemark></kml>'
+  assert.deepEqual(parseTrack(gx, 'watch.kml', { DOMParser: MiniDOMParser }), { name: 'watch', date: '2025-05-01', points: [{ lat: 47.6, lng: 11.3 }, { lat: 47.7, lng: 11.4 }] })
+
+  assert.throws(() => parseTrack('<gpx><wpt lat="1" lon="1"/></gpx>', 'x.gpx', { DOMParser: MiniDOMParser }), /no track/)
+  assert.throws(() => parseTrack('{"type":"FeatureCollection"}', 'x.json', { DOMParser: MiniDOMParser }), /GPX or KML/)
+
+  // 2000 points along a zigzag keep their ends and come down to at most 50
+  const many = Array.from({ length: 2000 }, (_, i) => ({ lat: 47 + i / 10000, lng: 11 + (i % 100 < 50 ? i % 100 : 100 - (i % 100)) / 10000 }))
+  const thin = simplifyTrack(many, 50)
+  assert.ok(thin.length <= 50 && thin.length > 10, String(thin.length))
+  assert.deepEqual([thin[0], thin.at(-1)], [many[0], many.at(-1)])
+  assert.equal(simplifyTrack(many.slice(0, 5), 50).length, 5)
+
+  const plan = trackTrip({ name: 'Herzogstand', points: many, date: '2026-08-14' })
+  assert.deepEqual(plan.collection, { name: 'Herzogstand', is_trip: true, show_route_line: false, show_exact_route: true, start_date: '2026-08-14', end_date: null })
+  assert.deepEqual([plan.start.lat, plan.end.lat], [47, many.at(-1).lat])
+  assert.equal(plan.start.label, 'Herzogstand: start')
+  assert.ok(plan.via.length <= 48)
 })

@@ -11,6 +11,7 @@ import { createOffline } from '../kit/offline.js';
 import { createAreas } from '../kit/areas.js';
 import { isImage, prepareFile } from '../lib/files.js';
 import { readTakeout } from '../lib/keep.js';
+import { readMarkdownImport } from '../lib/mdimport.js';
 
 // A note's colours ('' is none). The server checks against the same list (server/notes.js);
 // style.css has a light and a dark shade of each.
@@ -326,6 +327,59 @@ export async function importKeep(files, onProgress) {
       }
     }
     if (picked.length) result.files += await addFiles(note.fields.id, picked, { touch: false });
+  }
+  onProgress?.(notes.length, notes.length);
+  return result;
+}
+
+// --- reading a picture or PDF with Claude (server/read.js) ---
+
+// Only pictures and PDFs, once uploaded, and only when the server has a key (GET /api/settings)
+export const canReadWithAi = (file) => Boolean(store.settings.ai) && !file.pending && (isImage(file) || file.type === 'application/pdf');
+
+// mode: 'text' (what it says) or 'summary'. The answer goes under the note's text; → the body
+// from before, for undo. Throws the ApiError (ai_off, ai_declined, ai_failed, too_large, …).
+export async function readWithAi(file, mode) {
+  const { text } = await api(`/read/${file.id}`, { method: 'POST', body: { mode } });
+  const note = store.notes.get(file.note_id);
+  if (!note || note.deleted_at) return null;
+  const before = note.body;
+  updateNote(note.id, { body: before.trim() ? `${before.trimEnd()}
+
+${text}` : text });
+  return before;
+}
+
+// --- importing Markdown (.md files or a Notizbuch export ZIP) ---
+
+export async function importMarkdown(files, onProgress) {
+  const { notes, unreadable } = await readMarkdownImport(files);
+  const result = { added: 0, existing: 0, files: 0, missing: 0, unreadable, found: notes.length };
+  const live = [...store.notes.values()].filter((n) => !n.deleted_at);
+  for (const [i, note] of notes.entries()) {
+    onProgress?.(i, notes.length);
+    const { fields } = note;
+    const duplicate = live.some((n) =>
+      n.title === fields.title
+      && n.body === fields.body
+      && (!note.hasFrontMatterCreated || n.created_at === fields.created_at),
+    );
+    if (duplicate) {
+      result.existing++;
+      continue;
+    }
+    const created = createNote(fields);
+    live.push(created);
+    result.added++;
+    const picked = [];
+    for (const file of note.files) {
+      try {
+        picked.push(new File([await file.open()], file.name, { type: file.type }));
+      } catch {
+        result.missing++;
+      }
+    }
+    if (picked.length) result.files += await addFiles(created.id, picked, { touch: false });
   }
   onProgress?.(notes.length, notes.length);
   return result;

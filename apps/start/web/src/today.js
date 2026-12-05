@@ -1,8 +1,9 @@
 // Turns each app's answer to /api/link/today (passed on by Start's server as it came) into the
 // rows of its card. Every app has its own shape (its README); here they all become
-//   { key, title, detail, when, href, image, imageWide, cover, icon, overdue, prio, progress, tick, gift }
+//   { key, title, detail, when, href, image, imageWide, cover, icon, overdue, prio, progress, tick, gift, page, settle }
 // (cover: the row has a cover, an empty one in its place when the app has none; tick: the
-// row can be ticked off from here, its id)
+// row can be ticked off from here, its id; page: a book's page can be set from here; settle: a
+// past plan can be answered from here, its id)
 // plus a count for the card's head. Addresses inside the answers are the app's own paths:
 // they get the app's public address from HOMESTACK_APPS in front, or no link without one.
 
@@ -79,7 +80,7 @@ const BUILD = {
     return { rows, more: Math.max(0, (Number(data.pinned) || 0) - rows.length), note: areaNote(data) };
   },
 
-  stammtisch(data, base, today) {
+  people(data, base, today) {
     const events = list(data.events).map((e) => ({
       key: `e${e.id}`,
       sort: `${e.date} ${e.time || ''}`,
@@ -100,10 +101,21 @@ const BUILD = {
       // A gift can go to To-do (HomeView, when To-do is there): the friend and the day
       gift: { id: b.id, name: b.name, date: b.date },
     }));
-    return { rows: [...events, ...birthdays].sort((a, b) => a.sort.localeCompare(b.sort)) };
+    // Plans whose day has passed and nobody said whether they happened: answered from here
+    // (HomeView, settle), and before everything else
+    const open = list(data.open).map((e) => ({
+      key: `o${e.id}`,
+      title: e.title,
+      detail: [t('today.didItHappen'), list(e.people).join(', ')].filter(Boolean).join(' · '),
+      when: day(e.end_date || e.date, today),
+      href: link(base, e.path),
+      icon: 'users',
+      settle: e.id,
+    }));
+    return { rows: [...open, ...[...events, ...birthdays].sort((a, b) => a.sort.localeCompare(b.sort))] };
   },
 
-  // The family's birthdays and anniversaries (Stammbaum): no gift here, they aren't friends in Stammtisch
+  // The family's birthdays and anniversaries (Stammbaum); birthdays can also create a gift task in To-do
   stammbaum(data, base, today) {
     const birthdays = list(data.birthdays).map((b) => ({
       key: `b${b.id}`,
@@ -113,6 +125,7 @@ const BUILD = {
       when: day(b.date, today),
       href: link(base, b.path),
       icon: 'cake',
+      gift: { id: b.id, name: b.name, date: b.date },
     }));
     const anniversaries = list(data.anniversaries).map((a) => ({
       key: `a${a.id}`,
@@ -151,7 +164,9 @@ const BUILD = {
         const where = p.chapters && p.chapter ? t('today.chapter', { c: p.chapter, n: p.chapters }) : Number.isFinite(p.percent) ? t('today.percent', { p: Math.round(p.percent) }) : '';
         const detail = [authors, where].filter(Boolean).join(' · ');
         const progress = Number.isFinite(p.percent) ? Math.min(1, Math.max(0, p.percent / 100)) : null;
-        return { key: b.id, title: b.title, detail, progress, href: link(base, b.path), image: link(base, b.cover), cover: true };
+        // page: the page can be set from here (HomeView), with the book's page count when known
+        const page = Number.isInteger(b.id) ? { id: b.id, page: Number.isInteger(b.page) ? b.page : null, pages: Number.isInteger(b.pages) ? b.pages : null } : null;
+        return { key: b.id, title: b.title, detail, progress, href: link(base, b.path), image: link(base, b.cover), cover: true, page };
       }),
     };
   },

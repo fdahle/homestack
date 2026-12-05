@@ -14,7 +14,7 @@ import PeopleMenu from './PeopleMenu.vue';
 
 // The one field to add a task: type, Enter, done, and the field is ready for the next one.
 // Dates, times, priority, list, repeats and friends can be typed into the text ("morgen 9 Uhr !! #Haushalt @Anna";
-// "@" offers your friends from Stammtisch, when it's linked)
+// "@" offers your friends from People, when it's linked)
 // or set with the three buttons. `defaults` come from the page (Today: today; a list: that list);
 // with an area shown, a task goes to the area's first list unless the page names one.
 // `visible(task)`: whether the page shows the new task; if not, a toast says where it went.
@@ -95,6 +95,11 @@ function pickDate(event, close) {
   if (event.target.value) set('due_date', event.target.value, close);
 }
 
+function dismissChip(chip) {
+  const key = chip.kind === 'person' ? `person:${chip.person.id}` : chip.kind;
+  if (!skip.value.includes(key)) skip.value = [...skip.value, key];
+}
+
 // The chips: what the text says, plus what the buttons set
 const dateText = computed(() => {
   const f = fields.value;
@@ -152,7 +157,7 @@ defineExpose({ focus: () => input.value?.focus() });
         :class="chip.kind === 'priority' && `p${chip.priority}`"
         :title="t('quick.keepText', { text: chip.text })"
         @mousedown.prevent
-        @click="skip = [...skip, chip.kind]"
+        @click="dismissChip(chip)"
       >
         <Icon :name="CHIP_ICON[chip.kind]" />{{ CHIP_TEXT[chip.kind](chip) }}<Icon name="close" class="x" />
       </button>

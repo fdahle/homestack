@@ -4,8 +4,9 @@ import { useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import {
-  countriesText, errorText, FILM_STATUSES, formatPartial, formatRuntime, itemChange, PATHS, providersStale, serverSettings, showToast, STATUS_ICONS, yearOf,
+  countriesText, errorText, FILM_STATUSES, formatPartial, formatRuntime, itemChange, itemPath, PATHS, providersStale, serverSettings, showToast, STATUS_ICONS, yearOf,
 } from '../util.js';
+import { factLinks } from '../facts.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import StarRating from '../kit/components/StarRating.vue';
@@ -13,6 +14,8 @@ import PartialDate from '../kit/components/PartialDate.vue';
 import HeroPoster from '../components/HeroPoster.vue';
 import Providers from '../components/Providers.vue';
 import CountryPicker from '../components/CountryPicker.vue';
+import PeopleField from '../components/PeopleField.vue';
+import FactList from '../components/FactList.vue';
 
 const props = defineProps({ id: String });
 const router = useRouter();
@@ -101,20 +104,22 @@ async function setWatchDate(watch, value) {
 }
 const removeWatch = (watch) => request(`/films/${film.value.id}/watches/${watch.id}`, { method: 'DELETE' });
 
-// --- facts ---
+// --- facts: director, cast, genres and countries each open the library with them ---
 
 const facts = computed(() => {
   const f = film.value;
   if (!f) return [];
+  const links = factLinks('films');
   return [
     f.release_date && [t('film.released'), formatPartial(f.release_date)],
     f.runtime && [t('film.runtime'), formatRuntime(f.runtime)],
-    f.director && [t('film.director'), f.director],
-    f.countries.length && [t('title.countries'), countriesText(f)],
-    f.cast_names.length && [t('title.cast'), f.cast_names.join(', ')],
-    f.genres.length && [t('title.genres'), f.genres.join(', ')],
+    f.director && [t('film.director'), links.search(f.director.split(', '))],
+    f.countries.length && [t('title.countries'), links.countries(f.countries)],
+    f.cast_names.length && [t('title.cast'), links.search(f.cast_names)],
+    f.genres.length && [t('title.genres'), links.genres(f.genres)],
   ].filter(Boolean);
 });
+const genreLink = (g) => ({ path: PATHS.films.library, query: { genre: g } });
 
 // --- TMDB, by hand, delete ---
 
@@ -180,7 +185,7 @@ async function remove() {
             <span v-if="film.countries.length">{{ countriesText(film) }}</span>
           </p>
           <p v-if="film.director" class="byline">{{ t('film.by', { name: film.director }) }}</p>
-          <div v-if="film.genres.length" class="tags"><span v-for="g in film.genres" :key="g" class="tag">{{ g }}</span></div>
+          <div v-if="film.genres.length" class="tags"><RouterLink v-for="g in film.genres" :key="g" :to="genreLink(g)" class="tag">{{ g }}</RouterLink></div>
           <p v-if="film.tagline" class="tagline">{{ film.tagline }}</p>
         </div>
       </section>
@@ -235,6 +240,9 @@ async function remove() {
           </div>
         </div>
 
+        <PeopleField :label="t('people.recommendedBy')" :model-value="film.recommended_by" @update:model-value="save({ recommendedBy: $event })" />
+        <PeopleField v-if="showLog" :label="t('people.watchedWith')" :model-value="film.watched_with" @update:model-value="save({ watchedWith: $event })" />
+
         <label>
           <span>{{ t('title.notes') }}</span>
           <textarea v-model="form.notes" rows="4" :placeholder="t('film.notesHint')" @input="notesInput" @blur="saveNotes"></textarea>
@@ -242,18 +250,28 @@ async function remove() {
       </section>
 
       <section v-if="facts.length || film.overview" class="card">
-        <dl class="facts">
-          <template v-for="[label, value] in facts" :key="label">
-            <dt>{{ label }}</dt>
-            <dd>{{ value }}</dd>
-          </template>
-        </dl>
+        <FactList :facts="facts" />
         <template v-if="film.overview">
           <p class="summary" :class="{ clamped: !showOverview }">{{ film.overview }}</p>
           <button v-if="film.overview.length > 260" class="link-btn small" @click="showOverview = !showOverview">{{ showOverview ? t('less') : t('more') }}</button>
         </template>
         <p v-if="film.tmdb_id" class="source">
           <a :href="`https://www.themoviedb.org/movie/${film.tmdb_id}`" target="_blank" rel="noopener noreferrer"><Icon name="external" />{{ t('title.onTmdb') }}</a>
+        </p>
+      </section>
+
+      <section v-if="film.collection_id" class="card collection">
+        <h2 class="card-title">{{ film.collection_name || t('film.collection') }}</h2>
+        <ul v-if="film.collection_films.length" class="collection-list">
+          <li v-for="c in film.collection_films" :key="c.id">
+            <RouterLink :to="itemPath('films', c.id)" :class="`st-${c.status}`">
+              <Icon :name="STATUS_ICONS[c.status]" /><span class="grow">{{ c.title }}</span><small v-if="c.release_date" class="muted">{{ yearOf(c.release_date) }}</small>
+            </RouterLink>
+          </li>
+        </ul>
+        <p v-else class="muted small">{{ t('film.collectionAlone') }}</p>
+        <p class="source">
+          <a :href="`https://www.themoviedb.org/collection/${film.collection_id}`" target="_blank" rel="noopener noreferrer"><Icon name="external" />{{ t('film.collectionOnTmdb') }}</a>
         </p>
       </section>
 

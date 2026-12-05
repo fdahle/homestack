@@ -22,7 +22,7 @@ access_control:
     # cookies), and the app switcher loads sibling icons from here. Nothing private in them.
     - domain:
         - home.fdahle.de
-        - friends.fdahle.de
+        - people.fdahle.de
         - tasks.fdahle.de
         - notes.fdahle.de
         - places.fdahle.de
@@ -36,11 +36,13 @@ access_control:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
       policy: bypass
 
-    # Calendar apps fetch Stammtisch's, To-do's and Termine's feeds on their own; the URL carries its own secret token.
+    # Calendar apps fetch People's, To-do's, Termine's and Stammbaum's (birthdays) feeds on their own;
+    # the URL carries its own secret token.
     - domain:
-        - friends.fdahle.de
+        - people.fdahle.de
         - tasks.fdahle.de
         - calendar.fdahle.de
+        - family.fdahle.de
       resources:
         - '^/ics/'
       policy: bypass
@@ -55,10 +57,10 @@ access_control:
 
     # --- all your personal apps: only you (group:admin) ---
 
-    # Personal data (friends, home overview, tasks, notes, places, health): second factor (asked once per login).
+    # Personal data (people, home overview, tasks, notes, places, health): second factor (asked once per login).
     - domain:
         - home.fdahle.de
-        - friends.fdahle.de
+        - people.fdahle.de
         - tasks.fdahle.de
         - notes.fdahle.de
         - places.fdahle.de
@@ -77,7 +79,7 @@ access_control:
       policy: two_factor
 
     # --- Stammbaum ---
-    # family.fdahle.de has its rules (only you, plus a bypass for its share links) in
+    # family.fdahle.de has its rules (only you, plus bypasses for its share links and /ics/) in
     # apps/stammbaum/deploy/authelia.yml.
 
     # --- optional: a separate Stapel container for someone else (e.g. comics-papa.fdahle.de) ---

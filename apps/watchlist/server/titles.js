@@ -52,6 +52,21 @@ function minutes(v) {
   return n;
 }
 
+// People from People the app sends ([{ id, name }]): who recommended it, who you watched it with.
+// The name is kept, so it still shows without People.
+function people(v, code) {
+  if (v === undefined) return undefined;
+  if (v === null) return [];
+  if (!Array.isArray(v) || v.length > 20) throw new BadRequest(code);
+  const seen = new Set();
+  return v.flatMap((p) => {
+    if (!p || typeof p !== 'object' || !Number.isSafeInteger(p.id) || p.id < 1) throw new BadRequest(code);
+    if (seen.has(p.id)) return [];
+    seen.add(p.id);
+    return [{ id: p.id, name: String(p.name ?? '').trim().slice(0, 200) }];
+  });
+}
+
 function yourEntries(body, statuses) {
   const out = {};
   if (body.status !== undefined) {
@@ -64,6 +79,8 @@ function yourEntries(body, statuses) {
     out.rating = r;
   }
   out.notes = text(body.notes, 20_000);
+  out.recommended_by = people(body.recommendedBy, 'bad_people');
+  out.watched_with = people(body.watchedWith, 'bad_people');
   return out;
 }
 
@@ -100,6 +117,8 @@ export function cleanSeriesInput(body, { manual = false } = {}) {
   if (body.shuffle !== undefined) out.shuffle = body.shuffle ? 1 : 0;
   // Blur the descriptions of unseen episodes, or not; null: as the general setting says
   if (body.spoilers !== undefined) out.spoilers = body.spoilers === null ? null : body.spoilers ? 1 : 0;
+  // Fetch TMDB's specials (season 0) too, or not
+  if (body.specials !== undefined) out.specials = body.specials ? 1 : 0;
   if (manual) {
     titleField(body, out);
     out.first_air_date = partialDate(body.firstAirDate);
@@ -214,7 +233,16 @@ export function fromTmdbMovie(d, region = 'DE') {
     countries: countriesOf(d),
     tmdb_poster: d.poster_path || null,
     providers: providersFor(d['watch/providers'], region),
+    ...collectionOf(d),
   };
+}
+
+// The series of films a film belongs to on TMDB (belongs_to_collection): 0 for none
+export function collectionOf(d) {
+  const c = d?.belongs_to_collection;
+  return Number.isInteger(c?.id) && c.id > 0
+    ? { collection_id: c.id, collection_name: String(c.name || '').trim() || null }
+    : { collection_id: 0, collection_name: null };
 }
 
 // Runtime of an episode: TMDB's list of typical runtimes is often empty for newer shows
@@ -225,7 +253,8 @@ function typicalRuntime(d) {
 }
 
 // A series from TMDB's /tv/{id} (with credits, translations and watch/providers) → database fields.
-// Specials (season 0) are left out: they don't count towards having seen a show.
+// Specials (season 0) are left out of the seasons: they don't count towards having seen a show
+// (a series can still have their episodes fetched, see tvDetails).
 export function fromTmdbTv(d, region = 'DE') {
   const title = String(d.name || '').trim() || String(d.original_name || '').trim() || `TMDB ${d.id}`;
   const original = String(d.original_name || '').trim();
@@ -253,10 +282,10 @@ export function fromTmdbTv(d, region = 'DE') {
   };
 }
 
-// The episodes of one season from TMDB's /tv/{id}/season/{n}
+// The episodes of one season from TMDB's /tv/{id}/season/{n} (season 0: the specials)
 export function episodesFromSeason(season) {
   return (season?.episodes || [])
-    .filter((e) => Number.isInteger(e.season_number) && e.season_number > 0 && Number.isInteger(e.episode_number))
+    .filter((e) => Number.isInteger(e.season_number) && e.season_number >= 0 && Number.isInteger(e.episode_number))
     .map((e) => ({
       season: e.season_number,
       number: e.episode_number,

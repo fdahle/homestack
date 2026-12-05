@@ -19,6 +19,15 @@
 // titles match. id: 'film-<id>' or 'series-<id>'; detail: the year and "Film" or "Serie"; image:
 // the poster, as above. q from 2 to 100 characters, else a 400 (bad_query).
 //
+//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
+//   → { events: [{ id, title, date, time: null, detail, kind: 'episode' | 'film', path }] }
+//
+// The unseen episodes of the shows you follow on the day they air (id 'ep-<episode id>', title:
+// the show, detail: "S2 E3 · its name"), and the films on your watchlist on the day they come out,
+// where TMDB knows the day (id 'film-<id>', detail: "Film · the director"), by day (store.linkCalendar).
+// path opens the show or film here. A range that isn't two real days at most 120 days apart gets
+// a 400 (bad_range).
+//
 //   POST /api/link/done  { id }    ticks an aired episode seen today ("Gesehen" on Start's card)
 //   → the card again, + undo: { id, status }
 //   POST /api/link/undo  { undo }  unseen again → the card again
@@ -37,14 +46,35 @@ export function searchQuery(req) {
   return q;
 }
 
-// episodes: () => the list for today. search: (q) => { hits, more } (store.searchTitles).
+// ?from=…&to=… for the calendar: real days, `to` not before `from`, at most 120 days apart
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function calendarRange({ from, to } = {}) {
+  const ok = (d) => {
+    if (typeof d !== 'string' || !DAY_RE.test(d)) return false;
+    const ms = Date.parse(`${d}T00:00:00Z`);
+    return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === d;
+  };
+  if (!ok(from) || !ok(to) || to < from || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 120 * 86_400_000) {
+    throw new BadRequest('bad_range');
+  }
+  return { from, to };
+}
+
+// episodes: () => the list for today. calendar: (from, to) => { events } (store.linkCalendar).
+// search: (q) => { hits, more } (store.searchTitles).
 // watch: (episodeId, watched) => { from } or null when nothing changed: ticks or unticks it, the
 // status following (from: the series' status before). setStatus: (episodeId, status) puts it back.
 // token: one or more, separated by spaces.
-export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', episodes, search, watch, setStatus }) {
+export function mountLinkApi(app, { token = process.env.LINK_TOKEN || '', episodes, calendar, search, watch, setStatus }) {
   const tokens = linkTokens(token, { id: 'watchlist' });
   const card = () => ({ episodes: episodes() });
   mountLink(app, '/api/link/today', card, { tokens });
+  if (calendar) {
+    mountLink(app, '/api/link/calendar', (req) => {
+      const { from, to } = calendarRange(req.query);
+      return calendar(from, to);
+    }, { tokens });
+  }
   mountLink(app, '/api/link/search', (req) => search(searchQuery(req)), { tokens });
   if (!watch) return;
 

@@ -2,20 +2,22 @@
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
-import { countBy, errorText, formatNumber, starValue, STATUSES, yearOf } from '../util.js';
+import { countBy, errorText, finishes, formatNumber, starValue, STATUSES, yearOf } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import BarList from '../kit/components/BarList.vue';
 import BookTile from '../components/BookTile.vue';
 
 const books = ref(null);
+const reads = ref([]); // the earlier reads of books read again
 const goal = ref(null);
 const today = ref('');
 const error = ref('');
 
 onMounted(async () => {
   try {
-    const data = await api('/books');
+    const [data, earlier] = await Promise.all([api('/books'), api('/reads')]);
+    reads.value = earlier.reads;
     books.value = data.books;
     goal.value = data.readingGoal;
     today.value = data.today;
@@ -26,17 +28,20 @@ onMounted(async () => {
 
 const all = computed(() => books.value || []);
 const read = computed(() => all.value.filter((b) => b.status === 'read'));
+// Every time a book was finished: a book read twice counts twice, each time in its year
+const done = computed(() => finishes(all.value, reads.value));
 const rated = computed(() => all.value.filter((b) => b.rating));
 const thisYear = computed(() => Number(today.value.slice(0, 4)) || new Date().getFullYear());
-const readThisYear = computed(() => read.value.filter((b) => yearOf(b.finished_on) === thisYear.value));
+const readThisYear = computed(() => done.value.filter((f) => yearOf(f.finished_on) === thisYear.value));
 const count = (status) => all.value.filter((b) => b.status === status).length;
 
 const tiles = computed(() => {
-  const pages = read.value.reduce((s, b) => s + (b.pages || 0), 0);
+  const pages = done.value.reduce((s, f) => s + (f.book.pages || 0), 0);
   const withoutPages = read.value.filter((b) => !b.pages).length;
+  const again = done.value.length - read.value.length;
   const avg = rated.value.length ? rated.value.reduce((s, b) => s + b.rating, 0) / rated.value.length : null;
   return [
-    { label: t('stats.read'), value: formatNumber(read.value.length), icon: 'check' },
+    { label: t('stats.read'), value: formatNumber(read.value.length), icon: 'check', sub: again > 0 ? t('stats.rereadsSub', { n: again }) : '' },
     { label: t('stats.pagesRead'), value: formatNumber(pages), icon: 'pages', sub: withoutPages ? t('stats.pagesSub', { n: withoutPages }) : '' },
     { label: t('stats.thisYear', { year: thisYear.value }), value: formatNumber(readThisYear.value.length), icon: 'calendar', sub: count('reading') ? t('stats.readingSub', { n: count('reading') }) : '' },
     { label: t('stats.avgRating'), value: avg ? `${starValue(Math.round(avg * 2) / 2)} ★` : '–', icon: 'trophy', sub: t('stats.ratedSub', { n: rated.value.length }) },
@@ -61,9 +66,9 @@ const goalState = computed(() => {
 // Per year, from the newest year back to the first, years without any included
 function perYearRows(value) {
   const sums = new Map();
-  for (const b of read.value) {
-    const y = yearOf(b.finished_on);
-    if (y) sums.set(y, (sums.get(y) || 0) + value(b));
+  for (const f of done.value) {
+    const y = yearOf(f.finished_on);
+    if (y) sums.set(y, (sums.get(y) || 0) + value(f.book));
   }
   if (!sums.size) return [];
   const years = [...sums.keys()];
@@ -73,7 +78,9 @@ function perYearRows(value) {
 }
 const perYear = computed(() => perYearRows(() => 1));
 const pagesPerYear = computed(() => perYearRows((b) => b.pages || 0));
-const readWithoutDate = computed(() => read.value.filter((b) => !b.finished_on).length);
+const readWithoutDate = computed(() => done.value.filter((f) => !f.finished_on).length);
+// A year opens its review: the books of that year, month by month
+const yearLink = (year) => `/stats/${year}`;
 
 const statusRows = computed(() => STATUSES.map((s) => [t(`status.${s}`), count(s), s]).filter(([, n]) => n));
 const statusLink = (label) => `/?status=${statusRows.value.find(([l]) => l === label)?.[2]}`;
@@ -108,7 +115,7 @@ const favourites = computed(() => [...rated.value].sort((a, b) => b.rating - a.r
 
       <div class="stat-cards">
         <section v-if="goalState" class="card goal" :class="goalState.behind ? 'st-reading' : 'st-read'">
-          <h2 class="card-title">{{ t('stats.goal', { year: thisYear }) }}</h2>
+          <h2 class="card-title"><RouterLink :to="yearLink(thisYear)">{{ t('stats.goal', { year: thisYear }) }}</RouterLink></h2>
           <div class="goal-numbers">
             <strong>{{ formatNumber(goalState.done) }}</strong>
             <span class="muted">{{ t('stats.goalOf', { goal: formatNumber(goal) }) }}</span>
@@ -119,7 +126,7 @@ const favourites = computed(() => [...rated.value].sort((a, b) => b.rating - a.r
 
         <section v-if="perYear.length" class="card">
           <h2 class="card-title">{{ t('stats.perYear') }}</h2>
-          <BarList :rows="perYear" />
+          <BarList :rows="perYear" :to="yearLink" />
           <p v-if="readWithoutDate" class="muted small">{{ t('stats.withoutDate', { n: readWithoutDate }) }}</p>
         </section>
 
@@ -131,7 +138,7 @@ const favourites = computed(() => [...rated.value].sort((a, b) => b.rating - a.r
 
         <section v-if="pagesPerYear.some(([, n]) => n)" class="card">
           <h2 class="card-title">{{ t('stats.pagesPerYear') }}</h2>
-          <BarList :rows="pagesPerYear" />
+          <BarList :rows="pagesPerYear" :to="yearLink" />
         </section>
 
         <section v-if="authorRows.length" class="card">

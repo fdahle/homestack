@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBlogSettings, decodeEntities, editedBlogSettings, patternTooComplex, postSitemaps, urlFilter, wpPostsUrl } from './discover.js';
+import * as cheerio from 'cheerio';
+import { checkBlogSettings, decodeEntities, editedBlogSettings, patternTooComplex, postLength, postSitemaps, urlFilter, wpPostsUrl } from './discover.js';
 
 test('URL patterns that could backtrack for ages are refused', () => {
   for (const p of ['(a+)+$', '(a|ab)*x', '(\\w+\\s?)+$', '((a)+)+', '.*a.*x', '\\d+/\\d+', 'a?a?a?a?a?aaaaa', '(.)\\1', '(a{1,3}){2}']) {
@@ -46,4 +47,24 @@ test('odd addresses from a site are skipped instead of failing everything', () =
 test('titles keep their text after a </p> or a block tag', () => {
   assert.equal(decodeEntities('Fish &amp; chips </p> and <div>more</div>'), 'Fish & chips  and more');
   assert.equal(decodeEntities(undefined), '');
+});
+
+test('a post: its length in words and a preview, from its description or its first real paragraph', () => {
+  const body = 'Wort '.repeat(500);
+  const page = (head) => cheerio.load(`<html><head>${head}</head><body><nav>Menü Start Über</nav><article><p>Kurz.</p><p>Der erste richtige Absatz erzählt, worum es in diesem Beitrag eigentlich geht.</p><p>${body}</p></article></body></html>`);
+  let $ = page('');
+  let out = postLength($, $('article'));
+  assert.equal(out.words, 1 + 12 + 500);
+  assert.equal(out.excerpt, 'Der erste richtige Absatz erzählt, worum es in diesem Beitrag eigentlich geht.');
+
+  $ = page('');
+  out = postLength($, $('article'), 'Eine Beschreibung, die die Seite selbst mitbringt.');
+  assert.equal(out.excerpt, 'Eine Beschreibung, die die Seite selbst mitbringt.');
+
+  $ = cheerio.load(`<article><p>${'lang '.repeat(100)}</p></article>`);
+  out = postLength($, $('article'));
+  assert.ok(out.excerpt.length <= 242 && out.excerpt.endsWith(' …'));
+
+  $ = cheerio.load('<article></article>');
+  assert.deepEqual(postLength($, $('article')), { words: 0, excerpt: null });
 });

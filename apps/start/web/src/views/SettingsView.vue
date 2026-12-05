@@ -10,12 +10,19 @@ import SplitView from '../kit/components/SplitView.vue';
 import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
+import RestoreRow from '../kit/components/RestoreRow.vue';
 
 // Private and work: what this device follows, the work hours (the same on every device), and
 // the area of To-do and Notizbuch in each mode. Then light or dark, and the account.
 
 // The areas To-do and Notizbuch have, to pick from (they answer with them under Heute)
 const areaNames = ref([]);
+const restoreWhat = () => t('settings.restoreWhat');
+function onRestored(result) {
+  if (result?.prefs) prefs.value = result.prefs;
+  else loadPrefs().catch(() => {});
+}
+
 onMounted(async () => {
   loadPrefs().catch((err) => showToast(errorText(err)));
   try {
@@ -191,7 +198,10 @@ onMounted(async () => {
           <SettingsRow v-if="pushState === 'on'" icon="bell" :label="t('settings.morningTest')" action @click="testPush" />
         </template>
       </SettingsGroup>
-      <GeneralSettings />
+      <GeneralSettings>
+        <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportHint')" href="/api/export.json" download />
+        <RestoreRow app="start" :what="restoreWhat" @restored="onRestored" />
+      </GeneralSettings>
     </main>
   </SplitView>
 </template>

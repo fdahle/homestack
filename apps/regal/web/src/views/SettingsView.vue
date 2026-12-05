@@ -9,9 +9,10 @@ import SettingsGroup from '../kit/components/SettingsGroup.vue';
 import SettingsRow from '../kit/components/SettingsRow.vue';
 import GeneralSettings from '../kit/components/GeneralSettings.vue';
 import RestoreRow from '../kit/components/RestoreRow.vue';
+import { people } from '../people.js';
 
 // The settings as a list: the small ones change right here, the bigger ones (Calibre, the
-// Lesehilfe, the book data, the account) open as a page, beside the list on a computer.
+// Lesehilfe, the book data, the import, the account) open as a page, beside the list on a computer.
 onMounted(loadSettings);
 
 const goal = ref('');
@@ -66,9 +67,11 @@ const reader = computed(() => {
           icon="search" :label="t('settings.catalogs')" :value="t('settings.catalogSources')"
           :state="settings ? (settings.google ? 'ok' : 'warn') : undefined" to="/settings/catalogs"
         />
+        <SettingsRow icon="user" label="People" :hint="t('settings.peopleShort')" :state="people ? 'ok' : 'off'" :value="people ? t('settings.linked') : t('settings.off')" />
       </SettingsGroup>
 
       <GeneralSettings>
+        <SettingsRow icon="upload" :label="t('import.title')" :hint="t('import.short')" to="/settings/import" />
         <SettingsRow icon="download" :label="t('settings.export')" :hint="t('settings.exportShort')" href="/api/export.json" download />
         <RestoreRow app="regal" :what="(b) => t('settings.restoreWhat', { n: b.books?.length ?? 0 })" />
       </GeneralSettings>

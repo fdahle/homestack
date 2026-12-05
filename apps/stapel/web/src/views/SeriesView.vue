@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, setStatus } from '../api.js';
 import { t } from '../i18n.js';
 import { refreshActivity } from '../activity.js';
 import { compressNumbers, detailsWaiting, errorText, fade, issueLabel, languageTag, parseNumberList, showToast, yearRange } from '../util.js';
+import { handOff, hasApp } from '../kit/links.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import CoverImage from '../components/CoverImage.vue';
@@ -124,6 +125,31 @@ const tiles = computed(() => {
   if (filter.value === 'unread') return list.filter((x) => x.owned && !x.read);
   return list;
 });
+
+// Jump to a number in a long series (600+ issues): type "347", the page scrolls there and the
+// tile lights up for a moment. Switches the chip back to "all" when it hides that number.
+const JUMP_FROM = 40;
+const jumpText = ref('');
+const jumpedKey = ref(null);
+let jumpTimer = null;
+const plainNumber = (n) => String(n ?? '').trim().replace(/^#/, '').toLowerCase();
+async function jumpTo() {
+  const wanted = plainNumber(jumpText.value);
+  if (!wanted) return;
+  const find = () => tiles.value.find((x) => plainNumber(x.issue.number) === wanted);
+  let tile = find();
+  if (!tile && filter.value !== 'all') {
+    filter.value = 'all';
+    tile = find();
+  }
+  if (!tile) return showToast(t('series.jumpNone', { n: wanted }));
+  await nextTick();
+  document.querySelector(`[data-key="${tile.key}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  jumpedKey.value = tile.key;
+  clearTimeout(jumpTimer);
+  jumpTimer = setTimeout(() => (jumpedKey.value = null), 1800);
+}
+onBeforeUnmount(() => clearTimeout(jumpTimer));
 
 // Faded (settings): what you don't own, or haven't read
 const faded = (tile) => fade.value !== 'off' && !tile[fade.value];
@@ -310,6 +336,29 @@ async function setCollected(value) {
   showToast(value ? t('series.addedToCollection') : t('series.removedFromCollection'));
 }
 
+async function setPaused(value) {
+  menuOpen.value = false;
+  try {
+    await api(`/series/${props.id}/pause`, { method: 'POST', body: { paused: value } });
+    data.value.series.paused = value ? 1 : 0;
+    showToast(value ? t('series.pausedToast') : t('series.resumedToast'));
+  } catch (err) {
+    showToast(errorText(err));
+  }
+}
+
+function sendMissing(app) {
+  const s = data.value.series;
+  const nums = stats.value.missing;
+  const asChecklist = nums.length <= 50;
+  handOff(app, '/new', {
+    title: `${s.name} – ${t('series.missingTitle')}`,
+    text: asChecklist ? '' : `${t('series.missing', { n: nums.length })} ${missingText.value}`,
+    items: asChecklist ? nums.map((n) => ({ text: `${s.name} ${n ? `#${n}` : t('oneShot')}`, done: false })) : [],
+    from: { app: 'stapel', url: window.location.href },
+  });
+}
+
 async function deleteSeries() {
   menuOpen.value = false;
   if (!confirm(t('series.confirmDelete', { name: data.value.series.name }))) return;
@@ -376,6 +425,9 @@ const MODE_ICONS = { view: 'eye',owned: 'check', read: 'book', wanted: 'heart' }
     <button @click="openAdd"><Icon name="plus" /> {{ t('series.addIssues') }}</button>
     <button v-if="!data.series.gcd_id" @click="openEdit"><Icon name="edit" /> {{ t('series.edit') }}</button>
     <a v-if="data.series.gcd_id" :href="`https://www.comics.org/series/${data.series.gcd_id}/`" target="_blank" rel="noopener"><Icon name="external" /> {{ t('series.openGcd') }}</a>
+    <button v-if="data.collected" @click="setPaused(!data.series.paused)">
+      <Icon :name="data.series.paused ? 'play' : 'pause'" /> {{ data.series.paused ? t('series.resumeCollecting') : t('series.pauseCollecting') }}
+    </button>
     <button v-if="data.collected" @click="setCollected(false)"><Icon name="close" /> {{ t('series.removeFromCollection') }}</button>
     <button v-else @click="setCollected(true)"><Icon name="plus" /> {{ t('series.addToCollection') }}</button>
     <button v-if="!data.series.gcd_id" class="danger" @click="deleteSeries"><Icon name="trash" /> {{ t('series.delete') }}</button>
@@ -396,13 +448,25 @@ const MODE_ICONS = { view: 'eye',owned: 'check', read: 'book', wanted: 'heart' }
       <div class="meta">
         <span>{{ t('collection.ownedOf', { owned: stats.owned, total: stats.total }) }}</span>
         <span>{{ t('collection.readCount', { n: stats.read }) }}</span>
+        <span v-if="data.series.paused" class="tag paused">{{ t('series.paused') }}</span>
         <span v-if="!data.collected" class="warn">{{ t('series.notInCollection') }}</span>
       </div>
-      <p v-if="stats.owned && stats.missing.length" class="missing">
-        <strong>{{ t('series.missing', { n: stats.missing.length }) }}</strong>
-        <span :class="{ clamp: !showAllMissing }">{{ missingText }}</span>
-        <button v-if="missingText.length > 160" class="link-btn" @click="showAllMissing = !showAllMissing">{{ showAllMissing ? t('less') : t('moreText') }}</button>
+      <p v-if="data.series.paused" class="paused-banner muted small">
+        <Icon name="pause" />
+        <span>{{ t('series.pausedBanner') }}</span>
+        <button class="link-btn" @click="setPaused(false)">{{ t('series.resumeCollecting') }}</button>
       </p>
+      <div v-if="stats.owned && stats.missing.length" class="missing">
+        <p>
+          <strong>{{ t('series.missing', { n: stats.missing.length }) }}</strong>
+          <span :class="{ clamp: !showAllMissing }">{{ missingText }}</span>
+          <button v-if="missingText.length > 160" class="link-btn" @click="showAllMissing = !showAllMissing">{{ showAllMissing ? t('less') : t('moreText') }}</button>
+        </p>
+        <div v-if="hasApp('todo') || hasApp('notizbuch')" class="row-buttons handoff-row">
+          <button v-if="hasApp('todo')" class="btn small subtle" @click="sendMissing('todo')"><Icon name="check" /> {{ t('handoff.toTodo') }}</button>
+          <button v-if="hasApp('notizbuch')" class="btn small subtle" @click="sendMissing('notizbuch')"><Icon name="edit" /> {{ t('handoff.toNote') }}</button>
+        </div>
+      </div>
       <p v-else-if="stats.total && stats.owned === stats.total" class="ok">{{ t('series.completeBanner') }}</p>
       <p v-if="cvLine" class="cover-status muted small" :class="{ warn: data.comicvine.state === 'unmatched' }">
         <Icon name="image" />
@@ -424,6 +488,9 @@ const MODE_ICONS = { view: 'eye',owned: 'check', read: 'book', wanted: 'heart' }
       <div class="chips">
         <button v-for="f in ['all', 'missing', 'owned', 'unread']" :key="f" class="chip" :class="{ active: filter === f }" @click="filter = f">{{ t(`series.filter.${f}`) }}</button>
       </div>
+      <form v-if="groups.length >= JUMP_FROM" class="jump" @submit.prevent="jumpTo">
+        <input v-model="jumpText" :placeholder="t('series.jumpPlaceholder')" :aria-label="t('series.jump')" inputmode="numeric" enterkeyhint="go" />
+      </form>
       <label v-if="hasVariants" class="check-label"><input v-model="showVariants" type="checkbox" /> {{ t('series.showVariants') }}</label>
       <button class="icon-btn" :aria-label="t('series.toggleLayout')" @click="layout = layout === 'grid' ? 'list' : 'grid'"><Icon :name="layout === 'grid' ? 'list' : 'grid'" /></button>
     </div>
@@ -446,8 +513,9 @@ const MODE_ICONS = { view: 'eye',owned: 'check', read: 'book', wanted: 'heart' }
       <button
         v-for="tile in tiles"
         :key="tile.key"
+        :data-key="tile.key"
         class="tile"
-        :class="{ owned: tile.owned, read: tile.read, wanted: tile.wanted, faded: faded(tile), selected: selected.has(tile.key) }"
+        :class="{ owned: tile.owned, read: tile.read, wanted: tile.wanted, faded: faded(tile), selected: selected.has(tile.key), jumped: jumpedKey === tile.key }"
         :aria-pressed="selecting ? selected.has(tile.key) : mode !== 'view' ? tile[mode] : undefined"
         @click="onTile(tile)"
       >
@@ -463,7 +531,7 @@ const MODE_ICONS = { view: 'eye',owned: 'check', read: 'book', wanted: 'heart' }
     </div>
 
     <ul v-else class="issue-list">
-      <li v-for="tile in tiles" :key="tile.key" :class="{ owned: tile.owned, faded: faded(tile), selected: selected.has(tile.key) }">
+      <li v-for="tile in tiles" :key="tile.key" :data-key="tile.key" :class="{ owned: tile.owned, faded: faded(tile), selected: selected.has(tile.key), jumped: jumpedKey === tile.key }">
         <button v-if="selecting" class="check-box" :aria-pressed="selected.has(tile.key)" @click="toggleSelect(tile)"><Icon name="check" /></button>
         <RouterLink :to="`/issue/${tile.issue.id}`" class="issue-line">
           <span class="num">{{ tile.issue.number || '–' }}</span>

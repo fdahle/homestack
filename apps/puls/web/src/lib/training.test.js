@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays, addSet, bySport, exerciseNames, formatMinutes, formatSets, groupByWeek, lastTime,
-  parseNumber, sessionDefaults, setsByExercise, sportOrder, weekNumber, weekStart,
+  lastWorkoutSets, parseNumber, sessionDefaults, setsByExercise, sportOrder, strengthSeries,
+  trainingStreak, weekNumber, weekStart,
 } from './training.js';
 
 test('weeks start on Monday and have ISO numbers', () => {
@@ -76,4 +77,43 @@ test('numbers with a comma', () => {
   assert.equal(parseNumber('x'), undefined);
   assert.equal(parseNumber('-1'), undefined);
   assert.equal(parseNumber('7.25', { digits: 0 }), 7);
+});
+
+test('lastWorkoutSets copies the previous session with sets (preferring the same sport)', () => {
+  const sessions = [
+    s('g1', '2026-11-20', { sport_id: 'gym', sets: [{ exercise: 'Kniebeugen', reps: 5, weight: 80 }, { exercise: 'Rudern', reps: 10, weight: 40 }] }),
+    s('r1', '2026-11-22', { sport_id: 'run', sets: [] }),
+    s('g2', '2026-11-25', { sport_id: 'gym', sets: [] }),
+  ];
+  const prev = lastWorkoutSets(sessions, sessions[2]);
+  assert.equal(prev.date, '2026-11-20');
+  assert.deepEqual(prev.exercises, ['Kniebeugen', 'Rudern']);
+  assert.equal(prev.sets.length, 2);
+  assert.equal(lastWorkoutSets(sessions, sessions[0]), null);
+});
+
+test('strengthSeries tracks best estimated 1RM per session in chronological order', () => {
+  const sessions = [
+    s('a', '2026-11-10', { sets: [{ exercise: 'Bankdrücken', reps: 8, weight: 60 }, { exercise: 'Bankdrücken', reps: 5, weight: 70 }] }),
+    s('b', '2026-11-20', { sets: [{ exercise: 'bankdrücken', reps: 1, weight: 85 }] }),
+    s('c', '2026-11-25', { sets: [{ exercise: 'Bankdrücken', reps: 10, weight: null }] }), // bodyweight only: skipped
+  ];
+  const pts = strengthSeries(sessions, 'Bankdrücken');
+  assert.deepEqual(pts, [
+    { date: '2026-11-10', weight: 70, reps: 5, e1rm: 81.7 },
+    { date: '2026-11-20', weight: 85, reps: 1, e1rm: 85 },
+  ]);
+});
+
+test('trainingStreak counts consecutive weeks with >= target sessions without breaking on rest days', () => {
+  const sessions = [
+    s('1', '2026-11-10'), s('2', '2026-11-13'), // week of Nov 9 (2)
+    s('3', '2026-11-17'), s('4', '2026-11-20'), // week of Nov 16 (2)
+    s('5', '2026-11-24'), s('6', '2026-11-27'), // week of Nov 23 (2)
+    s('7', '2026-12-01'), // week of Nov 30 (1 so far)
+  ];
+  // Still running week with 1 session doesn't break the 3-week streak
+  assert.deepEqual(trainingStreak(sessions, '2026-12-03', 2), { weeks: 3, current: 1, target: 2 });
+  // Once a 2nd session happens this week, the streak becomes 4
+  assert.deepEqual(trainingStreak([...sessions, s('8', '2026-12-03')], '2026-12-03', 2), { weeks: 4, current: 2, target: 2 });
 });

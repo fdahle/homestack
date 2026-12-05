@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { createAuth } from './kit/auth.js';
 import { bigJson, createApp, errorHandler, mountAccount, route, serveFrontend, servePrivateFiles, toId as id } from './kit/http.js';
-import { BadRequest, cleanGameInput, datesForStatusChange, datesInOrder, STATUSES } from './games.js';
-import { fetchImage, gameDetails, IGDB_ENABLED, IgdbError, isImageId, search } from './igdb.js';
+import { BadRequest, cleanGameInput, datesForStatusChange, datesInOrder, DONE_STATUSES, STATUSES } from './games.js';
+import { fetchImage, gameDetails, gameDetailsMany, IGDB_ENABLED, IgdbError, isImageId, search } from './igdb.js';
 import { STEAM_ENABLED, STEAM_SYNC_HOURS } from './steam.js';
 import { importSteam, lastSteamSync, steamSyncRunning, syncSteam } from './steamsync.js';
 import { mountLinkApi } from './link.js';
+import { askLink, linkTarget } from './kit/links.js';
 
 const PORT = Number(process.env.PORT || 3069);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
@@ -19,15 +20,39 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 const app = createApp({ bigBodies: ['/api/restore'] });
 const auth = createAuth({ users: store.users, cookie: 'checkpoint_session' });
 
-// Start asks for what you're playing and searches the games (link.js); before the login, the token is the key
-mountLinkApi(app, { games: store.playingNow, search: store.searchGames });
+// Start asks for what you're playing and searches the games, Termine for the wishlist's release
+// days (link.js); before the login, the token is the key
+mountLinkApi(app, { games: store.playingNow, search: store.searchGames, calendar: store.wishlistReleases });
 
 // Login, logout, /api/me; everything under /api and /covers after this needs a login
 mountAccount(app, { auth, users: store.users, protect: ['/api', '/covers'] });
 
 const steamSummary = () => ({ configured: STEAM_ENABLED, igdb: IGDB_ENABLED, syncHours: STEAM_SYNC_HOURS, last: lastSteamSync(), running: steamSyncRunning(), waiting: store.steamWaitingCount() });
 
-app.get('/api/settings', (req, res) => res.json({ igdb: IGDB_ENABLED, statuses: STATUSES, steam: steamSummary() }));
+app.get('/api/settings', (req, res) => res.json({ igdb: IGDB_ENABLED, statuses: STATUSES, steam: steamSummary(), people: peopleApp.enabled }));
+
+// --- people from People, for "played with" and "recommended by" (PEOPLE_URL, PEOPLE_LINK_TOKEN) ---
+
+// → { people: [{ id, name, nickname, archived }] }, or { people: null } when People isn't set
+// up. Kept for a few minutes; when People can't be reached, the last list (stale: true).
+const peopleApp = linkTarget('PEOPLE', 'People');
+let people = null;
+let peopleAt = 0;
+app.get('/api/people', route(async (req, res) => {
+  if (!peopleApp.enabled) return res.json({ people: null });
+  if (!people || Date.now() - peopleAt > 5 * 60_000) {
+    try {
+      const data = await askLink(peopleApp, '/api/link/people');
+      people = (Array.isArray(data.people) ? data.people : []).map((p) => ({ id: p.id, name: p.name, nickname: p.nickname || null, archived: Boolean(p.archived) }));
+      peopleAt = Date.now();
+    } catch (err) {
+      console.warn(`People: ${err.message}`);
+      if (!people) return res.status(502).json({ error: 'link_failed' });
+      return res.json({ people, stale: true });
+    }
+  }
+  res.json({ people });
+}));
 
 // --- covers ---
 
@@ -55,7 +80,7 @@ async function fetchIgdbCover(gameId) {
   // Asked again after the download: a photo taken, the game deleted or a newer cover meanwhile wins
   const current = store.getGame(gameId);
   if (!current || current.cover_source === 'photo' || current.igdb_cover_id !== game.igdb_cover_id) return removeCover(file);
-  store.updateGame(gameId, { cover_file: file, cover_source: 'igdb' });
+  store.updateGame(gameId, { cover_file: file, cover_source: 'igdb' }, { touch: false });
   await removeCover(current.cover_file);
 }
 
@@ -82,12 +107,13 @@ app.get('/api/igdb/thumb/:imageId', route(async (req, res) => {
 
 // --- games ---
 
-app.get('/api/games', (req, res) => res.json({ games: store.listGames(), platforms: store.usedPlatforms(), today: store.localDate() }));
+// runs: the earlier playthroughs that ended, for the stats
+app.get('/api/games', (req, res) => res.json({ games: store.listGames(), runs: store.endedPlaythroughs(), platforms: store.usedPlatforms(), today: store.localDate() }));
 
 app.get('/api/games/:id', (req, res) => {
   const game = store.getGame(id(req.params.id));
   if (!game) return res.status(404).json({ error: 'not_found' });
-  res.json({ game, platforms: store.usedPlatforms() });
+  res.json({ game, platforms: store.usedPlatforms(), playthroughs: store.listPlaythroughs(game.id), related: store.relatedGames(game) });
 });
 
 // From IGDB: { igdbId, status }. By hand: { name, status, … } (see cleanGameInput).
@@ -112,7 +138,12 @@ app.post('/api/games', route(async (req, res) => {
   const fields = cleanGameInput({ ...req.body, status }, { manual: true });
   if (!fields.name) throw new BadRequest('name_required');
   if (!datesInOrder(fields.started_on, fields.finished_on)) throw new BadRequest('finished_before_started');
-  res.status(201).json({ id: store.insertGame(fields) });
+  try {
+    res.status(201).json({ id: store.insertGame(fields) });
+  } catch (err) {
+    if (store.isUniqueError(err)) return res.status(409).json({ error: 'steam_appid_taken' });
+    throw err;
+  }
 }));
 
 app.patch('/api/games/:id', (req, res) => {
@@ -123,8 +154,36 @@ app.patch('/api/games/:id', (req, res) => {
   const started = changes.started_on !== undefined ? changes.started_on : game.started_on;
   const finished = changes.finished_on !== undefined ? changes.finished_on : game.finished_on;
   if (!datesInOrder(started, finished)) throw new BadRequest('finished_before_started');
-  store.updateGame(game.id, changes);
+  if (changes.steam_appid !== undefined && changes.steam_appid !== game.steam_appid) {
+    if (changes.steam_appid === null) {
+      Object.assign(changes, { steam_minutes: null, steam_deck_minutes: null, steam_last_played: null });
+    } else {
+      const [sg] = store.steamGames([changes.steam_appid]);
+      if (sg) Object.assign(changes, { steam_minutes: sg.minutes, steam_deck_minutes: sg.deck_minutes, steam_last_played: sg.last_played });
+    }
+  }
+  try {
+    store.updateGame(game.id, changes);
+  } catch (err) {
+    if (store.isUniqueError(err)) return res.status(409).json({ error: 'steam_appid_taken' });
+    throw err;
+  }
   res.json({ game: store.getGame(game.id) });
+});
+
+// Playing a game you're done with again: the run so far becomes an earlier playthrough
+app.post('/api/games/:id/replay', (req, res) => {
+  const game = store.getGame(id(req.params.id));
+  if (!game) return res.status(404).json({ error: 'not_found' });
+  if (!DONE_STATUSES.includes(game.status)) throw new BadRequest('not_done');
+  res.json(store.startReplay(game.id, store.localDate()));
+});
+
+app.delete('/api/games/:id/playthroughs/:playthroughId', (req, res) => {
+  const game = store.getGame(id(req.params.id));
+  if (!game) return res.status(404).json({ error: 'not_found' });
+  if (!store.deletePlaythrough(game.id, id(req.params.playthroughId))) return res.status(404).json({ error: 'not_found' });
+  res.json({ playthroughs: store.listPlaythroughs(game.id) });
 });
 
 app.delete('/api/games/:id', route(async (req, res) => {
@@ -148,11 +207,13 @@ app.post('/api/steam/sync', route(async (req, res) => {
   res.json({ ...steamSummary(), games: store.steamWaiting() });
 }));
 
-// { appids: [...] } → brought into Checkpoint; their covers follow in the background
+// { appids: [...], status?: 'auto' | status } → brought into Checkpoint; their covers follow in the background
 app.post('/api/steam/import', route(async (req, res) => {
   const appids = Array.isArray(req.body.appids) ? [...new Set(req.body.appids.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : [];
   if (!appids.length || appids.length > 5000) throw new BadRequest('bad_appids');
-  const { added, linked } = await importSteam(appids);
+  const status = req.body.status ?? 'auto';
+  if (status !== 'auto' && !STATUSES.includes(status)) throw new BadRequest('bad_status');
+  const { added, linked } = await importSteam(appids, { status });
   res.json({ added: added.length, linked, ...steamSummary(), games: store.steamWaiting() });
   (async () => {
     for (const gameId of added) await fetchIgdbCover(gameId);
@@ -171,8 +232,10 @@ app.post('/api/games/:id/refresh', route(async (req, res) => {
   if (!game) return res.status(404).json({ error: 'not_found' });
   if (!game.igdb_id) return res.status(400).json({ error: 'not_from_igdb' });
   const details = await gameDetails(game.igdb_id);
+  // Your own time to beat stays, and so does one IGDB no longer has
+  if (game.hours_main_own || (details.hours_main == null && game.hours_main != null)) delete details.hours_main;
   const coverChanged = details.igdb_cover_id !== game.igdb_cover_id || !game.cover_file;
-  store.updateGame(game.id, details);
+  store.updateGame(game.id, details, { touch: false });
   if (coverChanged) await fetchIgdbCover(game.id);
   res.json({ game: store.getGame(game.id) });
 }));
@@ -232,6 +295,24 @@ app.post('/api/restore', bigJson('50mb'), route(async (req, res) => {
   })();
 }));
 
+// --- release radar ---
+
+// Once a day, the release days of wishlist games that aren't out yet (or only just) are asked
+// again: IGDB fills them in and moves them as the day comes closer. Not a change of yours.
+async function recheckWishlist() {
+  const games = store.wishlistToRecheck();
+  if (!games.length) return;
+  try {
+    const details = await gameDetailsMany(games.map((g) => g.igdb_id));
+    for (const g of games) {
+      const d = details.get(g.igdb_id);
+      if (d && d.release_date && d.release_date !== g.release_date) store.updateGame(g.id, { release_date: d.release_date, platforms: d.platforms }, { touch: false });
+    }
+  } catch (err) {
+    console.warn(`Wishlist release days: ${err.message}`);
+  }
+}
+
 // --- static files ---
 
 servePrivateFiles(app, '/covers', store.COVER_DIR);
@@ -258,6 +339,11 @@ app.use(errorHandler((err, req, res) => {
 await auth.ensureAdmin();
 if (!IGDB_ENABLED) console.warn('IGDB_CLIENT_ID/IGDB_CLIENT_SECRET not set: no game search, only games entered by hand.');
 app.listen(PORT, () => console.log(`Checkpoint listening on :${PORT}`));
+
+if (IGDB_ENABLED) {
+  setTimeout(recheckWishlist, 60_000).unref();
+  setInterval(recheckWishlist, 24 * 3_600_000).unref();
+}
 
 // Steam: at the start, then every STEAM_SYNC_HOURS (0: only from the Steam page)
 if (STEAM_ENABLED) {

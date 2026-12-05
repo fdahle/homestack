@@ -1,12 +1,15 @@
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR, openDatabase } from './db.js';
-import { aiEnabled, estimateMeal, EstimateError } from './estimate.js';
+import { aiEnabled, estimateMeal, EstimateError, scanLabel, scanMeal } from './estimate.js';
 import { cleanItems, SLOTS } from './puls.js';
 import { createAuth } from './kit/auth.js';
 import { BadRequest, bigJson, createApp, errorHandler, mountAccount, route, serveFrontend } from './kit/http.js';
 import { mountLink, mountLinkAction } from './kit/links.js';
 import { createLink } from './link.js';
 import { createGarmin } from './garmin.js';
+import { createWeeklySummary } from './summary.js';
+import { createNudges, isValidPushEndpoint } from './nudges.js';
+import { isRealDate } from './puls.js';
 
 const PORT = Number(process.env.PORT || 3075);
 // 0: deleted entries are never emptied out
@@ -15,14 +18,23 @@ const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 
 const store = openDatabase();
 // A sync after a long time offline may carry many changes: up to 5 MB, read only after the login check
-const app = createApp({ bigBodies: ['/api/sync', '/api/restore'] });
+const app = createApp({ bigBodies: ['/api/sync', '/api/restore', '/api/scan-label', '/api/scan-meal'] });
 const auth = createAuth({ users: store.users, cookie: 'puls_session' });
 const garmin = createGarmin({ users: store.users, puls: store.puls });
+const weeklySummary = createWeeklySummary({ store });
+const pushNudges = createNudges(store);
 
 // Start's card: the day and quick logging, server to server with LINK_TOKEN or the one from
 // HOMESTACK_LINK_SECRET (link.js, kit/links.js). Before the login: the token is the key
 // (without either, these routes answer 404).
-const link = createLink({ puls: store.puls, target: store.target, estimate: (meal) => estimateMeal(meal), aiOn: aiEnabled });
+const link = createLink({
+  puls: store.puls,
+  target: store.target,
+  estimate: (meal) => estimateMeal(meal),
+  aiOn: aiEnabled,
+  garminStatus: () => garmin.status(),
+  summaryFor: () => weeklySummary.forStart(),
+});
 const linkAs = { id: 'puls' };
 mountLink(app, '/api/link/today', () => link.card(), linkAs);
 mountLink(app, '/api/link/search', (req) => link.search(req.query.q), linkAs);
@@ -48,11 +60,47 @@ app.post('/api/estimate', route(async (req, res) => {
   res.json(await estimateMeal({ text, slot, foods: cleanItems(foods).slice(0, 20) }));
 }));
 
+app.post('/api/scan-label', bigJson('8mb'), route(async (req, res) => {
+  const { data, mediaType } = req.body;
+  res.json(await scanLabel({ data, mediaType }));
+}));
+
+app.post('/api/scan-meal', bigJson('8mb'), route(async (req, res) => {
+  const { data, mediaType, slot, lang } = req.body;
+  if (slot !== undefined && !SLOTS.includes(slot)) throw new BadRequest('bad_slot');
+  res.json(await scanMeal({ data, mediaType, slot, lang: lang === 'en' ? 'en' : 'de' }));
+}));
+
+// --- weekly AI summary (summary.js) ---
+
+app.get('/api/summary/:week', (req, res) => {
+  const week = String(req.params.week || '');
+  if (!isRealDate(week)) throw new BadRequest('bad_date');
+  res.json(weeklySummary.get(week) || { week, text: null });
+});
+
+app.post('/api/summary/:week', route(async (req, res) => {
+  const week = String(req.params.week || '');
+  if (!isRealDate(week)) throw new BadRequest('bad_date');
+  res.json(await weeklySummary.generate(week, { force: Boolean(req.body?.force), lang: req.user?.lang || store.ownerLang() }));
+}));
+
 // --- settings: the food target ---
 
-const settings = () => ({ trashDays: TRASH_DAYS, ai: aiEnabled(), target: store.target(), garmin: garmin.status() });
+const settings = () => ({
+  trashDays: TRASH_DAYS,
+  ai: aiEnabled(),
+  target: store.target(),
+  garmin: garmin.status(),
+  pushKey: pushNudges.publicKey(),
+  pushDevices: store.push.count(),
+  nudges: store.nudges(),
+});
 
-app.get('/api/settings', (req, res) => res.json(settings()));
+app.get('/api/settings', (req, res) => {
+  pushNudges.setOrigin(`${req.protocol}://${req.get('host')}`);
+  res.json(settings());
+});
 
 // Everything you have, as a file: meals, sports and sessions, measurements, habits, Garmin's days
 // (as devices get them, without the trash), and the target
@@ -68,8 +116,30 @@ app.post('/api/restore', bigJson('50mb'), (req, res) => res.json(store.restore(r
 
 app.patch('/api/settings', (req, res) => {
   if (req.body.target !== undefined) store.setTarget(req.body.target);
+  if (req.body.nudges !== undefined) store.setNudges(req.body.nudges);
   res.json(settings());
 });
+
+// --- Web Push nudges (nudges.js) ---
+
+app.post('/api/push/subscribe', (req, res) => {
+  const { endpoint, keys } = req.body;
+  if (typeof endpoint !== 'string' || typeof keys?.p256dh !== 'string' || typeof keys?.auth !== 'string') throw new BadRequest('bad_push');
+  if (endpoint.length > 1000 || !isValidPushEndpoint(endpoint)) throw new BadRequest('bad_push_endpoint');
+  store.push.save({ endpoint, p256dh: keys.p256dh.slice(0, 200), auth: keys.auth.slice(0, 100) });
+  pushNudges.setOrigin(`${req.protocol}://${req.get('host')}`);
+  res.json(settings());
+});
+
+app.post('/api/push/unsubscribe', (req, res) => {
+  if (typeof req.body.endpoint === 'string') store.push.remove(req.body.endpoint);
+  res.json(settings());
+});
+
+app.post('/api/push/test', route(async (req, res) => {
+  const delivered = await pushNudges.send({ title: pushNudges.testText(req.user?.lang), body: '', url: '/settings/nudges', tag: 'test' });
+  res.json({ delivered });
+}));
 
 // --- Garmin (garmin.js): login once, then it syncs by itself ---
 
@@ -100,13 +170,16 @@ serveFrontend(app, distDir);
 app.use(errorHandler((err, req, res) => {
   if (!(err instanceof EstimateError)) return false;
   // No key: nothing to try again. Declined or failed: the device keeps the meal and offers to retry.
-  const status = { ai_off: 503, bad_text: 400, ai_declined: 422 }[err.code] ?? 502;
+  const status = { ai_off: 503, bad_text: 400, bad_image: 400, no_week_data: 400, ai_declined: 422 }[err.code] ?? 502;
   res.status(status).json({ error: err.code });
   return true;
 }));
 
 await auth.ensureAdmin();
+pushNudges.setup();
 garmin.start();
+weeklySummary.start();
+pushNudges.start();
 app.listen(PORT, () => console.log(`Puls listening on :${PORT} (data in ${DATA_DIR})${aiEnabled() ? '' : ', meal estimates off (no ANTHROPIC_API_KEY or HOMESTACK_ANTHROPIC_API_KEY)'}`));
 
 const emptyTrash = () => {

@@ -135,7 +135,11 @@ export async function syncGarmin({ api, puls, from, to, now = () => new Date() }
   // Sleep, stress and the watch's last sync come per day only
   const perDay = {};
   for (const date of dates) {
-    perDay[date] = { summary: await ask(() => api.getUserSummary(date)), sleep: await ask(() => api.getSleepData(date)) };
+    const [summary, sleep] = await Promise.all([
+      ask(() => api.getUserSummary(date)),
+      ask(() => api.getSleepData(date)),
+    ]);
+    perDay[date] = { summary, sleep };
   }
   if (errors.length && [calories, rhr, steps, hrv, bodyBattery, weighIns, activities].every((x) => x == null)) throw errors[0];
 

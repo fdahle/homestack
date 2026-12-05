@@ -36,6 +36,7 @@ onMounted(async () => {
       name: data.blog.name,
       url: data.blog.url,
       strategy: data.blog.strategy,
+      tags: (data.blog.tags || []).join(', '),
       config: { ...Object.fromEntries(FIELDS.map((f) => [f, c[f] || ''])), order: c.order || 'newest-first', maxPages: c.maxPages || 100, include: c.include || '', exclude: c.exclude || '' },
     };
   } catch (err) {
@@ -91,6 +92,11 @@ async function remove() {
       <form class="card form" @submit.prevent="save">
         <label><span>{{ t('settings.name') }}</span><input v-model="form.name" /></label>
         <label><span>{{ t('settings.address') }}</span><input v-model="form.url" type="url" inputmode="url" /></label>
+        <label>
+          <span>{{ t('settings.tags') }}</span>
+          <input v-model="form.tags" autocomplete="off" :placeholder="t('settings.tagsPlaceholder')" />
+          <small class="muted">{{ t('settings.tagsHint') }}</small>
+        </label>
         <label>
           <span>{{ t('settings.strategy') }}</span>
           <select v-model="form.strategy">
