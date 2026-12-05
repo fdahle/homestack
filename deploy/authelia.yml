@@ -32,6 +32,7 @@ access_control:
         - read.fdahle.de
         - backlog.fdahle.de
         - fitness.fdahle.de
+        - calendar.fdahle.de
       resources:
         - '^/(manifest\.webmanifest|icon[^/]*\.(png|svg)|favicon\.ico|sw\.js|theme-init\.js)$'
       policy: bypass
@@ -57,7 +58,7 @@ access_control:
 
     # --- all your personal apps: only you (group:admin) ---
 
-    # Personal data (people, home overview, tasks, notes, places, health): second factor (asked once per login).
+    # Personal data (people, home overview, tasks, notes, places, health, calendar): second factor (asked once per login).
     - domain:
         - home.fdahle.de
         - people.fdahle.de
@@ -65,6 +66,7 @@ access_control:
         - notes.fdahle.de
         - places.fdahle.de
         - fitness.fdahle.de
+        - calendar.fdahle.de
       subject: 'group:admin'
       policy: two_factor
 
