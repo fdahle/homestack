@@ -199,7 +199,7 @@ const cardChoices = computed(() => (sections.value || []).map((s) => ({ id: s.ap
 
 // Puls draws its own card (PulsCard: logging from here), always there: food is logged every day
 const cards = computed(() => {
-  // Someone in People and Stammbaum: the birthday once, on Stammbaum's card (lib/birthdays.js)
+  // Someone in Contacts and Stammbaum: the birthday once, on Stammbaum's card (lib/birthdays.js)
   const built = withoutTwins(sections.value || [])
     .filter((s) => s.data)
     .map((s) => ({ id: s.app, app: s.app, name: appName(s.app), url: appUrl(s.app), data: s.data, ...cardFor(s, appUrl(s.app), today.value) }))
@@ -219,7 +219,7 @@ const unreachable = computed(() => (sections.value || []).filter((s) => s.error 
 const answers = (app) => (sections.value || []).some((s) => s.app === app && s.data);
 const canTask = computed(() => answers('todo'));
 const canNote = computed(() => answers('notizbuch'));
-const canEvent = computed(() => answers('termine'));
+const canEvent = computed(() => answers('calendar'));
 
 // --- a gift for a birthday: a task in To-do three days before, about the person ---
 
@@ -233,9 +233,9 @@ async function addGift(app, row) {
   before.setDate(before.getDate() - 3);
   const due = isoDate(before) < today.value ? today.value : isoDate(before);
   try {
-    // No mode: a gift is private, whatever Start shows. Only People birthdays carry a People id.
+    // No mode: a gift is private, whatever Start shows. Only Contacts birthdays carry a Contacts id.
     const body = { text: t('gift.title', { name: name.split(' ')[0] }), due_date: due };
-    if (app === 'people' && Number.isInteger(id)) body.people = [{ id, name }];
+    if (app === 'contacts' && Number.isInteger(id)) body.people = [{ id, name }];
     const answer = await api('/today/todo/task', { method: 'POST', body });
     // Only patch the To-do card directly when the active mode shows all areas (unfiltered);
     // never overwrite a work-mode To-do card with private tasks.
@@ -253,7 +253,7 @@ async function addGift(app, row) {
   }
 }
 
-// --- a plan in People whose day has passed: did it happen? ---
+// --- a plan in Contacts whose day has passed: did it happen? ---
 
 const settling = ref(new Set());
 async function settle(app, row, status) {
@@ -262,12 +262,12 @@ async function settle(app, row, status) {
   settling.value = new Set([...settling.value, key]);
   try {
     await api(`/today/${app}/settle`, { method: 'POST', body: { id: row.settle, status } });
-    // People answers with the plan; the card comes again with the next load
+    // Contacts answers with the plan; the card comes again with the next load
     const s = sections.value.find((x) => x.app === app);
     if (s?.data) replaceSection(app, { ...s.data, open: (s.data.open || []).filter((e) => e.id !== row.settle) });
     showToast(t(status === 'done' ? 'settle.done' : 'settle.cancelled', { title: row.title }));
   } catch (err) {
-    showToast(err?.code === 'unreachable' ? t('errors.unreachableApp', { app: 'People' }) : errorText(err));
+    showToast(err?.code === 'unreachable' ? t('errors.unreachableApp', { app: 'Contacts' }) : errorText(err));
   } finally {
     const rest = new Set(settling.value);
     rest.delete(key);

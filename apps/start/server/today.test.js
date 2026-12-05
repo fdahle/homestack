@@ -11,11 +11,11 @@ test('only apps with a token are asked, at their container by default', () => {
 });
 
 test('every app is asked with the name; a broken one shows as an error, the rest still come', async () => {
-  const targets = todayTargets({ TODO_LINK_TOKEN: 'a', PEOPLE_LINK_TOKEN: 'b', CHECKPOINT_LINK_TOKEN: 'c' });
+  const targets = todayTargets({ TODO_LINK_TOKEN: 'a', CONTACTS_LINK_TOKEN: 'b', CHECKPOINT_LINK_TOKEN: 'c' });
   const asked = [];
   const fetch = async (url, init) => {
     asked.push([url, init.headers.Authorization]);
-    if (url.startsWith('http://people')) throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    if (url.startsWith('http://contacts')) throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
     if (url.startsWith('http://checkpoint')) return new Response(JSON.stringify({ error: 'wrong_token' }), { status: 401, headers: { 'content-type': 'application/json' } });
     return new Response(JSON.stringify({ tasks: [{ id: 1 }] }), { headers: { 'content-type': 'application/json' } });
   };
@@ -26,14 +26,14 @@ test('every app is asked with the name; a broken one shows as an error, the rest
     const sections = await askToday(targets, 'felix ä', { fetch });
     assert.deepEqual(asked, [
       ['http://todo:3000/api/link/today?user=felix%20%C3%A4', 'Bearer a'],
-      ['http://people:3000/api/link/today?user=felix%20%C3%A4', 'Bearer b'],
+      ['http://contacts:3000/api/link/today?user=felix%20%C3%A4', 'Bearer b'],
       ['http://checkpoint:3000/api/link/today?user=felix%20%C3%A4', 'Bearer c'],
     ]);
     assert.deepEqual(sections[0], { app: 'todo', data: { tasks: [{ id: 1 }] } });
     // The page gets a plain code; the details (internal addresses) stay in the log
-    assert.deepEqual(sections[1], { app: 'people', error: 'unreachable' });
+    assert.deepEqual(sections[1], { app: 'contacts', error: 'unreachable' });
     assert.deepEqual(sections[2], { app: 'checkpoint', error: 'unreachable' });
-    assert.match(logged.join('\n'), /can't be reached at http:\/\/people:3000/);
+    assert.match(logged.join('\n'), /can't be reached at http:\/\/contacts:3000/);
     assert.match(logged.join('\n'), /rejected the link token/);
   } finally {
     console.warn = warn;
@@ -73,28 +73,28 @@ test('with an area, only To-do and Notizbuch are asked for it', async () => {
   ]);
 });
 
-test('Termine and People are asked for the mode, not the area', async () => {
-  const targets = todayTargets({ TERMINE_LINK_TOKEN: 't', TODO_LINK_TOKEN: 'a', PEOPLE_LINK_TOKEN: 'p' });
+test('Calendar and Contacts are asked for the mode, not the area', async () => {
+  const targets = todayTargets({ CALENDAR_LINK_TOKEN: 't', TODO_LINK_TOKEN: 'a', CONTACTS_LINK_TOKEN: 'p' });
   const asked = [];
   const fetch = async (url) => {
     asked.push(url);
     return new Response('{}', { headers: { 'content-type': 'application/json' } });
   };
   await askToday(targets, 'felix', { fetch, area: 'Arbeit', mode: 'work' });
-  assert.deepEqual(asked, ['http://termine:3000/api/link/today?user=felix&mode=work', 'http://todo:3000/api/link/today?user=felix&area=Arbeit', 'http://people:3000/api/link/today?user=felix&mode=work']);
+  assert.deepEqual(asked, ['http://calendar:3000/api/link/today?user=felix&mode=work', 'http://todo:3000/api/link/today?user=felix&area=Arbeit', 'http://contacts:3000/api/link/today?user=felix&mode=work']);
 });
 
-test('People falls back to the old STAMMTISCH_ variables; Termine takes a quick appointment', async () => {
-  const [people] = todayTargets({ STAMMTISCH_LINK_TOKEN: 's' });
-  assert.deepEqual([people.id, people.target.url, people.target.token], ['people', 'http://people:3000', 's']);
-  const targets = todayTargets({ TERMINE_LINK_TOKEN: 't' });
+test('Contacts falls back to the old STAMMTISCH_ variables; Calendar takes a quick appointment', async () => {
+  const [contacts] = todayTargets({ STAMMTISCH_LINK_TOKEN: 's' });
+  assert.deepEqual([contacts.id, contacts.target.url, contacts.target.token], ['contacts', 'http://contacts:3000', 's']);
+  const targets = todayTargets({ CALENDAR_LINK_TOKEN: 't' });
   const asked = [];
   const fetch = async (url, init) => {
     asked.push([url, init.body]);
     return new Response('{"events":[]}', { headers: { 'content-type': 'application/json' } });
   };
-  await actToday(targets, 'termine', 'event', { text: 'Zahnarzt Fr 14:30', mode: 'work' }, 'felix', { fetch });
-  assert.deepEqual(asked, [['http://termine:3000/api/link/event?user=felix', '{"text":"Zahnarzt Fr 14:30","mode":"work"}']]);
+  await actToday(targets, 'calendar', 'event', { text: 'Zahnarzt Fr 14:30', mode: 'work' }, 'felix', { fetch });
+  assert.deepEqual(asked, [['http://calendar:3000/api/link/event?user=felix', '{"text":"Zahnarzt Fr 14:30","mode":"work"}']]);
 });
 
 test("Regal's card can set the page of a book; it answers with its card", async () => {
@@ -110,14 +110,14 @@ test("Regal's card can set the page of a book; it answers with its card", async 
   await assert.rejects(actToday(targets, 'regal', 'done', {}, 'felix', { fetch }), (e) => e.status === 404);
 });
 
-test("People's card can settle a plan whose day has passed", async () => {
-  const targets = todayTargets({ PEOPLE_LINK_TOKEN: 'p' });
+test("Contacts' card can settle a plan whose day has passed", async () => {
+  const targets = todayTargets({ CONTACTS_LINK_TOKEN: 'p' });
   const asked = [];
   const fetch = async (url, init) => {
     asked.push([url, init.body]);
     return new Response(JSON.stringify({ id: 7, title: 'Grillen', status: 'done' }), { headers: { 'content-type': 'application/json' } });
   };
-  const { data } = await actToday(targets, 'people', 'settle', { id: 7, status: 'done' }, 'felix', { fetch });
+  const { data } = await actToday(targets, 'contacts', 'settle', { id: 7, status: 'done' }, 'felix', { fetch });
   assert.equal(data.status, 'done');
-  assert.deepEqual(asked, [['http://people:3000/api/link/settle?user=felix', '{"id":7,"status":"done"}']]);
+  assert.deepEqual(asked, [['http://contacts:3000/api/link/settle?user=felix', '{"id":7,"status":"done"}']]);
 });

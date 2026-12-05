@@ -52,7 +52,7 @@ const ask = async (address: string, headers: Record<string, string> = { authoriz
   return { status: response.status, body: (await response.json()) as any };
 };
 
-describe('the link for Start and Termine', () => {
+describe('the link for Start and Calendar', () => {
   it('takes LINK_TOKEN, or derives one from HOMESTACK_LINK_SECRET as the kit does', () => {
     expect(linkTokens({ LINK_TOKEN: 'x y' })).toEqual(['x', 'y']);
     expect(linkTokens({})).toEqual([]);

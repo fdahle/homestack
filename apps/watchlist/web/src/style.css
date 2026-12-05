@@ -148,7 +148,7 @@
 .fact-link:hover { color: var(--accent); text-decoration-color: currentColor; }
 a.tag:hover { border-color: var(--accent); color: var(--accent); }
 
-/* People from People on a title */
+/* People from Contacts on a title */
 .people-field { display: flex; flex-direction: column; gap: 4px; }
 .people-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tag.person { padding: 2px 4px 2px 10px; font-size: 0.85rem; color: var(--text); }

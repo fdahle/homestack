@@ -78,7 +78,7 @@ test('a broken backup changes nothing', () => {
   assert.deepEqual(exported().books, before);
 });
 
-test('people from People and the catalog cover address come back; a restored own book is one to fetch a cover for', () => {
+test('people from Contacts and the catalog cover address come back; a restored own book is one to fetch a cover for', () => {
   const anna = [{ id: 7, name: 'Anna' }];
   store.updateBook(own, { lent_to: anna, recommended_by: [{ id: 9, name: 'Ben' }], cover_url: 'https://covers.openlibrary.org/b/id/1-L.jpg' });
   const backup = exported();

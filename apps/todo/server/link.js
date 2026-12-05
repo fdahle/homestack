@@ -1,9 +1,9 @@
 // The link API for the other homestack apps, server to server (kit/links.js): over a shared
 // Docker network, never through the login proxy, so it comes before the login and the token
-// is the key. LINK_TOKEN holds one token per app that may ask (People's TODO_LINK_TOKEN,
+// is the key. LINK_TOKEN holds one token per app that may ask (Contacts' TODO_LINK_TOKEN,
 // Start's), separated by spaces. There is one library, so `?user=` is ignored.
 //
-//   GET /api/link/tasks?person=<friend id>   (People, a friend's page)
+//   GET /api/link/tasks?person=<friend id>   (Contacts, a friend's page)
 //   → { tasks: [{ id, title, due_date, due_time, priority, done_at, list }] } (open ones, then the last 5 done)
 //
 //   GET /api/link/today[?area=<name>]   (Start, its overview of the day)
@@ -20,15 +20,15 @@
 //   counts the rest. detail: the list and the date ("Haushalt · 2026-12-04"), "erledigt" first for
 //   a done one. The note itself stays here.
 //
-//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
+//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Calendar, the calendar; at most 120 days)
 //   → { events: [{ id, title, date, time, detail, path }] }: the open tasks due then (time: due time
 //     or null; detail: the list). With ?area= only that area's, as above.
 //
 // Start also writes, each answering with the card above again (same `area` in the body):
 //   POST /api/link/task  { text, area?, due_date?, people? }  a task from one line, read like To-do's
 //        own field ("Zahnarzt Fr 14:30 !! #Arbeit"); without a list, the area's first one. due_date
-//        sets the day outright; people: friends from People ([{ id, name }], "Geschenk für Anna").
-//        Without people, "@Anna" in the text links her (asked from People, as the quick add does).
+//        sets the day outright; people: friends from Contacts ([{ id, name }], "Geschenk für Anna").
+//        Without people, "@Anna" in the text links her (asked from Contacts, as the quick add does).
 //        With people, an open task of the same title about the same friend is not made twice.
 //        → + added: { title, due_date, due_time, list, existing? }
 //   POST /api/link/done  { id, area? }    ticks it off (a repeating one moves on, as in To-do) → + undo: {…}
@@ -53,7 +53,7 @@ export function range({ from, to } = {}) {
 }
 
 // store: from openDatabase(). token: one or more, separated by spaces.
-// people: async () => the contacts from People ([{ id, name, nickname, archived }]), for "@Anna"
+// people: async () => the contacts from Contacts ([{ id, name, nickname, archived }]), for "@Anna"
 // in a task Start sends
 export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '', today = localDate, people = async () => [] }) {
   const tokens = linkTokens(token, { id: 'todo' });
@@ -133,7 +133,7 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
     const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
     if (!text || text.length > 500) throw new BadRequest('bad_text');
     const lists = tasks.liveLists();
-    // "@Anna" in the line: someone from People, as in the quick add here (only asked when there's an @)
+    // "@Anna" in the line: someone from Contacts, as in the quick add here (only asked when there's an @)
     const known = req.body.people === undefined && text.includes('@') ? (await people()).filter((p) => !p.archived) : [];
     const { title, fields } = parseQuick(text, { today: today(), lists, people: known });
     if (!title.trim()) throw new BadRequest('bad_text');

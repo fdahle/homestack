@@ -9,9 +9,9 @@ A self-hosted log of the games you play: what you're playing now, what you finis
 - **Playing it again.** *Noch einmal spielen* on a game you're done with keeps the run so far (how it ended, its days, platforms and rating) under *Frühere Durchgänge* and starts a new one today. The stats count each run you finished in its year.
 - **Series and DLC.** A game's page lists the other games of its series in your library and its DLC and expansions; a DLC from IGDB knows its game and sits with it in the library (a *+1 DLC* on the cover) when both are shown. Developer, series, genres and platforms on the page open the library with just those games.
 - **Your own time to beat and Steam game** (the pencil on a game's page): your hours stay when the game is reloaded from IGDB, and a game can be linked to a Steam game by its app id or store address (for one the sync didn't match).
-- **Played with, recommended by** (with [People](../people/) linked): pick people from People on a game; their names stay on it, and link to their page in People. Hidden until People is linked.
+- **Played with, recommended by** (with [Contacts](../contacts/) linked): pick people from Contacts on a game; their names stay on it, and link to their page in Contacts. Hidden until Contacts is linked.
 - **Library** as a cover grid, with what you're playing now at the top, status chips, platform and genre behind the filter button, search (case, accents and umlauts don't matter: *pokemon* finds *Pokémon*; it looks at names, developers and series) and several sort orders, the last one remembered on the device.
-- **Release radar:** above the wishlist, the wishlist games that come out next, soonest first, and the ones out in the last month. Once a day Checkpoint asks IGDB again for the release days of wishlist games that aren't out yet, so they stay current. [Termine](../termine/) can show them in the calendar (below).
+- **Release radar:** above the wishlist, the wishlist games that come out next, soonest first, and the ones out in the last month. Once a day Checkpoint asks IGDB again for the release days of wishlist games that aren't out yet, so they stay current. [Calendar](../calendar/) can show them in the calendar (below).
 - **What's still unfinished at a glance** (optional, in the settings, per device): under *Alle* the games you haven't finished yet are grey and pale until you point at them.
 - **What to play next:** a random pick from your backlog, filtered by platform, length (from IGDB's time for the main story) and genre. *Ein anderes* goes through all matching games before repeating one; *Spiel ich jetzt* moves it to *playing*.
 - **Stats:** games played and finished, how many you see through, your average rating, your play time and most played games, games finished per year, by status, platform and genre, your rating distribution, top-rated games and roughly how many hours of story sit in your backlog.
@@ -48,11 +48,11 @@ The sync runs at every start, every `STEAM_SYNC_HOURS` hours and from *Jetzt abg
 
 Start's search asks `GET /api/link/search?q=` (the same token): games whose name, developer or series has the text in it, ignoring case, accents and umlauts, at most 6 (the name starting with it first, developer and series after the names) and how many more there are, each with its status, the platforms you played it on, cover and link.
 
-## Termine and People
+## Calendar and Contacts
 
-[Termine](../termine/), the calendar, asks `GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 120 days; the same `LINK_TOKEN`, Termine's own token among them) for the release days of your wishlist games: `{ events: [{ id, title, date, time: null, detail, path }] }`, only games with a full day (IGDB's "2027" isn't one). Nothing else leaves Checkpoint.
+[Calendar](../calendar/), the calendar, asks `GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 120 days; the same `LINK_TOKEN`, Calendar's own token among them) for the release days of your wishlist games: `{ events: [{ id, title, date, time: null, detail, path }] }`, only games with a full day (IGDB's "2027" isn't one). Nothing else leaves Checkpoint.
 
-For *Gespielt mit* and *Empfohlen von* Checkpoint asks [People](../people/) for the names (`GET /api/link/people`, server to server): with `PEOPLE_URL` and `PEOPLE_LINK_TOKEN`, or with `HOMESTACK_LINK_SECRET` and People listed in `HOMESTACK_APPS`. Only the id and name are kept on a game.
+For *Gespielt mit* and *Empfohlen von* Checkpoint asks [Contacts](../contacts/) for the names (`GET /api/link/people`, server to server): with `CONTACTS_URL` and `CONTACTS_LINK_TOKEN`, or with `HOMESTACK_LINK_SECRET` and Contacts listed in `HOMESTACK_APPS`. Only the id and name are kept on a game.
 
 ## Deploy
 
@@ -77,8 +77,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | – | Twitch application for IGDB (see above) |
 | `STEAM_API_KEY` / `STEAM_ID` | – | Your Steam library (see above). Empty: no Steam |
 | `STEAM_SYNC_HOURS` | 6 | How often the Steam library is read (0: only at start and by hand) |
-| `LINK_TOKEN` | – | The tokens Start and Termine ask with (their `CHECKPOINT_LINK_TOKEN`), separated by spaces; unset = no API (or `HOMESTACK_LINK_SECRET`) |
-| `PEOPLE_URL` / `PEOPLE_LINK_TOKEN` | – | People, for "played with" and "recommended by" (or `HOMESTACK_LINK_SECRET`) |
+| `LINK_TOKEN` | – | The tokens Start and Calendar ask with (their `CHECKPOINT_LINK_TOKEN`), separated by spaces; unset = no API (or `HOMESTACK_LINK_SECRET`) |
+| `CONTACTS_URL` / `CONTACTS_LINK_TOKEN` | – | Contacts, for "played with" and "recommended by" (or `HOMESTACK_LINK_SECRET`) |
 | `PORT` | 3069 | |
 | `DATA_DIR` | `/data` | Where `checkpoint.db` and `covers/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is for start and finish dates |

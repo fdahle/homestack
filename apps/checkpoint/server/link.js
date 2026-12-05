@@ -1,6 +1,6 @@
 // The link API for the other homestack apps, server to server (kit/links.js): over a shared
 // Docker network, never through the login proxy, so it comes before the login and the token
-// is the key. LINK_TOKEN holds one token per app that may ask (Start's, Termine's),
+// is the key. LINK_TOKEN holds one token per app that may ask (Start's, Calendar's),
 // separated by spaces.
 //
 //   GET /api/link/today?user=<name>   Authorization: Bearer <a token from LINK_TOKEN>
@@ -19,7 +19,7 @@
 // match. detail: the status and the platforms you played it on; image: the cover, as above. q from
 // 2 to 100 characters, else a 400 (bad_query).
 //
-//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
+//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Calendar; at most 120 days)
 //   → { events: [{ id: 'release-<game id>', title, date, time: null, detail, path }] }
 //
 // The wishlist games that come out then (only those with a full day; IGDB's "2027" isn't one),

@@ -14,7 +14,7 @@ import PeopleMenu from './PeopleMenu.vue';
 
 // The one field to add a task: type, Enter, done, and the field is ready for the next one.
 // Dates, times, priority, list, repeats and friends can be typed into the text ("morgen 9 Uhr !! #Haushalt @Anna";
-// "@" offers your friends from People, when it's linked)
+// "@" offers your friends from Contacts, when it's linked)
 // or set with the three buttons. `defaults` come from the page (Today: today; a list: that list);
 // with an area shown, a task goes to the area's first list unless the page names one.
 // `visible(task)`: whether the page shows the new task; if not, a toast says where it went.

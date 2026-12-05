@@ -33,12 +33,12 @@ services:
       AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
       # Behind Authelia: who may come in (e.g. felix); nobody else, even if a rule there is too wide
       AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
-      # People and Start: the tokens they ask for tasks with (one per app, separated by spaces),
+      # Contacts and Start: the tokens they ask for tasks with (one per app, separated by spaces),
       # and where To-do asks for your friends' names, "@Anna" (README.md)
       LINK_TOKEN: ${LINK_TOKEN:-}
-      PEOPLE_URL: ${PEOPLE_URL:-}
-      PEOPLE_LINK_TOKEN: ${PEOPLE_LINK_TOKEN:-}
-      # The old names, from when People was Stammtisch
+      CONTACTS_URL: ${CONTACTS_URL:-}
+      CONTACTS_LINK_TOKEN: ${CONTACTS_LINK_TOKEN:-}
+      # The old names, from when Contacts was Stammtisch
       STAMMTISCH_URL: ${STAMMTISCH_URL:-}
       STAMMTISCH_LINK_TOKEN: ${STAMMTISCH_LINK_TOKEN:-}
       # Due times and reminders are in this time zone

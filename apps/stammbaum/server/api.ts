@@ -52,13 +52,13 @@ export interface ApiOptions {
   /** The other homestack apps for the app switcher (HOMESTACK_APPS); for the owner, not for share links. */
   apps?: Array<{ id: string; url: string }>;
   /**
-   * People's address in the browser and its contacts' names, for "In People öffnen" on a
+   * Contacts' address in the browser and its contacts' names, for "In Contacts öffnen" on a
    * person's page (people.ts). Without it, api/people answers an empty list.
    */
   people?: () => Promise<PeopleLinks>;
 }
 
-/** People's address in the browser and its contacts, for the owner's person pages. */
+/** Contacts' address in the browser and its contacts, for the owner's person pages. */
 export interface PeopleLinks {
   url: string | null;
   people: Array<{ id: number | string; name: string }>;
@@ -546,7 +546,7 @@ export function familyApi(options: ApiOptions): FamilyApi {
     json(response, 200, { path: `ics/${token}.ics` });
   };
 
-  /** `ics/<token>.ics?lang=en&alarm=1`: the secret address is the key, as in People and To-do. */
+  /** `ics/<token>.ics?lang=en&alarm=1`: the secret address is the key, as in Contacts and To-do. */
   const feed = async (response: ServerResponse, token: string, query: URLSearchParams) => {
     const stored = await storedCalendarToken();
     if (!stored || !sameText(token, stored)) return notFound(response);
@@ -558,7 +558,7 @@ export function familyApi(options: ApiOptions): FamilyApi {
     response.end(calendar);
   };
 
-  /** People's contacts by name, for "In People öffnen" — an empty list when People isn't linked or doesn't answer. */
+  /** Contacts' contacts by name, for "In Contacts öffnen" — an empty list when Contacts isn't linked or doesn't answer. */
   const sendPeople = async (response: ServerResponse) => {
     const links = options.people ? await options.people().catch(() => ({ url: null, people: [] })) : { url: null, people: [] };
     response.setHeader('Cache-Control', 'private, no-cache');

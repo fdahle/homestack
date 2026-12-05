@@ -236,7 +236,7 @@ test('search hits from both catalogs, each book once', () => {
   assert.deepEqual(mergeHits(ol, google).map((h) => h.volume || h.work), ['OL82563W', 'zyTCAlFPjgYC']);
 });
 
-test('cleanBookInput: format, tags and people from People', () => {
+test('cleanBookInput: format, tags and people from Contacts', () => {
   assert.deepEqual(cleanBookInput({ format: 'audiobook' }), { format: 'audiobook' });
   assert.deepEqual(cleanBookInput({ format: '' }), { format: null });
   assert.throws(() => cleanBookInput({ format: 'scroll' }), { code: 'bad_format' });

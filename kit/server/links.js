@@ -11,7 +11,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 // its pages leave out their own address. It goes to the browser with GET /api/me, so it holds
 // public addresses only, never a token.
 
-export const APP_IDS = ['backlog', 'checkpoint', 'fernweh', 'notizbuch', 'people', 'puls', 'regal', 'stammbaum', 'stapel', 'start', 'termine', 'todo', 'watchlist'];
+export const APP_IDS = ['backlog', 'calendar', 'checkpoint', 'contacts', 'fernweh', 'notizbuch', 'puls', 'regal', 'stammbaum', 'stapel', 'start', 'todo', 'watchlist'];
 
 export function parseApps(value = '', warn = console.warn) {
   const out = [];
@@ -44,8 +44,8 @@ export const homestackApps = () => (cached ??= parseApps(process.env.HOMESTACK_A
 
 // --- server to server: one app reading another's data ---
 //
-// Some links need the other app's data, not just its address: To-do asks People for your
-// contacts' names, People asks To-do for the tasks about someone, Fernweh asks People
+// Some links need the other app's data, not just its address: To-do asks Contacts for your
+// contacts' names, Contacts asks To-do for the tasks about someone, Fernweh asks Contacts
 // for addresses. Those go container to container over the shared Docker network (never through
 // nginx or Authelia), with a secret token:
 //

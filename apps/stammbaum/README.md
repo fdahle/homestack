@@ -98,9 +98,9 @@ is logged in.
 | `STAMMBAUM_READONLY=1` | Nobody may edit (`true`, `yes`, `on` say the same) |
 | `STAMMBAUM_MAX_PHOTOS_MB=2048` | How much `photos/` may hold; an upload past it is turned away with a message in the app |
 | `AUTH_PROXY_SECRET` | A long random value the proxy sends along as `X-Auth-Proxy-Secret`, as in the other homestack apps (the old names `STAMMBAUM_PROXY_SECRET` and `X-Stammbaum-Proxy` still work, for now) (see [`deploy/`](deploy/)) — `openssl rand -hex 32`. The server answers nobody else, not even another program on the host. Required: the container does not start without it |
-| `LINK_TOKEN` | Tokens [Start](../start/), [Termine](../termine/) and [Fernweh](../fernweh/) ask with — see [With the other apps](#with-the-other-apps). Not needed with `HOMESTACK_LINK_SECRET` in `homestack.env` |
+| `LINK_TOKEN` | Tokens [Start](../start/), [Calendar](../calendar/) and [Fernweh](../fernweh/) ask with — see [With the other apps](#with-the-other-apps). Not needed with `HOMESTACK_LINK_SECRET` in `homestack.env` |
 | `FERNWEH_URL` | Fernweh's address, for *Auf der Karte* on a person's places. Empty: Fernweh's in `HOMESTACK_APPS` |
-| `PEOPLE_URL`, `PEOPLE_LINK_TOKEN`, `PEOPLE_PUBLIC_URL` | [People](../people/), for *In People öffnen* — see [With the other apps](#with-the-other-apps). Empty: People in `HOMESTACK_APPS` with `HOMESTACK_LINK_SECRET` |
+| `CONTACTS_URL`, `CONTACTS_LINK_TOKEN`, `CONTACTS_PUBLIC_URL` | [Contacts](../contacts/), for *In Contacts öffnen* — see [With the other apps](#with-the-other-apps). Empty: Contacts in `HOMESTACK_APPS` with `HOMESTACK_LINK_SECRET` |
 | `STAMMBAUM_UID`, `STAMMBAUM_GID` | Whose files the server writes (1000:1000) — make them yours, so `data/` stays yours to edit and back up |
 
 Put them into `.env` next to `docker-compose.yml` ([`.env.example`](.env.example) has
@@ -139,7 +139,7 @@ the family being entered twice:
 - **[Start](../start/)'s Heute** gets the birthdays and anniversaries of the next 14 days
   (`GET /api/link/today`), and its search across the apps finds people here
   (`GET /api/link/search?q=`), by the same rules as the app's own search.
-- **[Termine](../termine/)** shows the birthdays and anniversaries in its calendar
+- **[Calendar](../calendar/)** shows the birthdays and anniversaries in its calendar
   (`GET /api/link/calendar?from=&to=`).
 - **[Fernweh](../fernweh/)** can put relatives on its map (`GET /api/link/places`): their
   names, the years they lived and one place — where they live or lived, else where they were born.
@@ -149,9 +149,9 @@ where someone lives and their small photo leave Stammbaum this way — no birth 
 anything else of the file.
 
 The other way round, a person's page links out: each of their places opens on **Fernweh**'s
-map (*Auf der Karte*, `?q=<place>`), and a relative who is a contact in **[People](../people/)**
-under the same full name (case and accents don't matter) gets *In People öffnen*. For that the
-server asks People's `GET /api/link/people` — names and ids only reach the page, and the answer
+map (*Auf der Karte*, `?q=<place>`), and a relative who is a contact in **[Contacts](../contacts/)**
+under the same full name (case and accents don't matter) gets *In Contacts öffnen*. For that the
+server asks Contacts' `GET /api/link/people` — names and ids only reach the page, and the answer
 is kept five minutes. Both links show only for the owner, and only when the address is known. The shapes are described in [`server/link.ts`](server/link.ts).
 
 These questions come from container to container over the shared Docker network, never
@@ -159,7 +159,7 @@ through nginx or Authelia (the nginx example answers `api/link/` with a 404 from
 they are not checked against `AUTH_PROXY_SECRET`: a token is the key instead. With
 `HOMESTACK_LINK_SECRET` in `homestack.env` and Stammbaum in `HOMESTACK_APPS`, nothing else is
 needed; otherwise set `LINK_TOKEN` here and the same token as `STAMMBAUM_LINK_TOKEN` in Start
-and Termine. Either way the container joins the network `homestack` in its
+and Calendar. Either way the container joins the network `homestack` in its
 `docker-compose.override.yml` (the service is called `web`;
 [deploy/](../../deploy/README.md#apps-that-talk-to-each-other)). Without a token, `api/link/`
 isn't there.

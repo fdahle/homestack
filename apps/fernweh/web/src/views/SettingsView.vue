@@ -103,7 +103,7 @@ const sync = computed(() => {
 
       <SettingsGroup :title="t('account.connections')">
         <SettingsRow icon="route" :label="t('settings.routing')" :value="routing" to="/settings/routing" />
-        <SettingsRow icon="sync" label="People" v-bind="sync" to="/settings/people" />
+        <SettingsRow icon="sync" label="Contacts" v-bind="sync" to="/settings/contacts" />
       </SettingsGroup>
 
       <GeneralSettings>

@@ -2,7 +2,7 @@
 
 A personal map bookmarking app. Save places, organise them into categories and collections, plan trips, and share views with others via share links.
 
-Built for my own use — but feel free to use it, fork it, or adapt it however you like. Part of the homestack apps: it wears their look (the [design kit](../../kit/README.md)'s colours, type and icon style, in Fernweh's plum), can sign in through their shared Authelia login, and shows your contacts from [People](../people/) on the map.
+Built for my own use — but feel free to use it, fork it, or adapt it however you like. Part of the homestack apps: it wears their look (the [design kit](../../kit/README.md)'s colours, type and icon style, in Fernweh's plum), can sign in through their shared Authelia login, and shows your contacts from [Contacts](../contacts/) on the map.
 
 ---
 
@@ -15,7 +15,7 @@ Built for my own use — but feel free to use it, fork it, or adapt it however y
 - **Trip mode** — order stops, draw walking/cycling/driving routes via OSRM or OpenRouteService, see distance and travel time, export as GPX; **Shortest order** sorts the stops (the first stays), each leg shows its distance and stops with a date are grouped by day
 - **Track as a trip** — import a GPX or KML track (from Komoot, Strava, a watch…) under Settings → Import: it becomes a trip with its start and end and the way in between
 - **Persons** — associate places with people and store their addresses
-- **Contacts from People** — your friends, colleagues and family and where they live, imported from [People](#contacts-from-people) (called Stammtisch before) and kept up to date
+- **Your contacts** — your friends, colleagues and family and where they live, imported from [Contacts](#from-contacts) (called People, and Stammtisch before that) and kept up to date
 - **Family from Stammbaum** — where your relatives lived, as small brown dots on the map, from [Stammbaum](#family-from-stammbaum); switched on in the settings
 - **On Start** — trips coming up and places you planned show on [Start](../start/)'s *Heute* ([below](#on-start))
 - **Share links** — share a filtered view (read-only, including trip routes) with optional password and expiry
@@ -112,12 +112,12 @@ cd /srv/docker/homestack/apps/fernweh && docker compose up -d
 
 With `AUTH_PROXY_SECRET` set, the API trusts `Remote-User` only together with the right secret (compared in constant time) and makes an account for each person the first time (the design kit's login). Fernweh keeps one map: list the logins that may use it in `AUTH_PROXY_USERS` (for example `AUTH_PROXY_USERS=felix`, comma-separated, any case), and others get a 403. `*` shares it with everyone Authelia lets through; left empty, nobody gets in. Every other request to the API gets a 403, a session cookie alone included. The login page, signing out and the password change disappear (Settings → Account says you're signed in through the server's login). When the Authelia login runs out, the app reloads itself (at most once a minute) and lands on Authelia's login page. Shared map views stay public: Authelia must let `/share/…`, `/api/public/share/…`, the built files under `/assets/`, and the icons, `manifest.webmanifest`, `sw.js` and `theme-init.js` through without a login (a bypass rule for places.fdahle.de in [deploy/authelia.yml](../../deploy/authelia.yml)). Your places and the accounts stay; leave `AUTH_PROXY_SECRET` empty again and Fernweh asks for a user name and password as before.
 
-### Contacts from People
+### From Contacts
 
-With [People](../people/README.md#fernweh) (the homestack contacts app, called Stammtisch before) on the same server, Fernweh imports your contacts and their addresses, one way: People is where you keep them, Fernweh shows them on the map.
+With [Contacts](../contacts/README.md#fernweh-and-stammbaum) (the homestack contacts app, called People, and Stammtisch before that) on the same server, Fernweh imports your contacts and their addresses, one way: Contacts is where you keep them, Fernweh shows them on the map.
 
-1. In People's `.env` set `LINK_TOKEN` (`openssl rand -hex 32`), the same value here as `PEOPLE_LINK_TOKEN`. With `HOMESTACK_LINK_SECRET` in homestack.env and People listed in `HOMESTACK_APPS`, both sides derive it and you set nothing here.
-2. Fernweh reaches People over the shared Docker network `homestack` (`docker network create homestack` once; People joins it as described in its README). Put a `docker-compose.override.yml` next to Fernweh's `docker-compose.yml`:
+1. In Contacts' `.env` set `LINK_TOKEN` (`openssl rand -hex 32`), the same value here as `CONTACTS_LINK_TOKEN`. With `HOMESTACK_LINK_SECRET` in homestack.env and Contacts listed in `HOMESTACK_APPS`, both sides derive it and you set nothing here.
+2. Fernweh reaches Contacts over the shared Docker network `homestack` (`docker network create homestack` once; Contacts joins it as described in its README). Put a `docker-compose.override.yml` next to Fernweh's `docker-compose.yml`:
 
    ```yaml
    services:
@@ -128,15 +128,15 @@ With [People](../people/README.md#fernweh) (the homestack contacts app, called S
        external: true
    ```
 
-3. In Fernweh's `.env`: `PEOPLE_URL=http://people:3000` and `PEOPLE_LINK_TOKEN=…`. The links to People take its address from `HOMESTACK_APPS` ([kit](../../kit/README.md#the-other-apps)), or from `PEOPLE_PUBLIC_URL=https://people.fdahle.de`. Then `docker compose up -d`. The older names `STAMMTISCH_URL`, `STAMMTISCH_LINK_TOKEN`, `STAMMTISCH_PUBLIC_URL` and `STAMMTISCH_SYNC_HOURS` still work, each where its `PEOPLE_*` one is empty.
+3. In Fernweh's `.env`: `CONTACTS_URL=http://contacts:3000` and `CONTACTS_LINK_TOKEN=…`. The links to Contacts take its address from `HOMESTACK_APPS` ([kit](../../kit/README.md#the-other-apps)), or from `CONTACTS_PUBLIC_URL=https://contacts.fdahle.de`. Then `docker compose up -d`. The older names `STAMMTISCH_URL`, `STAMMTISCH_LINK_TOKEN`, `STAMMTISCH_PUBLIC_URL` and `STAMMTISCH_SYNC_HOURS` still work, each where its `CONTACTS_*` one is empty.
 
-Without `PEOPLE_URL` and `PEOPLE_LINK_TOKEN` (or the shared secret) none of this is there. With them, the sync runs at start, every `PEOPLE_SYNC_HOURS` (6), and from **Settings → People → Sync now**, which also shows the last result (added, linked, moved, unchanged, gone, addresses not found, errors). The rules:
+Without `CONTACTS_URL` and `CONTACTS_LINK_TOKEN` (or the shared secret) none of this is there. With them, the sync runs at start, every `CONTACTS_SYNC_HOURS` (6), and from **Settings → Contacts → Sync now**, which also shows the last result (added, linked, moved, unchanged, gone, addresses not found, errors). The rules:
 
-- Every contact in People who isn't archived and has an address or a city becomes a person here, named as in People. A person with the same name (ignoring case) who isn't linked yet is linked instead of duplicated, and keeps their address pin if they have one.
+- Every contact in Contacts who isn't archived and has an address or a city becomes a person here, named as in Contacts. A person with the same name (ignoring case) who isn't linked yet is linked instead of duplicated, and keeps their address pin if they have one.
 - The address (or the city when there is none) is looked up with OpenStreetMap's Nominatim, from the server: one request a second, cached by the address text. It becomes the person's address pin, in the collection **Freunde** (made when needed; rename it as you like, Fernweh keeps using it). An address Nominatim doesn't know leaves the person without a pin and is listed in the result (and asked again after a month).
-- A pin moves only when the address changes in People, so a pin you moved by hand stays where you put it. Your label, notes, categories and everything else you edit here stay too; only the name follows People. A pin that is also another person's address isn't moved: the contact gets a new one.
-- Nothing is deleted because of People: a contact who is gone or archived there stays here, marked as no longer linked (and named in the result). A person you delete here isn't imported again.
-- A linked person has **Open in People** (in the person's list on the map, the person editor, and on their address pin). People's *Auf der Karte* links to `/?people=<id>` (`/?stammtisch=<id>` from before still works), which opens Fernweh at that contact's pin (after signing in). An event's place in People links to `/?q=<place>`, which searches for it here.
+- A pin moves only when the address changes in Contacts, so a pin you moved by hand stays where you put it. Your label, notes, categories and everything else you edit here stay too; only the name follows Contacts. A pin that is also another person's address isn't moved: the contact gets a new one.
+- Nothing is deleted because of Contacts: a contact who is gone or archived there stays here, marked as no longer linked (and named in the result). A person you delete here isn't imported again.
+- A linked person has **Open in Contacts** (in the person's list on the map, the person editor, and on their address pin). Contacts' *Auf der Karte* links to `/?people=<id>` (`/?stammtisch=<id>` from before still works), which opens Fernweh at that contact's pin (after signing in). An event's place in Contacts links to `/?q=<place>`, which searches for it here.
 
 Inside Fernweh the link keeps its older name: the `stammtisch_*` columns of persons and the backups' `stammtisch` entry.
 
@@ -148,7 +148,7 @@ When Stammbaum is linked, **Settings → Family from Stammbaum** (this device) p
 
 ### On Start
 
-[Start](../start/), the homestack home page, asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `FERNWEH_LINK_TOKEN`). The answer: collections with dates that are on now or start within 60 days (name, dates, number of places), and places with a planned date from a week ago to 30 days ahead that you haven't visited (name, date, address). No notes, photos or coordinates. [Termine](../termine/), the calendar, asks `GET /api/link/calendar?from=…&to=…` the same way (at most 120 days) and gets the trips and planned places in that range. Start links to them as `/?collection=<id>` (the trip's places as the filter, fitted on the map) and `/?marker=<id>` (the place opens). nginx answers `/api/link/` from outside with a 404.
+[Start](../start/), the homestack home page, asks `GET /api/link/today` server to server over the shared Docker network, with the token from `HOMESTACK_LINK_SECRET` (or `LINK_TOKEN` here, the same as Start's `FERNWEH_LINK_TOKEN`). The answer: collections with dates that are on now or start within 60 days (name, dates, number of places), and places with a planned date from a week ago to 30 days ahead that you haven't visited (name, date, address). No notes, photos or coordinates. [Calendar](../calendar/), the calendar, asks `GET /api/link/calendar?from=…&to=…` the same way (at most 120 days) and gets the trips and planned places in that range. Start links to them as `/?collection=<id>` (the trip's places as the filter, fitted on the map) and `/?marker=<id>` (the place opens). nginx answers `/api/link/` from outside with a 404.
 
 Start's search field asks `GET /api/link/search?q=…` (2 to 100 characters) the same way and gets at most 6 collections and places that have the words, case, accents and umlauts aside: collections by name (with their dates; a trip when it has some) and places by name or address (with the address, or the country), each with the same `/?collection=` or `/?marker=` link, and `more` counts the rest. Deleted places are not found.
 
@@ -191,11 +191,11 @@ docker compose up -d --build
 | `MAPPER_DB_PATH` | No | The SQLite file itself, instead of `DATA_DIR` (named after Fernweh's earlier name) |
 | `AUTH_PROXY_SECRET` | No | Sign in through the homestack login (Authelia) instead of the password: the secret nginx sends in `X-Auth-Proxy-Secret` ([above](#sign-in-through-the-homestack-login)) |
 | `AUTH_PROXY_USERS` | No | With `AUTH_PROXY_SECRET`: the logins that may use Fernweh, comma-separated, any case (`*`: everyone Authelia lets through; empty: nobody) |
-| `PEOPLE_URL` | No | People's address server to server, normally `http://people:3000` over the `homestack` network ([above](#contacts-from-people)); `STAMMTISCH_URL` still works |
-| `PEOPLE_LINK_TOKEN` | No | The secret People's link API expects (`LINK_TOKEN` there); `STAMMTISCH_LINK_TOKEN` still works |
+| `CONTACTS_URL` | No | Contacts' address server to server, normally `http://contacts:3000` over the `homestack` network ([above](#from-contacts)); `STAMMTISCH_URL` still works |
+| `CONTACTS_LINK_TOKEN` | No | The secret Contacts' link API expects (`LINK_TOKEN` there); `STAMMTISCH_LINK_TOKEN` still works |
 | `LINK_TOKEN` | No | Start's token for its *Heute* ([On Start](#on-start)); with `HOMESTACK_LINK_SECRET` not needed. Unset: `/api/link/` answers 404 |
-| `PEOPLE_PUBLIC_URL` | No | People's address in the browser, e.g. `https://people.fdahle.de`, for "Open in People" (default: its address in `HOMESTACK_APPS`); `STAMMTISCH_PUBLIC_URL` still works |
-| `PEOPLE_SYNC_HOURS` | No | Hours between syncs with People (default: `6`); `STAMMTISCH_SYNC_HOURS` still works |
+| `CONTACTS_PUBLIC_URL` | No | Contacts' address in the browser, e.g. `https://contacts.fdahle.de`, for "Open in Contacts" (default: its address in `HOMESTACK_APPS`); `STAMMTISCH_PUBLIC_URL` still works |
+| `CONTACTS_SYNC_HOURS` | No | Hours between syncs with Contacts (default: `6`); `STAMMTISCH_SYNC_HOURS` still works |
 | `PHOTO_DIR` | No | Folder of the own photos (default: `photos/` next to the database) |
 | `STAMMBAUM_URL` / `STAMMBAUM_LINK_TOKEN` | No | Stammbaum's address server to server and one of its `LINK_TOKEN` values ([above](#family-from-stammbaum)); with `HOMESTACK_LINK_SECRET` not needed |
 | `STAMMBAUM_PUBLIC_URL` | No | Stammbaum's address in the browser, for the links back (default: its address in `HOMESTACK_APPS`) |
@@ -211,7 +211,7 @@ Do whatever you want with it.
 
 ## Development checks
 
-Use Node.js 24. `npm ci` installs everything; `npm run dev` starts the API (on :3063, with restarts, reading `.env`) and `npm run dev:web` the frontend with hot reload (on :5163), like every homestack app; or `node try.mjs fernweh` from the repository root. Run `npm run check` for linting, regression tests (including the People sync against a fake People and geocoder, and the login through the proxy), a production build and an isolated HTTP smoke test. Tests use an in-memory database and never open `data/mapper.db`.
+Use Node.js 24. `npm ci` installs everything; `npm run dev` starts the API (on :3063, with restarts, reading `.env`) and `npm run dev:web` the frontend with hot reload (on :5163), like every homestack app; or `node try.mjs fernweh` from the repository root. Run `npm run check` for linting, regression tests (including the Contacts sync against a fake Contacts and geocoder, and the login through the proxy), a production build and an isolated HTTP smoke test. Tests use an in-memory database and never open `data/mapper.db`.
 
 The homestack design kit is copied in by `node kit/sync.mjs fernweh` (from the repository root) to `web/src/kit`, `server/kit` and `scripts/kit`; don't edit those copies. Fernweh, a full-screen map, takes the kit's tokens (`kit/tokens.css`, mapped to Fernweh's own variable names in `web/src/theme.css`), icon style, login and accounts, light/dark (`kit/theme.js`, kept per device under the kit's key; `web/public/theme-init.js` sets it before the first paint, as a file because the Content-Security-Policy allows no inline scripts), the gear and the app switcher at the top right (`HeaderCorner`), and the settings: the kit's list (`SettingsGroup`, `SettingsRow`, `GeneralSettings`, `AccountPage`) as the route `/settings`, a child of the map, shown over it (`views/SettingsView.vue`, its pages in `views/settings/`); the map stays loaded underneath, and the pages reach it through what `MapView` provides (`fernwehMap`). The kit's `base.css` would restyle the map's panels, so it applies only inside `.kit-page` (`virtual:kit-page.css`, the kit's Vite plugin `scripts/kit/kit-page.js`). Not its page layout otherwise: one full-screen page has no use for the kit's tabs. Fernweh speaks German and English: the account's language (Settings → Account), before signing in and on a shared map the browser's. The texts are in `web/src/i18n/`, one file per part of the app, with the words they share in `GLOSSARY.md`; the tests run in English. The auth store keeps the kit's `session` in step, so kit components know who is signed in. The other apps may show Fernweh's icon (`Cross-Origin-Resource-Policy: same-site`). `npm run icons` redraws the app icon (a white map pin on plum, `scripts/make-icons.js`) into `web/public/`.
 

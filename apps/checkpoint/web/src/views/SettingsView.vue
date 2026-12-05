@@ -20,7 +20,7 @@ const igdb = computed(() => {
   return on ? { state: 'ok', value: 'IGDB' } : { state: 'off', value: t('settings.off') };
 });
 
-// People, for "played with" and "recommended by" (PEOPLE_URL or HOMESTACK_LINK_SECRET)
+// Contacts, for "played with" and "recommended by" (CONTACTS_URL or HOMESTACK_LINK_SECRET)
 const people = computed(() => {
   const on = settings.value?.people;
   if (on == null) return {};
@@ -54,7 +54,7 @@ const steam = computed(() => {
       <SettingsGroup :title="t('account.connections')">
         <SettingsRow icon="search" :label="t('settings.igdb')" v-bind="igdb" to="/settings/igdb" />
         <SettingsRow icon="download" :label="t('steam.title')" v-bind="steam" to="/settings/steam" />
-        <SettingsRow icon="user" label="People" :hint="t('settings.peopleHint')" v-bind="people" />
+        <SettingsRow icon="user" label="Contacts" :hint="t('settings.peopleHint')" v-bind="people" />
       </SettingsGroup>
 
       <GeneralSettings>

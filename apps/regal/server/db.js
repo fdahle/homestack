@@ -168,7 +168,7 @@ export const users = createUserStore(db);
 // 1: "unread" came next to "want". A book from Calibre is one you have, so those still on
 //    "want" become "unread", and so does the status new Calibre books get, if it was "want".
 // 2: the Lesehilfe counts what it cost and can send the chapters as a batch
-// 3: how you have the book (format: 'physical' | 'ebook' | 'audiobook'), and people from People:
+// 3: how you have the book (format: 'physical' | 'ebook' | 'audiobook'), and people from Contacts:
 //    who you lent it to, who recommended it (lent_to, recommended_by: [{ id, name }])
 const MIGRATIONS = [
   () => {
@@ -210,7 +210,7 @@ const BOOK_COLUMNS = [
 ];
 // Lists of text
 const TEXT_LISTS = ['authors', 'isbns', 'tags', 'formats'];
-// People from People: [{ id, name }]
+// Contacts from Contacts: [{ id, name }]
 const PEOPLE_COLUMNS = ['lent_to', 'recommended_by'];
 const JSON_COLUMNS = [...TEXT_LISTS, ...PEOPLE_COLUMNS];
 

@@ -68,7 +68,8 @@ test('earlier playthroughs, people, owned on and your own times come back too', 
   assert.equal(store.listPlaythroughs(id).length, 0, 'the game went, its playthroughs with it');
   const { playthroughs } = restore(backup);
   assert.equal(playthroughs, 1);
-  assert.deepEqual(exported(), { ...backup, exportedAt: exported().exportedAt });
+  const again = exported();
+  assert.deepEqual(again, { ...backup, exportedAt: again.exportedAt });
   assert.deepEqual(store.getGame(id).played_with, [{ id: 3, name: 'Anna' }]);
 
   // A backup from before these: the game comes back without them

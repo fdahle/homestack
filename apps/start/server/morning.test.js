@@ -7,13 +7,13 @@ import { createMorning, isMorning, isValidPushEndpoint, modeOfDay, morningMessag
 
 const today = '2026-12-03';
 const sections = [
-  { app: 'termine', data: { events: [
+  { app: 'calendar', data: { events: [
     { title: 'Konferenz', start: '2026-12-02', end: '2026-12-04', all_day: true },
     { title: 'Stand-up', start: '2026-12-03T09:30', end: '2026-12-03T09:45', all_day: false },
     { title: 'Morgen', start: '2026-12-04T10:00', end: '2026-12-04T11:00', all_day: false },
   ] } },
   { app: 'todo', data: { today: 3, overdue: 2 } },
-  { app: 'people', data: { birthdays: [{ name: 'Anna Schmidt', date: today, age: 34 }, { name: 'Ben', date: '2026-12-09' }], events: [{ title: 'Spieleabend', date: today, time: '19:00' }] } },
+  { app: 'contacts', data: { birthdays: [{ name: 'Anna Schmidt', date: today, age: 34 }, { name: 'Ben', date: '2026-12-09' }], events: [{ title: 'Spieleabend', date: today, time: '19:00' }] } },
 ];
 
 test('the message: appointments with the first timed one, tasks, today\'s birthdays and plans', () => {

@@ -21,8 +21,8 @@ db.exec(`
   -- poster_source: 'tmdb' (downloaded) or 'photo' (your own, never replaced).
   -- providers: where to stream it in the chosen country (JSON, from TMDB/JustWatch), as of providers_at.
   -- rating: 1–10, shown as half stars.
-  -- recommended_by, watched_with: JSON [{ id, name }], people from People; the name is kept so
-  -- it still shows without People.
+  -- recommended_by, watched_with: JSON [{ id, name }], people from Contacts; the name is kept so
+  -- it still shows without Contacts.
 
   -- status: watchlist, watched, dropped. runtime in minutes.
   -- collection_id, collection_name: the series of films it belongs to on TMDB ("Harry Potter");
@@ -572,7 +572,7 @@ export function linkToday(today, { days = 7, limit = 8 } = {}) {
   return items.slice(0, limit);
 }
 
-// --- Termine's calendar (GET /api/link/calendar) ---
+// --- Calendar (GET /api/link/calendar) ---
 
 // Between `from` and `to` (days, both included): the unseen episodes of the shows you follow (as
 // for Start: watching, or paused or finished while still running) on the day they air, and the

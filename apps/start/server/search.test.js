@@ -36,8 +36,8 @@ test('a query too short or too long is refused', async () => {
   for (const q of ['', ' a ', 'x'.repeat(101), undefined]) await assert.rejects(searchAll([], q), /bad_query/);
 });
 
-test('in a mode: To-do and Notizbuch get its area, Termine and People the mode', async () => {
-  const targets = todayTargets({ TODO_LINK_TOKEN: 'a', PEOPLE_LINK_TOKEN: 'p', TERMINE_LINK_TOKEN: 't', WATCHLIST_LINK_TOKEN: 'w' });
+test('in a mode: To-do and Notizbuch get its area, Calendar and Contacts the mode', async () => {
+  const targets = todayTargets({ TODO_LINK_TOKEN: 'a', CONTACTS_LINK_TOKEN: 'p', CALENDAR_LINK_TOKEN: 't', WATCHLIST_LINK_TOKEN: 'w' });
   const asked = [];
   const fetch = async (url) => {
     asked.push(new URL(url).search.slice(1));

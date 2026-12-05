@@ -13,7 +13,7 @@ import { anniversaryIn, isStandIn, OLDEST, parseDate, today as todayParts, type 
  * kit/server/links.js has it for the others: over the shared Docker network,
  * never through nginx or Authelia, so it comes before the proxy's checks and the
  * token is the key. LINK_TOKEN holds one token per app that may ask (Start's, Fernweh's and
- * Termine's STAMMBAUM_LINK_TOKEN), separated by spaces; without it, the token
+ * Calendar's STAMMBAUM_LINK_TOKEN), separated by spaces; without it, the token
  * derived from HOMESTACK_LINK_SECRET. With neither, the routes aren't there (404);
  * a missing or wrong token gets a 401. There is one family, so `?user=` is ignored.
  *
@@ -24,7 +24,7 @@ import { anniversaryIn, isStandIn, OLDEST, parseDate, today as todayParts, type 
  *   14 days (today included), 8 of each, soonest first. Only the day and the age they turn
  *   leave Stammbaum, not the birth date.
  *
- *   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine; at most 120 days)
+ *   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Calendar; at most 120 days)
  *   → { events: [{ id, title, date, kind: 'birthday' | 'anniversary', age?, years?, partnership?, detail, path }] }
  *   Birthdays (age: the one they turn) and anniversaries (years: how many; partnership:
  *   'married' or 'together'; title: the couple), as for Start; detail is empty.
@@ -37,7 +37,7 @@ import { anniversaryIn, isStandIn, OLDEST, parseDate, today as todayParts, type 
  *
  *   GET /api/link/search?q=<text>   (Start's search across the apps; 2 to 100 characters)
  *   → { hits: [{ id, title, detail, path, image? }], more }
- *   People by name, nickname, places, job or year of birth, as the app's own search
+ *   Contacts by name, nickname, places, job or year of birth, as the app's own search
  *   (case, accents and umlauts don't matter); at most 6, more counts the rest. detail:
  *   the years and where they live; image: the small photo, behind the login.
  *

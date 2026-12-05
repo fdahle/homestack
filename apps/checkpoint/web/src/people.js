@@ -1,6 +1,6 @@
-// People from People, for "played with" and "recommended by" on a game. The server asks People
-// (PEOPLE_URL, server.js); the device keeps the last list, so the names are there straight away.
-// people: [{ id, name, nickname, archived }], or null when People isn't linked: then the fields
+// Contacts from Contacts, for "played with" and "recommended by" on a game. The server asks Contacts
+// (CONTACTS_URL, server.js); the device keeps the last list, so the names are there straight away.
+// people: [{ id, name, nickname, archived }], or null when Contacts isn't linked: then the fields
 // don't show (a game that has names from before still shows them).
 
 import { computed, ref, watch } from 'vue';
@@ -38,7 +38,7 @@ export async function loadPeople({ force = false } = {}) {
       // no storage: only for this visit
     }
   } catch {
-    // offline, or People can't be reached: keep the last list
+    // offline, or Contacts can't be reached: keep the last list
   }
 }
 
@@ -62,8 +62,8 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 
 onLogout({ after: forgetPeople });
 
-// Someone's page in People, when it's in HOMESTACK_APPS
+// Someone's page in Contacts, when it's in HOMESTACK_APPS
 export const personUrl = (id) => {
-  const base = appUrl('people');
+  const base = appUrl('contacts');
   return base ? `${base}/friend/${id}` : null;
 };

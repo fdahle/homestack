@@ -32,12 +32,12 @@ import { homestackApps, megabytes, missingSecret, proxySecret as proxySecretIn, 
  *                           are only for someone logged in (a 401 otherwise);
  *                           the page, its icons and /healthz are for anyone,
  *                           and share/<token>/ for anyone with a link the owner made.
- *   LINK_TOKEN              tokens the other homestack apps (Start, Termine) ask
+ *   LINK_TOKEN              tokens the other homestack apps (Start, Calendar) ask
  *                           api/link/ with, over the Docker network and not through
  *                           the proxy (link.ts); else HOMESTACK_LINK_SECRET's. Unset: no api/link/
  *   FERNWEH_URL             Fernweh's address, for the map links on places (else HOMESTACK_APPS)
- *   PEOPLE_URL, PEOPLE_LINK_TOKEN, PEOPLE_PUBLIC_URL
- *                           People, for "In People öffnen" (people.ts; else HOMESTACK_APPS
+ *   CONTACTS_URL, CONTACTS_LINK_TOKEN, CONTACTS_PUBLIC_URL
+ *                           Contacts, for "In Contacts öffnen" (people.ts; else HOMESTACK_APPS
  *                           and HOMESTACK_LINK_SECRET)
  */
 const refusal = missingSecret(process.env);
@@ -161,7 +161,7 @@ async function serveStatic(request: IncomingMessage, response: ServerResponse): 
   });
 }
 
-// Start's and Termine's questions (link.ts): container to container, with a token instead of the proxy.
+// Start's and Calendar's questions (link.ts): container to container, with a token instead of the proxy.
 const link = linkApi({ dataDir, tokens: linkTokens(process.env) });
 
 // Exported for the tests, to close it again.

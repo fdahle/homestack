@@ -155,7 +155,7 @@ const actions = computed(() => {
   if (page.value.hasChildren) out.push({ icon: 'down', label: w.descendants, href: `#/down/${id}` });
   // The same choices as on the tree, not only deep in the editor.
   if (editable()) out.push({ icon: 'plus', label: w.addMenu, click: () => addToPerson(person) });
-  // A contact in People by the same name: their page there.
+  // A contact in Contacts by the same name: their page there.
   const contact = peopleLink(person);
   if (contact) out.push({ icon: 'person', label: w.openInPeople, href: contact });
   return out;

@@ -58,7 +58,7 @@ export function proxyUsers(env: NodeJS.ProcessEnv): string[] {
 }
 
 /** The homestack apps there are, as kit/server/links.js knows them. */
-const APP_IDS = ['backlog', 'checkpoint', 'fernweh', 'notizbuch', 'people', 'puls', 'regal', 'stammbaum', 'stapel', 'start', 'termine', 'todo', 'watchlist'];
+const APP_IDS = ['backlog', 'calendar', 'checkpoint', 'contacts', 'fernweh', 'notizbuch', 'puls', 'regal', 'stammbaum', 'stapel', 'start', 'todo', 'watchlist'];
 
 /**
  * The other homestack apps for the app switcher, from HOMESTACK_APPS in homestack.env

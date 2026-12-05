@@ -63,7 +63,7 @@ export async function deleteShare(_id: string): Promise<void> {
   throw new Error('this copy of the family has no server');
 }
 
-// No history, calendar or People either: a snapshot of the day it was built.
+// No history, calendar or Contacts either: a snapshot of the day it was built.
 export async function loadHistory(): Promise<{ versions: HistoryVersion[]; log: HistoryEntry[] }> {
   return { versions: [], log: [] };
 }

@@ -23,9 +23,9 @@ const day = (iso, today) => (iso ? relativeDay(iso, today) : '');
 const areaNote = (data) => (typeof data.area_missing === 'string' ? t('today.areaMissing', { area: data.area_missing }) : '');
 
 const BUILD = {
-  // Today's appointments still to come, then tomorrow's (Termine's calendars, for the mode).
-  // A meeting opens its call; the rest open in Termine on that day (path; older Termines send none)
-  termine(data, base, today) {
+  // Today's appointments still to come, then tomorrow's (Calendar's calendars, for the mode).
+  // A meeting opens its call; the rest open in Calendar on that day (path; older versions send none)
+  calendar(data, base, today) {
     const time = (stamp) => (stamp.length > 10 ? stamp.slice(11, 16) : '');
     const rows = list(data.events).map((e) => {
       const day0 = String(e.start).slice(0, 10);
@@ -80,7 +80,7 @@ const BUILD = {
     return { rows, more: Math.max(0, (Number(data.pinned) || 0) - rows.length), note: areaNote(data) };
   },
 
-  people(data, base, today) {
+  contacts(data, base, today) {
     const events = list(data.events).map((e) => ({
       key: `e${e.id}`,
       sort: `${e.date} ${e.time || ''}`,

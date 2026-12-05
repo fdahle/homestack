@@ -13,7 +13,7 @@ node kit/sync.mjs --check   # does every app match the kit?
 | `server/` | `apps/<app>/server/kit/` | `users.js` (accounts table), `auth.js` (login: own accounts or a login proxy), `http.js` (Express setup, `/healthz`, account routes, frontend, errors), `links.js` (`HOMESTACK_APPS`), `errors.js`, `backup.js` (putting a backup back), tests |
 | `scripts/` | `apps/<app>/scripts/kit/` | `icons.js`: draws the app icon (white symbol on a rounded square in the app's colour) |
 
-Apps using it: Backlog, Checkpoint, Watchlist, Regal, Stammtisch, Stapel, Notizbuch, To-do, Start, Puls; Fernweh for its colours, icon, login and accounts (`server/accounts.js`, with `verifyLegacy` for its passwords from before), the app switcher and the settings list, and Stammbaum for its colours, icon, light/dark switch, the look of its tabs and sidebar, and the settings list (the list is at the top of `sync.mjs`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
+Apps using it: Backlog, Checkpoint, Watchlist, Regal, Contacts, Stapel, Notizbuch, To-do, Start, Puls; Fernweh for its colours, icon, login and accounts (`server/accounts.js`, with `verifyLegacy` for its passwords from before), the app switcher and the settings list, and Stammbaum for its colours, icon, light/dark switch, the look of its tabs and sidebar, and the settings list (the list is at the top of `sync.mjs`). `node kit/sync.mjs stammtisch` syncs only the apps named. Don't edit files in an app's `kit/` folder: the next sync overwrites them. Change the kit here, sync, commit both.
 
 ## Phone and computer
 
@@ -95,16 +95,16 @@ Not everyone runs every app, so an app only links to the others it's told about:
 
 A task's note shows its web addresses as links underneath; one of another homestack app is called *In Notizbuch öffnen*.
 
-**Reading another app's data** goes server to server instead, container to container with a token (`server/links.js`; setup in [deploy/](../deploy/README.md#apps-that-talk-to-each-other)): the asked app answers `mountLink(app, '/api/link/…', handler, { id: 'stammtisch' })` before the login, for any token in its `LINK_TOKEN`, else the one derived from `HOMESTACK_LINK_SECRET` for its `id`; the asking app reads `linkTarget('STAMMTISCH', 'Stammtisch')` (`STAMMTISCH_URL`, `STAMMTISCH_LINK_TOKEN`, else `http://stammtisch:3000` and the derived token when the secret is set and Stammtisch is in `HOMESTACK_APPS`) and calls `askLink(target, path)`, which throws an error that says what's wrong. **Writing** works the same way: the asked app answers `mountLinkAction(app, '/api/link/…', handler)` (POST, a small JSON body in `req.body`, its own checks), and the asking app sends `askLink(target, path, { body })`; when the app says no, the error carries its `status` and `code` (Start's Puls card logs meals this way). Without the settings, the route answers 404 and the asking side shows nothing.
+**Reading another app's data** goes server to server instead, container to container with a token (`server/links.js`; setup in [deploy/](../deploy/README.md#apps-that-talk-to-each-other)): the asked app answers `mountLink(app, '/api/link/…', handler, { id: 'stammtisch' })` before the login, for any token in its `LINK_TOKEN`, else the one derived from `HOMESTACK_LINK_SECRET` for its `id`; the asking app reads `linkTarget('STAMMTISCH', 'Contacts')` (`STAMMTISCH_URL`, `STAMMTISCH_LINK_TOKEN`, else `http://stammtisch:3000` and the derived token when the secret is set and Contacts is in `HOMESTACK_APPS`) and calls `askLink(target, path)`, which throws an error that says what's wrong. **Writing** works the same way: the asked app answers `mountLinkAction(app, '/api/link/…', handler)` (POST, a small JSON body in `req.body`, its own checks), and the asking app sends `askLink(target, path, { body })`; when the app says no, the error carries its `status` and `code` (Start's Puls card logs meals this way). Without the settings, the route answers 404 and the asking side shows nothing.
 
 | Link | What it's for |
 |---|---|
-| To-do → Stammtisch `/api/link/people` | Your friends' names for `@Anna` in To-do (kept on the device for offline) |
-| Stammtisch → To-do `/api/link/tasks` | A friend's tasks on their page in Stammtisch (the To-do account with your name) |
-| Fernweh → Stammtisch `/api/link/people` | Your friends' addresses on Fernweh's map |
-| Start → To-do, Stammtisch, Watchlist, Regal, Checkpoint `/api/link/today` | Start's *Heute*: tasks due, plans and birthdays, new episodes, what you read and play (each app's README, under *Start*) |
+| To-do → Contacts `/api/link/people` | Your friends' names for `@Anna` in To-do (kept on the device for offline) |
+| Contacts → To-do `/api/link/tasks` | A friend's tasks on their page in Contacts (the To-do account with your name) |
+| Fernweh → Contacts `/api/link/people` | Your friends' addresses on Fernweh's map |
+| Start → To-do, Contacts, Watchlist, Regal, Checkpoint `/api/link/today` | Start's *Heute*: tasks due, plans and birthdays, new episodes, what you read and play (each app's README, under *Start*) |
 
-A handoff can carry friends too (`people: [{ id, name }]`): Stammtisch's *In To-do* starts a task about them.
+A handoff can carry friends too (`people: [{ id, name }]`): Contacts's *In To-do* starts a task about them.
 
 ## Login
 
@@ -147,7 +147,7 @@ The device keeps everything and syncs through `POST /api/sync`: `web/offline.js`
 | App | Symbol | Accent |
 |---|---|---|
 | Backlog | a bookmark with a tick | slate blue `#4b5d78` |
-| Stammtisch | three friends | terracotta `#b2482a` |
+| Contacts | three friends | terracotta `#b2482a` |
 | Checkpoint | checkered flag | indigo `#5448c8` |
 | Stapel | pile of comics | blue `#2f5fa8` |
 | Watchlist | film frame with a play button | teal `#14787a` |

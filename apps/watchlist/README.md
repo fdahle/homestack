@@ -11,7 +11,7 @@ A self-hosted log of the films and series you watch: what's on your watchlist, w
 - **What's still unwatched at a glance** (optional, in the settings, per device): under *Alle* the films you haven't seen and the series you aren't up to date with are grey and pale until you point at them.
 - **Stats** per side: films seen and how often, hours watched, per year, genres, countries, decades, directors, your ratings and top-rated; for series also episodes per year and where the hours went.
 - **Where to stream it** (subscription, free, rent, buy) for the country you pick in the settings, from JustWatch through TMDB. *Meine Streamingdienste* in the settings picks the services you have (from those your titles are on); the library and *Heute Abend* can then show only what runs there with a subscription or for free.
-- **People:** with [People](../people/) linked, a title can say who recommended it (*Empfohlen von*) and who you watched it with (*Gesehen mit*); see below.
+- **Contacts:** with [Contacts](../contacts/) linked, a title can say who recommended it (*Empfohlen von*) and who you watched it with (*Gesehen mit*); see below.
 - **Import** in the settings: Letterboxd's and IMDb's CSV files and Watcharr's export file (see below); your own poster photos, German and English interface, JSON export and restore, installable on the phone's home screen.
 
 ## TMDB
@@ -67,13 +67,13 @@ An aired episode can be ticked seen on Start's card (`POST /api/link/done` with 
 
 Start's search asks `GET /api/link/search?q=` (the same token): films and series whose title or original title has the text in it, ignoring case, accents and umlauts, at most 6 (the title starting with it first) and how many more there are, each with its year, film or series, poster and link.
 
-## People
+## Contacts
 
-With [People](../people/) (your contacts) linked, a title's page can note who recommended it (*Empfohlen von*) and who you watched it with (*Gesehen mit*): a chip per person, a menu to add one. The fields only show once People is linked. Watchlist asks People for the names (`GET /api/link/people`, with `PEOPLE_URL` and `PEOPLE_LINK_TOKEN`, or `HOMESTACK_LINK_SECRET` with People in `HOMESTACK_APPS`); each title keeps the id and the name, so they still show without People, and the browser keeps the last list for offline use. A name links to the person's page in People when it's in `HOMESTACK_APPS`. The library's search finds titles by these names too.
+With [Contacts](../contacts/) (your contacts) linked, a title's page can note who recommended it (*Empfohlen von*) and who you watched it with (*Gesehen mit*): a chip per person, a menu to add one. The fields only show once Contacts is linked. Watchlist asks Contacts for the names (`GET /api/link/people`, with `CONTACTS_URL` and `CONTACTS_LINK_TOKEN`, or `HOMESTACK_LINK_SECRET` with Contacts in `HOMESTACK_APPS`); each title keeps the id and the name, so they still show without Contacts, and the browser keeps the last list for offline use. A name links to the person's page in Contacts when it's in `HOMESTACK_APPS`. The library's search finds titles by these names too.
 
-## Termine
+## Calendar
 
-[Termine](../termine/), the calendar, asks `GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 120 days; anything else is a 400, `bad_range`), with a token like Start's: the unseen episodes of the shows you follow (as for Start) on the day they air, and the films on your watchlist on the day they come out, where TMDB knows the day. → `{ events: [{ id, title, date, time: null, detail, kind, path }] }`, id `ep-<episode>` or `film-<film>`, detail "S2 E3 · its name" or "Film · the director", path the show's or the film's page here.
+[Calendar](../calendar/), the calendar, asks `GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (at most 120 days; anything else is a 400, `bad_range`), with a token like Start's: the unseen episodes of the shows you follow (as for Start) on the day they air, and the films on your watchlist on the day they come out, where TMDB knows the day. → `{ events: [{ id, title, date, time: null, detail, kind, path }] }`, id `ep-<episode>` or `film-<film>`, detail "S2 E3 · its name" or "Film · the director", path the show's or the film's page here.
 
 ## Deploy
 
@@ -99,8 +99,8 @@ The app listens on `127.0.0.1:$PORT`. Put nginx in front of it with HTTPS (see `
 | `TMDB_TOKEN` or `TMDB_API_KEY` | – | TMDB's API Read Access Token, or the v3 API key (see above) |
 | `TMDB_LANGUAGE` | `de-DE` | Language of titles, genres and descriptions |
 | `WATCH_REGION` | `DE` | Country for "where to stream" until one is picked in the settings |
-| `LINK_TOKEN` | – | The tokens Start and Termine ask with (their `WATCHLIST_LINK_TOKEN`, separated by spaces), else derived from `HOMESTACK_LINK_SECRET` |
-| `PEOPLE_URL` / `PEOPLE_LINK_TOKEN` | – | Where People is (`http://people:3000`) and the token it gave Watchlist, for *Empfohlen von* and *Gesehen mit*; not needed with `HOMESTACK_LINK_SECRET` and People in `HOMESTACK_APPS` |
+| `LINK_TOKEN` | – | The tokens Start and Calendar ask with (their `WATCHLIST_LINK_TOKEN`, separated by spaces), else derived from `HOMESTACK_LINK_SECRET` |
+| `CONTACTS_URL` / `CONTACTS_LINK_TOKEN` | – | Where Contacts is (`http://contacts:3000`) and the token it gave Watchlist, for *Empfohlen von* and *Gesehen mit*; not needed with `HOMESTACK_LINK_SECRET` and Contacts in `HOMESTACK_APPS` |
 | `PORT` | 3071 | |
 | `DATA_DIR` | `/data` | Where `watchlist.db` and `posters/` live |
 | `TZ` | `Europe/Berlin` | Decides what "today" is for watch dates and air dates |
@@ -114,11 +114,11 @@ npm install
 cp .env.example .env    # set ADMIN_PASSWORD, DATA_DIR=./data and TMDB_TOKEN
 npm run dev            # API on :3071, reads .env
 npm run dev:web        # Vue with hot reload on :5171
-npm test               # input checks, TMDB mapping, episode logic, Watcharr, Letterboxd and IMDb files, the links for Start and Termine
+npm test               # input checks, TMDB mapping, episode logic, Watcharr, Letterboxd and IMDb files, the links for Start and Calendar
 ```
 
 `npm run build` builds the frontend into `dist/`, which the server serves when it exists.
 
-Code map: `server/db.js` holds all SQL, `server/server.js` the routes. `server/tmdb.js` is the TMDB client (request spacing, search, details, images), `server/titles.js` checks what the app sends and turns TMDB's answers into films and series, `server/progress.js` works out next episodes, progress and the automatic status, and `server/catalog.js` adds and refreshes titles with their posters. `server/watcharr.js` maps Watcharr's data, `server/csv.js` reads Letterboxd's and IMDb's files, `server/importer.js` brings them in, `server/import-watcharr.js` is the command line import. `server/link.js` answers Start and Termine. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); the libraries and stats work on the full lists in the browser. `npm run icons` regenerates the app icons.
+Code map: `server/db.js` holds all SQL, `server/server.js` the routes. `server/tmdb.js` is the TMDB client (request spacing, search, details, images), `server/titles.js` checks what the app sends and turns TMDB's answers into films and series, `server/progress.js` works out next episodes, progress and the automatic status, and `server/catalog.js` adds and refreshes titles with their posters. `server/watcharr.js` maps Watcharr's data, `server/csv.js` reads Letterboxd's and IMDb's files, `server/importer.js` brings them in, `server/import-watcharr.js` is the command line import. `server/link.js` answers Start and Calendar. The Vue app is in `web/src` (`views/` per page, `i18n.js` for the German and English texts); the libraries and stats work on the full lists in the browser. `npm run icons` regenerates the app icons.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming offers are provided by [JustWatch](https://www.justwatch.com) through TMDB.

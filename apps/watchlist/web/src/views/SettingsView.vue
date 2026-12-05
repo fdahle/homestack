@@ -90,7 +90,7 @@ const tmdb = computed(() => {
 
       <SettingsGroup :title="t('account.connections')">
         <SettingsRow icon="search" :label="t('settings.tmdb')" v-bind="tmdb" to="/einstellungen/tmdb" />
-        <SettingsRow icon="user" label="People" :hint="t('settings.peopleShort')" :state="people ? 'ok' : 'off'" :value="people ? t('settings.linked') : t('settings.off')" />
+        <SettingsRow icon="user" label="Contacts" :hint="t('settings.peopleShort')" :state="people ? 'ok' : 'off'" :value="people ? t('settings.linked') : t('settings.off')" />
       </SettingsGroup>
 
       <GeneralSettings account="/einstellungen/konto">

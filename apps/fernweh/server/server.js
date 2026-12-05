@@ -104,7 +104,7 @@ const applyWriteLimiter = (req, res, next) =>
 // Start's "Heute": trips coming up and places planned (utils/today.js), server to server with
 // the link token (LINK_TOKEN or HOMESTACK_LINK_SECRET); nginx answers /api/link/ from outside with a 404
 mountLink(app, '/api/link/today', () => startToday(db, localDay()), { id: 'fernweh' })
-// Termine's calendar: trips and planned places between two days (utils/today.js)
+// Calendar: trips and planned places between two days (utils/today.js)
 mountLink(app, '/api/link/calendar', (req) => {
   const range = calendarRange(req.query)
   if (!range) throw Object.assign(new Error('bad_range'), { status: 400 })

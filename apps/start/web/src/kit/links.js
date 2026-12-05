@@ -9,7 +9,7 @@
 // no address length limit applies. The other app reads it (readHandoff), makes its item for
 // whoever is logged in there, and takes it out of the address. The data:
 //   { title, text, items: [{ text, done }], labels: [], people: [{ id, name }], from: { app, url } }
-// people: contacts from People (their id there), for To-do's tasks about someone.
+// people: contacts from Contacts (their id there), for To-do's tasks about someone.
 // Each app picks what it can use. A link back to where it came from goes in from.url.
 
 import { computed } from 'vue';
@@ -17,16 +17,16 @@ import { session } from './api.js';
 
 export const APPS = {
   backlog: { name: 'Backlog', color: '#4b5d78' },
+  calendar: { name: 'Calendar', color: '#1b5e8a' },
   checkpoint: { name: 'Checkpoint', color: '#5448c8' },
+  contacts: { name: 'Contacts', color: '#b2482a' },
   fernweh: { name: 'Fernweh', color: '#7b3fa0' },
   notizbuch: { name: 'Notizbuch', color: '#b07c00' },
-  people: { name: 'People', color: '#b2482a' },
   puls: { name: 'Puls', color: '#c8322f' },
   regal: { name: 'Regal', color: '#3d7a3a' },
   stammbaum: { name: 'Stammbaum', color: '#7a4e2d' },
   stapel: { name: 'Stapel', color: '#2f5fa8' },
   start: { name: 'Start', color: '#41464f' },
-  termine: { name: 'Termine', color: '#1b5e8a' },
   todo: { name: 'To-do', color: '#b02058' },
   watchlist: { name: 'Watchlist', color: '#14787a' },
 };

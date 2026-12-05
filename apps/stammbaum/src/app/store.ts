@@ -631,13 +631,13 @@ export async function replaceAll(markdown: string, message: string): Promise<boo
   }
 }
 
-// ---- the other homestack apps: Fernweh's map, People's contacts --------------------
+// ---- the other homestack apps: Fernweh's map, Contacts' contacts --------------------
 
-/** The other apps the server knows (for the switcher), and People's contacts by name — asked once. */
+/** The other apps the server knows (for the switcher), and Contacts' contacts by name — asked once. */
 export const links = shallowReactive({
   apps: [] as Array<{ id: string; url: string }>,
   peopleUrl: null as string | null,
-  /** People's contact ids by name, folded (see fold). */
+  /** Contacts' contact ids by name, folded (see fold). */
   people: new Map<string, string | number>(),
 });
 let linksAsked = false;
@@ -645,7 +645,7 @@ export function askLinks(): void {
   if (linksAsked) return;
   linksAsked = true;
   void loadApps().then((apps) => (links.apps = apps));
-  // Only the owner, who may edit, has People; a share link is turned away there anyway.
+  // Only the owner, who may edit, has Contacts; a share link is turned away there anyway.
   if (source.editable) {
     void loadPeople().then(({ url, people }) => {
       links.peopleUrl = url;
@@ -654,7 +654,7 @@ export function askLinks(): void {
   }
 }
 
-/** Case, accents and umlauts don't count: "Jürgen Müller" is "jurgen muller", as People's search has it. */
+/** Case, accents and umlauts don't count: "Jürgen Müller" is "jurgen muller", as Contacts' search has it. */
 export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ').trim();
 }
@@ -665,7 +665,7 @@ export function mapLink(place: string): string | undefined {
   return fernweh ? `${fernweh.url}/?q=${encodeURIComponent(place)}` : undefined;
 }
 
-/** The same person as a contact in People, by their full name. */
+/** The same person as a contact in Contacts, by their full name. */
 export function peopleLink(person: Person): string | undefined {
   if (!links.peopleUrl) return undefined;
   const id = links.people.get(fold(person.name));

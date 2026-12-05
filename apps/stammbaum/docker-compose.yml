@@ -7,7 +7,7 @@
 # with every earlier version. Back that folder up and you have everything.
 services:
   web:
-    # The other homestack apps (Start, Termine) reach it as http://stammbaum:3000 on the shared
+    # The other homestack apps (Start, Calendar) reach it as http://stammbaum:3000 on the shared
     # network (deploy/README.md#apps-that-talk-to-each-other)
     container_name: stammbaum
     build:
@@ -37,7 +37,7 @@ services:
     user: "${STAMMBAUM_UID:-1000}:${STAMMBAUM_GID:-1000}"
     # The other homestack apps (HOMESTACK_APPS), listed once for all of them in homestack.env at
     # the top of the repository, like the other apps (deploy/README.md), and HOMESTACK_LINK_SECRET
-    # for Start's and Termine's questions (server/link.ts)
+    # for Start's and Calendar's questions (server/link.ts)
     env_file:
       - path: ../../homestack.env
         required: false
@@ -58,16 +58,16 @@ services:
       # Who may use the app at all (the owner, e.g. felix); relatives get share links.
       # Empty: HOMESTACK_AUTH_PROXY_USERS from homestack.env, else everyone logged in.
       AUTH_PROXY_USERS: ${AUTH_PROXY_USERS:-}
-      # Tokens Start and Termine ask api/link/ with (their STAMMBAUM_LINK_TOKEN), separated by
+      # Tokens Start and Calendar ask api/link/ with (their STAMMBAUM_LINK_TOKEN), separated by
       # spaces; not needed with HOMESTACK_LINK_SECRET in homestack.env. Empty: no api/link/.
       LINK_TOKEN: ${LINK_TOKEN:-}
       # Fernweh's address, for "Auf der Karte" on places; empty: Fernweh's in HOMESTACK_APPS.
       FERNWEH_URL: ${FERNWEH_URL:-}
-      # People, for "In People öffnen" on relatives who are contacts there too (server/people.ts);
-      # empty: people in HOMESTACK_APPS with HOMESTACK_LINK_SECRET.
-      PEOPLE_URL: ${PEOPLE_URL:-}
-      PEOPLE_LINK_TOKEN: ${PEOPLE_LINK_TOKEN:-}
-      PEOPLE_PUBLIC_URL: ${PEOPLE_PUBLIC_URL:-}
+      # Contacts, for "In Contacts öffnen" on relatives who are contacts there too (server/people.ts);
+      # empty: contacts in HOMESTACK_APPS with HOMESTACK_LINK_SECRET.
+      CONTACTS_URL: ${CONTACTS_URL:-}
+      CONTACTS_LINK_TOKEN: ${CONTACTS_LINK_TOKEN:-}
+      CONTACTS_PUBLIC_URL: ${CONTACTS_PUBLIC_URL:-}
       # Its old name, read until .env says AUTH_PROXY_SECRET.
       STAMMBAUM_PROXY_SECRET: ${STAMMBAUM_PROXY_SECRET:-}
     restart: unless-stopped

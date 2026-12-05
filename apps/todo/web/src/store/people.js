@@ -1,6 +1,6 @@
-// Your friends from People, for "@Anna" and the names on a task. The server asks People
-// (PEOPLE_URL, server.js); the device keeps the last list, so it works offline too.
-// friends: [{ id, name, nickname, archived }], or null when People isn't linked.
+// Your friends from Contacts, for "@Anna" and the names on a task. The server asks Contacts
+// (CONTACTS_URL, server.js); the device keeps the last list, so it works offline too.
+// friends: [{ id, name, nickname, archived }], or null when Contacts isn't linked.
 
 import { computed, ref, watch } from 'vue';
 import { api, onLogout, session } from '../api.js';
@@ -37,7 +37,7 @@ export async function loadFriends({ force = false } = {}) {
       // no storage: only for this visit
     }
   } catch {
-    // offline, or People can't be reached: keep the last list
+    // offline, or Contacts can't be reached: keep the last list
   }
 }
 
@@ -61,8 +61,8 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 
 onLogout({ after: forgetFriends });
 
-// A contact's page in People, when it's in HOMESTACK_APPS
+// A contact's page in Contacts, when it's in HOMESTACK_APPS
 export const friendUrl = (id) => {
-  const base = appUrl('people');
+  const base = appUrl('contacts');
   return base ? `${base}/friend/${id}` : null;
 };

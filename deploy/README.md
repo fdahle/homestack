@@ -85,7 +85,7 @@ The nginx configs only changed in their comments and Stammtisch's secret file na
   nginx -t && systemctl reload nginx
   cd /srv/docker/homestack/apps/stammbaum && docker compose up -d
   ```
-- The apps that answer other apps (`/api/link/…`: Termine, To-do, Notizbuch, Stammtisch, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog, Puls) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
+- The apps that answer other apps (`/api/link/…`: Calendar, To-do, Notizbuch, Contacts, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog, Puls) do so only over the Docker network; their nginx configs answer `/api/link/` from outside with a 404.
 
 ## One login for all apps
 
@@ -106,7 +106,7 @@ Every personal app keeps **one library for you alone** (no multi-user accounts i
 ```sh
 install -d -m 750 -o root -g www-data /etc/nginx/homestack-secrets
 grep -q '^HOMESTACK_AUTH_PROXY_USERS=' /srv/docker/homestack/homestack.env || echo 'HOMESTACK_AUTH_PROXY_USERS=felix' >> /srv/docker/homestack/homestack.env
-for app in backlog checkpoint fernweh notizbuch puls regal stammbaum stammtisch stapel start termine todo watchlist; do
+for app in backlog checkpoint fernweh notizbuch puls regal stammbaum contacts stapel start calendar todo watchlist; do
   secret=$(openssl rand -hex 32)
   env=/srv/docker/homestack/apps/$app/.env
   touch "$env" && sed -i '/^AUTH_PROXY_SECRET=/d; /^STAMMBAUM_PROXY_SECRET=/d' "$env"
@@ -128,7 +128,7 @@ With the proxy secret set, the app has no login page of its own: it takes the us
 
 | App | Login & sharing |
 |---|---|
-| Start, Stammtisch, To-do, Notizbuch, Fernweh, Termine | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Bypass rules for `/ics/` (Stammtisch, To-do, Termine) and `/share/` (Fernweh read-only share links). Notizbuch and To-do open offline with the session they last saw |
+| Start, Contacts, To-do, Notizbuch, Fernweh, Calendar | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Bypass rules for `/ics/` (Contacts, To-do, Calendar) and `/share/` (Fernweh read-only share links). Notizbuch and To-do open offline with the session they last saw |
 | Watchlist, Checkpoint, Regal, Stapel, Backlog | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). All single-library; any app can also run standalone with `ADMIN_USER` / `ADMIN_PASSWORD` |
 | Stammbaum | Behind Authelia with a second factor (`group:admin`, plus `HOMESTACK_AUTH_PROXY_USERS=felix`). Relatives get read-only share links (`/share/…`, a bypass rule in `apps/stammbaum/deploy/authelia.yml`) instead of accounts |
 
@@ -151,7 +151,7 @@ Each app that takes part joins it in its `docker-compose.override.yml` (next to 
 
 ```yaml
 services:
-  stammtisch:         # the service name from the app's docker-compose.yml (Fernweh's is `app`)
+  contacts:           # the service name from the app's docker-compose.yml (Fernweh's is `app`)
     networks: [default, homestack]
 networks:
   homestack:
@@ -160,7 +160,7 @@ networks:
 
 The override stays the app's own, so an app also runs on its own, without the network.
 
-The apps then reach each other by container name, e.g. `http://people:3000`, each with a secret token. **The simple way: one secret for all links**, in `homestack.env`:
+The apps then reach each other by container name, e.g. `http://contacts:3000`, each with a secret token. **The simple way: one secret for all links**, in `homestack.env`:
 
 ```sh
 HOMESTACK_LINK_SECRET=<openssl rand -hex 32>
@@ -172,8 +172,8 @@ Every app derives the token it is asked with from it, and an app listed in `HOME
 
 | Link | Settings, without `HOMESTACK_LINK_SECRET` |
 |---|---|
-| To-do offers your contacts from People for `@Anna`; a person's page in People lists their tasks | To-do: `PEOPLE_URL=http://people:3000`, `PEOPLE_LINK_TOKEN=<A>`, `LINK_TOKEN=<B>`. People: `LINK_TOKEN=<Fernweh's> <A>`, `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<B>` ([People's README](../apps/people/README.md#to-do)) |
-| Termine shows due tasks from To-do, plans and birthdays from People, the family's birthdays and anniversaries from Stammbaum, trips and planned places from Fernweh, new episodes from Watchlist and game releases from Checkpoint in its calendar, and makes notes on meetings in Notizbuch | Termine: `TODO_LINK_TOKEN`, `PEOPLE_LINK_TOKEN`, `STAMMBAUM_LINK_TOKEN`, `FERNWEH_LINK_TOKEN`, `WATCHLIST_LINK_TOKEN`, `CHECKPOINT_LINK_TOKEN`, `NOTIZBUCH_LINK_TOKEN`, each also in that app's `LINK_TOKEN`; the addresses default to `http://<app>:3000`. All eight join the network ([Termine's README](../apps/termine/README.md#how-it-asks-the-apps)) |
-| Start's *Heute* asks Termine, To-do, Notizbuch, People, Stammbaum, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog and Puls what's on; it also writes: meals, habits and weight in Puls, new tasks and ticks in To-do, new notes in Notizbuch, read in Backlog and Stapel, episodes seen in Watchlist | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`TERMINE_`, `TODO_`, `NOTIZBUCH_`, `PEOPLE_`, `STAMMBAUM_`, `FERNWEH_`, `WATCHLIST_`, `REGAL_`, `STAPEL_`, `CHECKPOINT_`, `BACKLOG_`, `PULS_`); the addresses default to `http://<app>:3000`. All thirteen join the network (Stammbaum's service is called `web`) ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |
-| Regal (lent to, recommended by), Watchlist (watched with, recommended by) and Checkpoint (played with, recommended by) offer your contacts from People | Each of them: `PEOPLE_URL=http://people:3000`, `PEOPLE_LINK_TOKEN`, also in People's `LINK_TOKEN` |
-| Fernweh places your contacts' addresses from People on the map (collection "Freunde"); "Auf der Karte" in People, "Open in People" in Fernweh | People: `LINK_TOKEN`. Fernweh: `PEOPLE_URL=http://people:3000`, `PEOPLE_LINK_TOKEN` (the same token). The links between them take the addresses from `homestack.env` (or `FERNWEH_URL` / `PEOPLE_PUBLIC_URL`) |
+| To-do offers your contacts from Contacts for `@Anna`; a person's page in Contacts lists their tasks | To-do: `CONTACTS_URL=http://contacts:3000`, `CONTACTS_LINK_TOKEN=<A>`, `LINK_TOKEN=<B>`. Contacts: `LINK_TOKEN=<Fernweh's> <A>`, `TODO_URL=http://todo:3000`, `TODO_LINK_TOKEN=<B>` ([Contacts' README](../apps/contacts/README.md#to-do)) |
+| Calendar shows due tasks from To-do, plans and birthdays from Contacts, the family's birthdays and anniversaries from Stammbaum, trips and planned places from Fernweh, new episodes from Watchlist and game releases from Checkpoint in its calendar, and makes notes on meetings in Notizbuch | Calendar: `TODO_LINK_TOKEN`, `CONTACTS_LINK_TOKEN`, `STAMMBAUM_LINK_TOKEN`, `FERNWEH_LINK_TOKEN`, `WATCHLIST_LINK_TOKEN`, `CHECKPOINT_LINK_TOKEN`, `NOTIZBUCH_LINK_TOKEN`, each also in that app's `LINK_TOKEN`; the addresses default to `http://<app>:3000`. All eight join the network ([Calendar's README](../apps/calendar/README.md#how-it-asks-the-apps)) |
+| Start's *Heute* asks Calendar, To-do, Notizbuch, Contacts, Stammbaum, Fernweh, Watchlist, Regal, Stapel, Checkpoint, Backlog and Puls what's on; it also writes: meals, habits and weight in Puls, new tasks and ticks in To-do, new notes in Notizbuch, read in Backlog and Stapel, episodes seen in Watchlist | Per app: a token in that app's `LINK_TOKEN` and the same in Start's `<APP>_LINK_TOKEN` (`CALENDAR_`, `TODO_`, `NOTIZBUCH_`, `CONTACTS_`, `STAMMBAUM_`, `FERNWEH_`, `WATCHLIST_`, `REGAL_`, `STAPEL_`, `CHECKPOINT_`, `BACKLOG_`, `PULS_`); the addresses default to `http://<app>:3000`. All thirteen join the network (Stammbaum's service is called `web`) ([Start's README](../apps/start/README.md#how-heute-gets-its-data)) |
+| Regal (lent to, recommended by), Watchlist (watched with, recommended by) and Checkpoint (played with, recommended by) offer your contacts from Contacts | Each of them: `CONTACTS_URL=http://contacts:3000`, `CONTACTS_LINK_TOKEN`, also in Contacts' `LINK_TOKEN` |
+| Fernweh places your contacts' addresses from Contacts on the map (collection "Freunde"); "Auf der Karte" in Contacts, "Open in Contacts" in Fernweh | Contacts: `LINK_TOKEN`. Fernweh: `CONTACTS_URL=http://contacts:3000`, `CONTACTS_LINK_TOKEN` (the same token). The links between them take the addresses from `homestack.env` (or `FERNWEH_URL` / `CONTACTS_PUBLIC_URL`) |

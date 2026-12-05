@@ -19,7 +19,7 @@
 // titles match. id: 'film-<id>' or 'series-<id>'; detail: the year and "Film" or "Serie"; image:
 // the poster, as above. q from 2 to 100 characters, else a 400 (bad_query).
 //
-//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Termine, the calendar; at most 120 days)
+//   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Calendar; at most 120 days)
 //   → { events: [{ id, title, date, time: null, detail, kind: 'episode' | 'film', path }] }
 //
 // The unseen episodes of the shows you follow on the day they air (id 'ep-<episode id>', title:
