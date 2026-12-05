@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
 import { useShortcut, wide } from '../util.js';
 import { matchesQuery } from '../lib/search.js';
-import { addList, areaLists as lists, areas, areaTasks, byUrgency, moveList, openCount, store } from '../store/tasks.js';
+import { addList, areaLists as lists, areas, areaTasks, byUrgency, moveList, openCount, store, waitingTasks } from '../store/tasks.js';
 import TopBar from '../kit/components/TopBar.vue';
 import AreaSwitch from '../kit/components/AreaSwitch.vue';
 import Icon from '../kit/components/Icon.vue';
@@ -12,7 +12,7 @@ import SplitView from '../kit/components/SplitView.vue';
 import TaskRow from '../components/TaskRow.vue';
 import SyncState from '../components/SyncState.vue';
 
-// The inbox and your lists, a field for a new list, and a search across every task.
+// The inbox, what's waiting and your lists, a field for a new list, and a search across every task.
 // With an area shown: its lists and tasks (a new list joins it).
 const route = useRoute();
 const router = useRouter();
@@ -82,6 +82,12 @@ const link = (task) => ({ name: 'lists-task', params: { id: task.id } });
             <Icon name="inbox" />
             <span class="grow"><strong>{{ t('lists.inbox') }}</strong><small class="muted">{{ t('lists.inboxHint') }}</small></span>
             <span class="count">{{ openCount.get(null) || '' }}</span>
+            <Icon name="forward" class="muted" />
+          </RouterLink>
+          <RouterLink to="/waiting" class="list-card">
+            <Icon name="hourglass" />
+            <span class="grow"><strong>{{ t('wait.title') }}</strong><small class="muted">{{ t('wait.short') }}</small></span>
+            <span class="count">{{ waitingTasks.length || '' }}</span>
             <Icon name="forward" class="muted" />
           </RouterLink>
           <template v-for="(l, i) in lists" :key="l.id">

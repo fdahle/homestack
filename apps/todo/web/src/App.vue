@@ -12,7 +12,7 @@ import ListNav from './components/ListNav.vue';
 const tabs = computed(() => [
   { to: '/', name: 'today', icon: 'sun', label: t('nav.today') },
   { to: '/upcoming', name: 'upcoming', icon: 'calendar', label: t('nav.upcoming') },
-  { to: '/lists', name: 'lists', icon: 'lists', label: t('nav.lists'), also: ['list', 'list-task'] },
+  { to: '/lists', name: 'lists', icon: 'lists', label: t('nav.lists'), also: ['list', 'list-task', 'waiting', 'waiting-task'] },
 ]);
 const extras = computed(() => [{ to: '/settings', name: 'settings', icon: 'gear', label: t('nav.settings') }]);
 </script>

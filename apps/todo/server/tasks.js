@@ -6,6 +6,8 @@ import { BadRequest } from './kit/errors.js';
 import { cleanStamps, createSync, dropUserIdColumn, isoOrNull, text, UUID } from './kit/sync.js';
 import { areaKind } from './kit/areas.js';
 import { checkBackup } from './kit/backup.js';
+// Which tasks are on Today, as on the devices (the image copies web/src/lib)
+import { byToday, isOverdue, onToday } from '../web/src/lib/when.js';
 
 // An area's member: a list's id
 const listId = (value) => {
@@ -33,7 +35,12 @@ const LISTS_SCHEMA = `
 `;
 
 const TASKS_SCHEMA = `
-  -- due_date: 'YYYY-MM-DD', due_time: 'HH:MM' (both local, the server's TZ).
+  -- due_date: 'YYYY-MM-DD', due_time: 'HH:MM' (both local, the server's TZ): the reminder, when
+  --   you want to do it. From that day on the task is on Today; a time pings then, a day without
+  --   one comes in the morning overview.
+  -- deadline: 'YYYY-MM-DD', when it really has to be done. Only a deadline makes a task overdue.
+  -- wait_until: 'YYYY-MM-DD': waiting (for feedback, say), out of Today and the lists and in
+  --   "Wartet" until that day, then back on Today.
   -- repeat: JSON { unit: day|week|month|year, every, weekdays?: [1..7], day?, from: due|done }.
   --   Ticking off a repeating task moves it to its next date (and keeps a done copy).
   -- priority: 0 none, 1 low, 2 medium, 3 high. subtasks: JSON [{ id, title, done }].
@@ -47,6 +54,8 @@ const TASKS_SCHEMA = `
     note TEXT NOT NULL DEFAULT '',
     due_date TEXT,
     due_time TEXT,
+    deadline TEXT,
+    wait_until TEXT,
     repeat TEXT,
     priority INTEGER NOT NULL DEFAULT 0,
     subtasks TEXT NOT NULL DEFAULT '[]',
@@ -64,9 +73,10 @@ const TASKS_SCHEMA = `
 export function createTaskStore(db) {
   db.exec(LISTS_SCHEMA);
   db.exec(TASKS_SCHEMA);
-  if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'people')) {
-    db.exec("ALTER TABLE tasks ADD COLUMN people TEXT NOT NULL DEFAULT '[]'");
-  }
+  const taskColumns = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
+  if (!taskColumns.includes('people')) db.exec("ALTER TABLE tasks ADD COLUMN people TEXT NOT NULL DEFAULT '[]'");
+  if (!taskColumns.includes('deadline')) db.exec('ALTER TABLE tasks ADD COLUMN deadline TEXT');
+  if (!taskColumns.includes('wait_until')) db.exec('ALTER TABLE tasks ADD COLUMN wait_until TEXT');
   dropUserIdColumn(db, {
     table: 'lists',
     create: LISTS_SCHEMA,
@@ -75,7 +85,7 @@ export function createTaskStore(db) {
   dropUserIdColumn(db, {
     table: 'tasks',
     create: TASKS_SCHEMA,
-    columns: ['id', 'list_id', 'title', 'note', 'due_date', 'due_time', 'repeat', 'priority', 'subtasks', 'people', 'remind', 'done_at', 'created_at', 'updated_at', 'deleted_at', 'purged', 'seq'],
+    columns: ['id', 'list_id', 'title', 'note', 'due_date', 'due_time', 'deadline', 'wait_until', 'repeat', 'priority', 'subtasks', 'people', 'remind', 'done_at', 'created_at', 'updated_at', 'deleted_at', 'purged', 'seq'],
   });
   db.exec(`
     CREATE INDEX IF NOT EXISTS lists_seq ON lists (seq);
@@ -131,15 +141,28 @@ export function createTaskStore(db) {
 
   // --- for reminders and the calendar ---
 
+  // Open tasks with a date of any kind: reminder, deadline or waiting (the ones without are never
+  // on Today or in the calendar)
   const openTasks = () =>
-    db.prepare('SELECT * FROM tasks WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date IS NOT NULL ORDER BY due_date, due_time')
+    db.prepare(`SELECT * FROM tasks WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0
+                AND (due_date IS NOT NULL OR deadline IS NOT NULL OR wait_until IS NOT NULL)
+                ORDER BY coalesce(due_date, deadline), due_time`)
       .all().map(taskOut);
 
-  // Open tasks with a reminder whose time lies between `from` and `to` ('YYYY-MM-DDTHH:MM', local)
+  // Open tasks with a reminder whose time lies between `from` and `to` ('YYYY-MM-DDTHH:MM', local).
+  // One that is waiting stays quiet until its day.
   const remindersBetween = (from, to) =>
     db.prepare(`SELECT * FROM tasks WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND remind = 1
-                AND due_time IS NOT NULL AND (due_date || 'T' || due_time) > ? AND (due_date || 'T' || due_time) <= ?`)
+                AND due_time IS NOT NULL AND (due_date || 'T' || due_time) > ? AND (due_date || 'T' || due_time) <= ?
+                AND (wait_until IS NULL OR wait_until <= due_date)`)
       .all(from, to).map(taskOut);
+
+  // The open tasks on To-do's Today page (web/src/lib/when.js), in its order: past their deadline
+  // first, then the rest, each most important first
+  const todayTasks = (today) =>
+    db.prepare(`SELECT * FROM tasks WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0
+                AND (due_date <= ? OR deadline <= ? OR wait_until <= ?) ORDER BY created_at, rowid`)
+      .all(today, today, today).map(taskOut).filter((x) => onToday(x, today)).sort(byToday(today));
 
   // For Contacts (link.js, /api/link/tasks): a friend's tasks, open ones first, then the
   // last few done
@@ -153,32 +176,37 @@ export function createTaskStore(db) {
 
   const listNames = () => new Map(db.prepare('SELECT id, name FROM lists WHERE purged = 0').all().map((l) => [l.id, l.name]));
 
-  // For Start's overview (link.js, /api/link/today): open tasks due on `today` or before, in the
-  // order of To-do's Today page: the overdue ones, then today's, each most important first
-  // (web/src/store/tasks.js, byUrgency). Subtasks live inside their task, so they don't show
-  // on their own. `limit` are listed; the counts are of all of them.
+  // For Start's overview (link.js, /api/link/today): the tasks on To-do's Today page, in its
+  // order (todayTasks). overdue: past their deadline. Subtasks live inside their task, so they
+  // don't show on their own. `limit` are listed; the counts are of all of them.
   // `only`: just the tasks in these lists (an area's, a Set of ids), or all of them without.
   function dueBy(today, limit = 8, only = null) {
-    const rows = db.prepare(`SELECT id, list_id, title, due_date, due_time, priority FROM tasks
-      WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date <= ?
-      ORDER BY due_date = ?, priority DESC, due_date, due_time IS NULL, due_time, created_at`).all(today, today)
-      .filter((r) => !only || only.has(r.list_id));
+    const rows = todayTasks(today).filter((r) => !only || only.has(r.list_id));
     const lists = listNames();
-    const overdue = rows.filter((r) => r.due_date < today).length;
+    const overdue = rows.filter((r) => isOverdue(r, today)).length;
     return {
       overdue,
       today: rows.length - overdue,
       tasks: rows.slice(0, limit).map((r) => ({
-        id: r.id, title: r.title, due_date: r.due_date, due_time: r.due_time, priority: r.priority, list: lists.get(r.list_id) || null,
+        id: r.id,
+        title: r.title,
+        due_date: r.due_date,
+        due_time: r.due_time,
+        deadline: r.deadline,
+        overdue: isOverdue(r, today),
+        priority: r.priority,
+        list: lists.get(r.list_id) || null,
       })),
     };
   }
 
-  // For Calendar (link.js, /api/link/calendar): open tasks due between `from` and `to`, by date and time
+  // For Calendar (link.js, /api/link/calendar): open tasks between `from` and `to`, on their
+  // reminder's day, or on their deadline when they have no reminder; by date and time
   const dueBetween = (from, to) =>
-    db.prepare(`SELECT id, list_id, title, due_date, due_time, priority FROM tasks
-      WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND due_date >= ? AND due_date <= ?
-      ORDER BY due_date, due_time IS NULL, due_time, priority DESC LIMIT 500`).all(from, to);
+    db.prepare(`SELECT id, list_id, title, coalesce(due_date, deadline) AS day, due_time, priority FROM tasks
+      WHERE done_at IS NULL AND deleted_at IS NULL AND purged = 0 AND coalesce(due_date, deadline) BETWEEN ? AND ?
+      ORDER BY day, due_time IS NULL, due_time, priority DESC LIMIT 500`).all(from, to)
+      .map(({ day, ...x }) => ({ ...x, due_date: day }));
 
   // For Start's search (link.js, /api/link/search): the tasks that are there (not in the trash),
   // the open ones first as To-do lists them (by date), then the done ones, the last done first
@@ -216,7 +244,7 @@ export function createTaskStore(db) {
     return engine.restore({ list: backup.lists ?? [], task: backup.tasks ?? [], area: backup.areas ?? [] });
   }
 
-  return { sync, emptyOldTrash, openTasks, remindersBetween, listNames, tasksAbout, dueBy, dueBetween, searchable, liveLists, liveAreas, liveTask, write, exportAll, restore };
+  return { sync, emptyOldTrash, openTasks, remindersBetween, todayTasks, listNames, tasksAbout, dueBy, dueBetween, searchable, liveLists, liveAreas, liveTask, write, exportAll, restore };
 }
 
 // --- checking what devices send ---
@@ -288,6 +316,11 @@ export function cleanTaskPatch(patch) {
     if (patch.due_time !== null && !TIME.test(String(patch.due_time))) throw new BadRequest('bad_due_time');
     out.due_time = patch.due_time;
   }
+  for (const key of ['deadline', 'wait_until']) {
+    if (!(key in patch)) continue;
+    if (patch[key] !== null && !isRealDate(patch[key])) throw new BadRequest(`bad_${key}`);
+    out[key] = patch[key];
+  }
   if ('repeat' in patch) out.repeat = cleanRepeat(patch.repeat);
   if ('priority' in patch) {
     if (![0, 1, 2, 3].includes(patch.priority)) throw new BadRequest('bad_priority');
@@ -327,6 +360,8 @@ export function taskOut(row) {
     note: row.note,
     due_date: row.due_date,
     due_time: row.due_time,
+    deadline: row.deadline ?? null,
+    wait_until: row.wait_until ?? null,
     repeat: row.repeat ? JSON.parse(row.repeat) : null,
     priority: row.priority,
     subtasks: JSON.parse(row.subtasks),

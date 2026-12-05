@@ -1,6 +1,7 @@
 // Sample data for trying To-do on this computer: `node try.mjs todo --sample` fills a separate
 // data folder (data-sample/) with it, never your real data and never on the server. Dates are
-// relative to today, so there is always something overdue, due today, this week and later.
+// relative to today, so there is always something overdue, due today, this week and later,
+// something waiting and something back from waiting, and tasks without any date.
 // It goes in through the same sync the devices use, so it's checked like everything else.
 // Only fills an empty database; `node try.mjs todo --sample --fresh` starts it over.
 
@@ -52,7 +53,11 @@ const many = list('200 Aufgaben', 'pink', 6);
 
 // --- inbox: the cases the views sort by ---
 
-task('Steuererklärung abgeben', { due_date: day(-12), priority: 3, note: 'Belege liegen im Ordner „2025“.' });
+task('Steuererklärung abgeben', { deadline: day(-12), priority: 3, note: 'Belege liegen im Ordner „2025“.' });
+task('Kfz-Versicherung kündigen', { due_date: day(1), deadline: day(6), priority: 2 });
+task('Angebot Handwerker', { wait_until: day(4), note: 'Wartet auf den Rückruf von Herrn Becker.' });
+task('Reklamation Kopfhörer', { wait_until: day(0), note: 'Die Antwort sollte heute da sein.' });
+task('Fotos sortieren');
 task('Rückruf Versicherung', { due_date: day(-2), due_time: '14:00', priority: 2 });
 task('Zahnarzt anrufen', { due_date: day(0), due_time: '09:30' });
 task('Paket zur Post bringen', { due_date: day(0) });
@@ -96,6 +101,7 @@ task('Präsentation fertig machen', {
 task('Wochenbericht', { list_id: work, due_date: nextWeekday(5), repeat: { unit: 'week', every: 1, weekdays: [5], from: 'due' } });
 task('Urlaubsantrag stellen', { list_id: work, due_date: day(-1), priority: 2 });
 task('Ablage aufräumen', { list_id: work });
+task('Feedback zum Konzept', { list_id: work, due_date: day(-1), wait_until: day(2), deadline: day(9) });
 task('Teammeeting vorbereiten', { list_id: work, done_at: hoursAgo(3) });
 
 for (const [title, done] of [['Milch'], ['Brot'], ['Äpfel', true], ['Kaffee'], ['Spülmittel'], ['Haferflocken', true], ['Tomaten'], ['Käse']]) {

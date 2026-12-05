@@ -1,9 +1,11 @@
-// Push reminders: a task with a time and its reminder on (the default) pings when it's due,
-// and every morning at the hour you chose a summary of what's due today and overdue.
+// Push reminders: a task with a reminder time pings then, and every morning at the hour you
+// chose a summary of what's on Today (reminders and deadlines up to today, tasks back from
+// waiting; web/src/lib/when.js), with how many are past their deadline.
 // Each reminder goes out once; nothing goes out without a device signed up.
 
 import webpush from 'web-push';
 import { localDate, localTime } from './db.js';
+import { isOverdue } from '../web/src/lib/when.js';
 
 const CHECK_EVERY_MS = 60_000;
 // After a restart, reminders this late still go out; older ones are skipped
@@ -130,10 +132,11 @@ export function createReminders(store, { sendPush = (...args) => webpush.sendNot
     const hour = digestHour();
     // From the hour on, for a few hours (not a 'today' summary in the evening)
     if (hour !== null && now.getHours() >= hour && now.getHours() < hour + 3) {
-      const open = store.tasks.openTasks().filter((t) => t.due_date <= today);
+      // What Today shows: reminders and deadlines up to today, and what's back from waiting
+      const open = store.tasks.todayTasks(today);
       if (open.length) {
-        const overdue = open.filter((t) => t.due_date < today).length;
-        const titles = open.sort((a, b) => b.priority - a.priority).slice(0, 4).map((t) => t.title).join(', ');
+        const overdue = open.filter((t) => isOverdue(t, today)).length;
+        const titles = open.slice(0, 4).map((t) => t.title).join(', ');
         out.push({
           key: `digest:${today}`,
           message: { title: overdue ? `${T.today(open.length)} · ${T.overdue(overdue)}` : T.today(open.length), body: titles + (open.length > 4 ? ' …' : ''), url: '/', tag: 'digest' },

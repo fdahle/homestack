@@ -12,7 +12,7 @@ const at = '2026-11-21T10:00:00.000Z';
 const store = openDatabase(':memory:');
 store.users.createUser({ username: 'me', displayName: 'Me', passwordHash: 'x' });
 const due = (title, fields) => ({ kind: 'task', id: randomUUID(), patch: { title, note: 'private note', created_at: at, updated_at: at, ...fields } });
-store.tasks.sync({ changes: [due('Steuer', { due_date: '2026-11-28', priority: 2 }), due('Müll', { due_date: '2026-11-30', due_time: '07:00' }), due('Später', { due_date: '2026-12-03' })] });
+store.tasks.sync({ changes: [due('Steuer', { deadline: '2026-11-28', priority: 2 }), due('Müll', { due_date: '2026-11-30', due_time: '07:00' }), due('Später', { due_date: '2026-12-03' })] });
 
 // The app as server.js puts it together: the link API first, then the login for the rest
 async function withApp({ token = TOKEN, people } = {}, fn) {
@@ -62,9 +62,9 @@ test("Start gets the day's tasks with a path and nothing private (?user= is igno
       assert.equal(res.headers.get('cache-control'), 'no-store');
       const body = await res.json();
       assert.deepEqual({ ...body, tasks: undefined }, { user: true, overdue: 1, today: 1, tasks: undefined, areas: [], area: null });
-      assert.deepEqual(body.tasks.map((x) => x.title), ['Steuer', 'Müll']);
+      assert.deepEqual(body.tasks.map((x) => [x.title, x.overdue]), [['Steuer', true], ['Müll', false]]);
       for (const x of body.tasks) {
-        assert.deepEqual(Object.keys(x).sort(), ['due_date', 'due_time', 'id', 'list', 'path', 'priority', 'title']);
+        assert.deepEqual(Object.keys(x).sort(), ['deadline', 'due_date', 'due_time', 'id', 'list', 'overdue', 'path', 'priority', 'title']);
         assert.equal(x.path, `/task/${x.id}`);
       }
       assert.ok(!JSON.stringify(body).includes('private note'));
@@ -128,9 +128,11 @@ test('Start ticks a task off and takes it back; a repeating one moves on and lea
     assert.ok(back.body.tasks.some((x) => x.id === one.id));
 
     const id = randomUUID();
-    store.tasks.sync({ changes: [{ kind: 'task', id, patch: { title: 'Müll raus', due_date: '2026-11-30', repeat: { unit: 'day', every: 1, from: 'due' }, subtasks: [{ id: 's1', title: 'Gelb', done: true }], created_at: at, updated_at: at } }] });
+    store.tasks.sync({ changes: [{ kind: 'task', id, patch: { title: 'Müll raus', due_date: '2026-11-30', deadline: '2026-12-02', wait_until: '2026-11-29', repeat: { unit: 'day', every: 1, from: 'due' }, subtasks: [{ id: 's1', title: 'Gelb', done: true }], created_at: at, updated_at: at } }] });
     const moved = await call.post('/api/link/done', { id });
     assert.equal(store.tasks.liveTask(id).due_date, '2026-12-01');
+    assert.equal(store.tasks.liveTask(id).deadline, '2026-12-03');
+    assert.equal(store.tasks.liveTask(id).wait_until, null);
     assert.equal(store.tasks.liveTask(id).subtasks[0].done, false);
     const copy = store.tasks.liveTask(moved.body.undo.copy);
     assert.equal(copy.title, 'Müll raus');
@@ -138,6 +140,8 @@ test('Start ticks a task off and takes it back; a repeating one moves on and lea
     assert.equal(copy.repeat, null);
     await call.post('/api/link/undo', { undo: moved.body.undo });
     assert.equal(store.tasks.liveTask(id).due_date, '2026-11-30');
+    assert.equal(store.tasks.liveTask(id).deadline, '2026-12-02');
+    assert.equal(store.tasks.liveTask(id).wait_until, '2026-11-29');
     assert.equal(store.tasks.liveTask(id).subtasks[0].done, true);
     assert.equal(store.tasks.liveTask(moved.body.undo.copy), null);
     assert.equal((await call.post('/api/link/done', { id: 'nope' })).body.error, 'bad_task');
@@ -147,6 +151,8 @@ test('Calendar gets the open tasks due in a range; a bad range is refused', () =
   withApp({}, async (call) => {
     const body = await (await call('/api/link/calendar?from=2026-11-28&to=2026-11-30', auth)).json();
     assert.ok(body.events.some((e) => e.title === 'Müll' && e.time === '07:00' && e.date === '2026-11-30'));
+    // Without a reminder: on its deadline
+    assert.ok(body.events.some((e) => e.title === 'Steuer' && e.time === null && e.date === '2026-11-28'));
     assert.ok(body.events.every((e) => e.date >= '2026-11-28' && e.date <= '2026-11-30' && e.path === `/task/${e.id}`));
     const work = await (await call('/api/link/calendar?from=2026-11-01&to=2026-12-31&area=Arbeit', auth)).json();
     assert.ok(work.events.length && work.events.every((e) => e.detail === 'Büro'));

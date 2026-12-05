@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addMonths, nextWeekday, weekday } from './dates.js';
-import { anchored, firstDue, nextDue, presetOf, PRESETS } from './repeat.js';
+import { anchored, firstDue, nextDue, nextRound, presetOf, PRESETS } from './repeat.js';
+import { byToday, isAnytime, isBack, isOverdue, isWaiting, onToday, planDay, upcomingDay } from './when.js';
 import { parseQuick } from './quick.js';
 import { matchesQuery, norm } from './search.js';
 import { moveSubtaskList, reorderedPositions } from './order.js';
@@ -86,6 +87,61 @@ test('quick add: dates', () => {
   assert.equal(quick('Aufräumen am Wochenende').fields.due_date, today);
   assert.equal(quick('Plan nächste Woche').fields.due_date, '2026-11-23');
   assert.equal(quick('Nichts 31.2.').fields.due_date, undefined);
+});
+
+test('quick add: deadlines with "bis" or "by", next to a reminder', () => {
+  assert.deepEqual(quick('Steuer bis Freitag').fields, { deadline: '2026-11-27' });
+  assert.equal(quick('Steuer bis Freitag').title, 'Steuer');
+  assert.deepEqual(quick('Folien morgen bis Mittwoch').fields, { due_date: '2026-11-22', deadline: '2026-11-25' });
+  assert.equal(quick('Folien morgen bis Mittwoch').title, 'Folien');
+  assert.deepEqual(quick('Antrag bis zum 24.12.').fields, { deadline: '2026-12-24' });
+  assert.deepEqual(quick('Frist: 31.1. Steuer').fields, { deadline: '2027-01-31' });
+  assert.deepEqual(quick('report by next friday').fields, { deadline: '2026-11-27' });
+  assert.deepEqual(quick('Abgabe spätestens in 2 Wochen').fields, { deadline: '2026-12-05' });
+  // A time with only a deadline: the reminder on that day
+  assert.deepEqual(quick('Abgabe bis Mo 12 Uhr').fields, { deadline: '2026-11-23', due_date: '2026-11-23', due_time: '12:00' });
+  // Not a deadline
+  assert.deepEqual(quick('Fristverlängerung beantragen').fields, {});
+  assert.deepEqual(quick('von 9 bis 10').fields.deadline, undefined);
+  const chips = quick('Steuer bis Freitag').chips;
+  assert.deepEqual(chips.map((c) => [c.kind, c.text]), [['deadline', 'bis Freitag']]);
+  // Tapped away: the words stay, and the day is no reminder either
+  const kept = parseQuick('Steuer bis Freitag', { today, skip: ['deadline'] });
+  assert.equal(kept.fields.deadline, undefined);
+});
+
+test('when: Today, Upcoming, any time and waiting from the three dates', () => {
+  const day = '2026-11-30';
+  const at = (fields) => ({ priority: 0, created_at: '2026-11-01', ...fields });
+  // The reminder: on Today from its day on, not overdue
+  assert.ok(onToday(at({ due_date: '2026-11-20' }), day));
+  assert.ok(!isOverdue(at({ due_date: '2026-11-20' }), day));
+  // The deadline: on Today on its day, overdue after it
+  assert.ok(onToday(at({ deadline: day }), day) && !isOverdue(at({ deadline: day }), day));
+  assert.ok(isOverdue(at({ deadline: '2026-11-29' }), day));
+  assert.ok(!isOverdue(at({ deadline: '2026-11-29', done_at: 'x' }), day));
+  // The first of the two counts
+  assert.equal(planDay(at({ due_date: '2026-12-05', deadline: '2026-12-02' })), '2026-12-02');
+  assert.equal(upcomingDay(at({ due_date: '2026-12-05', deadline: '2026-12-02' }), day), '2026-12-02');
+  assert.equal(upcomingDay(at({ due_date: '2026-11-29' }), day), null);
+  // Waiting: nowhere until its day (not even with a reminder that's due), then back on Today
+  const waits = at({ due_date: '2026-11-29', wait_until: '2026-12-03' });
+  assert.ok(isWaiting(waits, day) && !onToday(waits, day) && !isAnytime(waits, day) && !upcomingDay(waits, day));
+  assert.ok(isBack(waits, '2026-12-03') && onToday(waits, '2026-12-03'));
+  assert.ok(onToday(at({ wait_until: day }), day));
+  // Any time: no reminder and nothing for today; a deadline ahead is fine
+  assert.ok(isAnytime(at({}), day));
+  assert.ok(isAnytime(at({ deadline: '2026-12-24' }), day));
+  assert.ok(!isAnytime(at({ due_date: '2026-12-24' }), day));
+  // Today's order: past the deadline first, then by priority
+  const list = [at({ title: 'a', due_date: day, priority: 3 }), at({ title: 'b', deadline: '2026-11-01' }), at({ title: 'c', due_date: '2026-11-02' })];
+  assert.deepEqual(list.sort(byToday(day)).map((x) => x.title), ['b', 'a', 'c']);
+});
+
+test('repeat: ticking off moves the deadline as far, ends waiting, opens the subtasks', () => {
+  const next = nextRound({ repeat: { unit: 'week', every: 1, from: 'due' }, due_date: '2026-11-23', deadline: '2026-11-27', wait_until: '2026-11-25', subtasks: [{ id: 'a', title: 'x', done: true }] }, '2026-11-24');
+  assert.deepEqual(next, { due_date: '2026-11-30', deadline: '2026-12-04', wait_until: null, subtasks: [{ id: 'a', title: 'x', done: false }] });
+  assert.equal(nextRound({ repeat: { unit: 'day', every: 1, from: 'due' }, due_date: '2026-11-23', subtasks: [] }, '2026-11-23').deadline, null);
 });
 
 test('quick add: times, with and without a date', () => {

@@ -2,9 +2,9 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
-import { addDays } from '../lib/dates.js';
 import { dayHeading } from '../lib/labels.js';
-import { areaOpenTasks, areas, byUrgency, inArea, store, today } from '../store/tasks.js';
+import { byToday, byUrgency, onToday, planDay, upcomingDay } from '../lib/when.js';
+import { areaOpenTasks, areas, inArea, store, today } from '../store/tasks.js';
 import { useShortcut, wide } from '../util.js';
 import TopBar from '../kit/components/TopBar.vue';
 import AreaSwitch from '../kit/components/AreaSwitch.vue';
@@ -15,8 +15,9 @@ import TaskRow from '../components/TaskRow.vue';
 import MonthView from '../components/MonthView.vue';
 import SyncState from '../components/SyncState.vue';
 
-// What's coming: day by day, or a month to look ahead. In the month, the day you pick is
-// where a new task goes. In the area shown.
+// What's coming: day by day, or a month to look ahead, each task on the first day it's about
+// (its reminder or its deadline, lib/when.js); waiting ones are in "Wartet". In the month, the
+// day you pick is the reminder of a new task; in the list a new one gets no date. In the area shown.
 const route = useRoute();
 const router = useRouter();
 useShortcut('/', () => router.push({ name: 'lists', query: { search: '' } }));
@@ -40,22 +41,23 @@ watch(mode, (value) => {
 const days = computed(() => {
   const map = new Map();
   for (const task of areaOpenTasks.value) {
-    if (!task.due_date || task.due_date <= today.value) continue;
-    if (!map.has(task.due_date)) map.set(task.due_date, []);
-    map.get(task.due_date).push(task);
+    const day = upcomingDay(task, today.value);
+    if (!day) continue;
+    if (!map.has(day)) map.set(day, []);
+    map.get(day).push(task);
   }
   return [...map].sort((a, b) => a[0].localeCompare(b[0])).map(([date, tasks]) => ({ date, tasks: tasks.sort(byUrgency) }));
 });
 
 const month = ref(`${today.value.slice(0, 7)}-01`);
 const selected = ref(today.value);
-const dayTasks = computed(() =>
-  areaOpenTasks.value
-    .filter((x) => x.due_date === selected.value || (selected.value === today.value && x.due_date && x.due_date < today.value))
-    .sort(byUrgency));
+// The day picked: its tasks; today's are all of Today's
+const dayTasks = computed(() => (selected.value === today.value
+  ? areaOpenTasks.value.filter((x) => onToday(x, today.value)).sort(byToday(today.value))
+  : areaOpenTasks.value.filter((x) => upcomingDay(x, today.value) === selected.value).sort(byUrgency)));
 
-const defaults = computed(() => ({ due_date: mode.value === 'month' ? selected.value : addDays(today.value, 1) }));
-const visible = (task) => inArea(task) && (mode.value === 'month' ? task.due_date === selected.value : task.due_date > today.value);
+const defaults = computed(() => (mode.value === 'month' ? { due_date: selected.value } : {}));
+const visible = (task) => inArea(task) && (mode.value === 'month' ? planDay(task) === selected.value : Boolean(upcomingDay(task, today.value)));
 const link = (task) => ({ name: 'upcoming-task', params: { id: task.id } });
 </script>
 
@@ -82,7 +84,7 @@ const link = (task) => ({ name: 'upcoming-task', params: { id: task.id } });
       <p v-if="!store.ready" class="muted center">{{ t('task.loading') }}</p>
       <template v-else-if="mode === 'month'">
         <div v-if="dayTasks.length" class="tasks">
-          <TaskRow v-for="task in dayTasks" :key="task.id" :task="task" :to="link(task)" :selected="route.params.id === task.id" :show-date="task.due_date !== selected" show-list />
+          <TaskRow v-for="task in dayTasks" :key="task.id" :task="task" :to="link(task)" :selected="route.params.id === task.id" :day="selected" show-list />
         </div>
         <p v-else class="muted center">{{ t('upcoming.nothingThatDay') }}</p>
       </template>
@@ -91,7 +93,7 @@ const link = (task) => ({ name: 'upcoming-task', params: { id: task.id } });
         <section v-for="day in days" :key="day.date" class="task-section">
           <h2 class="section">{{ dayHeading(day.date, today) }} <span class="count">{{ day.tasks.length }}</span></h2>
           <div class="tasks">
-            <TaskRow v-for="task in day.tasks" :key="task.id" :task="task" :to="link(task)" :selected="route.params.id === task.id" :show-date="false" show-list />
+            <TaskRow v-for="task in day.tasks" :key="task.id" :task="task" :to="link(task)" :selected="route.params.id === task.id" :day="day.date" show-list />
           </div>
         </section>
       </template>

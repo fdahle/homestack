@@ -7,8 +7,12 @@ import { showToast } from '../util.js';
 import { createOffline } from '../kit/offline.js';
 import { createAreas } from '../kit/areas.js';
 import { isoDate } from '../lib/dates.js';
+import { dayLabel } from '../lib/labels.js';
 import { moveSubtaskList, reorderedPositions } from '../lib/order.js';
-import { anchored, nextDue } from '../lib/repeat.js';
+import { anchored, nextRound } from '../lib/repeat.js';
+import { byUrgency, isWaiting } from '../lib/when.js';
+
+export { byUrgency };
 
 const off = createOffline({ name: 'todo', kinds: { task: 'tasks', list: 'lists', area: 'areas' } });
 
@@ -40,7 +44,7 @@ const now = () => new Date().toISOString();
 // --- tasks ---
 
 const TASK_DEFAULTS = {
-  list_id: null, title: '', note: '', due_date: null, due_time: null, repeat: null,
+  list_id: null, title: '', note: '', due_date: null, due_time: null, deadline: null, wait_until: null, repeat: null,
   priority: 0, subtasks: [], people: [], remind: true, done_at: null, deleted_at: null,
 };
 
@@ -65,16 +69,16 @@ export function updateTask(id, changes) {
   off.queue('task', task, patch);
 }
 
-// Ticks a task off. A repeating one moves to its next date, with its subtasks open again,
-// and a done copy stays behind (so "done today" shows it). Returns the undo.
+// Ticks a task off. A repeating one moves to its next date (its deadline as far), with its
+// subtasks open again, and a done copy stays behind (so "done today" shows it). Returns the undo.
 export function completeTask(id) {
   const task = store.tasks.get(id);
   if (!task || task.done_at) return () => {};
   if (task.repeat && task.due_date) {
-    const before = { due_date: task.due_date, subtasks: JSON.parse(JSON.stringify(task.subtasks)) };
+    const before = JSON.parse(JSON.stringify({ due_date: task.due_date, deadline: task.deadline ?? null, wait_until: task.wait_until ?? null, subtasks: task.subtasks }));
     const { id: _, seq: __, created_at, updated_at, ...fields } = JSON.parse(JSON.stringify(task));
     const copy = addTask({ ...fields, repeat: null, remind: false, done_at: now() });
-    updateTask(id, { due_date: nextDue(task.repeat, task.due_date, today.value), subtasks: task.subtasks.map((s) => ({ ...s, done: false })) });
+    updateTask(id, nextRound(task, today.value));
     return () => {
       updateTask(copy.id, { deleted_at: now() });
       updateTask(id, before);
@@ -198,18 +202,24 @@ export const areaOpenTasks = computed(() => openTasks.value.filter(inArea));
 // picked for it that's still there
 export const areaListId = computed(() => areas.current.value?.members.find((id) => store.lists.get(id) && !store.lists.get(id).deleted_at) ?? null);
 
+// Open tasks per list, not counting the ones waiting (they're in "Wartet")
 export const openCount = computed(() => {
   const counts = new Map();
-  for (const task of openTasks.value) counts.set(task.list_id, (counts.get(task.list_id) || 0) + 1);
+  for (const task of openTasks.value) if (!isWaiting(task, today.value)) counts.set(task.list_id, (counts.get(task.list_id) || 0) + 1);
   return counts;
 });
 
-// The order inside a day or a list: most important first, then by date and time, then oldest first
-export function byUrgency(a, b) {
-  return (b.priority - a.priority)
-    || (a.due_date || '9999').localeCompare(b.due_date || '9999')
-    || (a.due_time || '99').localeCompare(b.due_time || '99')
-    || a.created_at.localeCompare(b.created_at);
+// Waiting (for feedback, say) in the area shown, the first to come back first
+export const waitingTasks = computed(() =>
+  areaOpenTasks.value.filter((x) => isWaiting(x, today.value)).sort((a, b) => a.wait_until.localeCompare(b.wait_until) || byUrgency(a, b)));
+
+// Wait until `date` (null: done waiting), with an undo in the toast
+export function waitUntil(id, date) {
+  const task = store.tasks.get(id);
+  if (!task) return;
+  const before = task.wait_until ?? null;
+  updateTask(id, { wait_until: date });
+  if (date) showToast(t('wait.toast', { when: dayLabel(date, today.value) }), { label: t('undo'), run: () => updateTask(id, { wait_until: before }) });
 }
 
 // Done most recently first

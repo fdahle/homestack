@@ -5,8 +5,10 @@ import { lang, t } from '../i18n.js';
 import { relativeDay, showToast } from '../util.js';
 import { addDays, nextWeekday } from '../lib/dates.js';
 import { firstDue } from '../lib/repeat.js';
+import { dayLabel } from '../lib/labels.js';
+import { isBack, isOverdue, isWaiting } from '../lib/when.js';
 import {
-  addSubtask, deleteTask, lists, moveSubtask, remove, removeSubtask, reopenTask, store, tick, today, updateSubtask, updateTask,
+  addSubtask, deleteTask, lists, moveSubtask, remove, removeSubtask, reopenTask, store, tick, today, updateSubtask, updateTask, waitUntil,
 } from '../store/tasks.js';
 import { APPS, appOf, handOff, hasApp } from '../kit/links.js';
 import { linksIn, taskToHandoff } from '../lib/handoff.js';
@@ -137,7 +139,7 @@ onMounted(async () => {
   if (!task.value?.title) titleInput.value?.focus();
 });
 
-// --- date, time, repeat ---
+// --- the reminder (date, time), the deadline, waiting, repeat ---
 
 function setDate(value) {
   const x = task.value;
@@ -158,12 +160,24 @@ function setRepeat(rule) {
   updateTask(x.id, patch);
 }
 
+// A time means a notification then
+function setTime(value) {
+  updateTask(task.value.id, { due_time: value || null, ...(value && { remind: true }) });
+}
+
 const QUICK_DATES = computed(() => [
   { key: 'today', date: today.value },
   { key: 'tomorrow', date: addDays(today.value, 1) },
   { key: 'weekend', date: nextWeekday(today.value, 6, true) },
   { key: 'nextWeek', date: nextWeekday(today.value, 1) },
 ]);
+
+const overdue = computed(() => Boolean(task.value && isOverdue(task.value, today.value)));
+const waiting = computed(() => Boolean(task.value && !done.value && isWaiting(task.value, today.value)));
+const back = computed(() => Boolean(task.value && !done.value && isBack(task.value, today.value)));
+// "Pop back up in …": a few days ahead
+const WAITS = [3, 7, 14];
+const waitDate = (days) => addDays(today.value, days);
 
 // --- the rest ---
 
@@ -301,23 +315,50 @@ const stamp = (iso) => {
         </li>
       </ul>
 
-      <!-- Date, time, repeat, priority, list, note -->
+      <!-- Reminder, deadline, waiting, repeat, priority, list, note -->
       <div class="fields">
         <div class="field">
-          <Icon name="calendar" />
+          <Icon name="bell" />
           <div class="field-body">
+            <span class="field-label">{{ t('task.date') }}</span>
             <div class="date-chips">
               <button v-for="q in QUICK_DATES" :key="q.key" class="chip" :class="{ active: task.due_date === q.date }" @click="setDate(q.date)">{{ t(`when.${q.key}`) }}</button>
             </div>
             <div class="date-row">
               <input type="date" :value="task.due_date || ''" :aria-label="t('task.date')" @change="setDate($event.target.value)" />
-              <input v-if="task.due_date" type="time" :value="task.due_time || ''" :aria-label="t('task.time')" @change="updateTask(task.id, { due_time: $event.target.value || null })" />
+              <input v-if="task.due_date" type="time" :value="task.due_time || ''" :aria-label="t('task.time')" @change="setTime($event.target.value)" />
               <button v-if="task.due_date" class="icon-btn" :aria-label="t('task.clear')" :title="t('when.none')" @click="setDate(null)"><Icon name="close" /></button>
             </div>
-            <label v-if="task.due_time" class="check-label small">
-              <input type="checkbox" :checked="task.remind" @change="updateTask(task.id, { remind: $event.target.checked })" />
-              <Icon name="bell" />{{ t('task.remind') }}
-            </label>
+            <p v-if="!task.due_date" class="field-how muted small">{{ t('task.dateHow') }}</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <Icon name="flag" :class="{ 'overdue-icon': overdue }" />
+          <div class="field-body">
+            <span class="field-label">{{ t('deadline.label') }}</span>
+            <div class="date-row">
+              <input type="date" :class="{ overdue }" :value="task.deadline || ''" :aria-label="t('deadline.label')" @change="updateTask(task.id, { deadline: $event.target.value || null })" />
+              <button v-if="task.deadline" class="icon-btn" :aria-label="t('task.clear')" :title="t('task.clear')" @click="updateTask(task.id, { deadline: null })"><Icon name="close" /></button>
+            </div>
+            <p v-if="!task.deadline" class="field-how muted small">{{ t('deadline.how') }}</p>
+          </div>
+        </div>
+
+        <div v-if="!done" class="field" :class="{ 'wait-on': waiting || back }">
+          <Icon name="hourglass" />
+          <div class="field-body">
+            <span class="field-label">{{ t('wait.label') }}</span>
+            <p v-if="waiting" class="wait-state">{{ t('wait.until', { day: dayLabel(task.wait_until, today) }) }}</p>
+            <p v-else-if="back" class="wait-state">{{ t('wait.backSince', { day: dayLabel(task.wait_until, today) }) }}</p>
+            <div class="date-chips">
+              <button v-for="d in WAITS" :key="d" class="chip" :class="{ active: task.wait_until === waitDate(d) }" @click="waitUntil(task.id, waitDate(d))">{{ t(`wait.in${d}`) }}</button>
+            </div>
+            <div class="date-row">
+              <input type="date" :min="waitDate(1)" :value="waiting ? task.wait_until : ''" :aria-label="t('wait.pick')" :title="t('wait.pick')" @change="$event.target.value && waitUntil(task.id, $event.target.value)" />
+              <button v-if="waiting || back" class="btn small" @click="waitUntil(task.id, null)"><Icon name="check" />{{ waiting ? t('wait.stop') : t('wait.done') }}</button>
+            </div>
+            <p v-if="!waiting && !back" class="field-how muted small">{{ t('wait.how') }}</p>
           </div>
         </div>
 

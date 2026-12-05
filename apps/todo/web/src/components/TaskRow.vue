@@ -2,25 +2,34 @@
 import { computed, ref } from 'vue';
 import { t } from '../i18n.js';
 import { dayLabel, repeatLabel, timeLabel } from '../lib/labels.js';
+import { isBack, isOverdue, isWaiting } from '../lib/when.js';
 import { reopenTask, store, tick, today, updateSubtask } from '../store/tasks.js';
 import Icon from '../kit/components/Icon.vue';
 
 // One task in a list: the circle to tick it off (its colour is the priority), the title,
-// and a line with what else there is. Subtasks fold open right here.
+// and a line with what else there is: the reminder (bell), the deadline (flag, red once it
+// has passed), waiting (hourglass). Subtasks fold open right here.
+// day: the day the section is about (Today's, a day in Upcoming); a reminder on that day shows
+// only its time.
 const props = defineProps({
   task: { type: Object, required: true },
   to: { type: [String, Object], required: true },
   selected: Boolean,
   showList: Boolean,
-  showDate: { type: Boolean, default: true },
+  day: { type: String, default: null },
 });
 
 const done = computed(() => Boolean(props.task.done_at));
 const subtasksDone = computed(() => props.task.subtasks.filter((s) => s.done).length);
-const overdue = computed(() => !done.value && props.task.due_date && props.task.due_date < today.value);
+const remindDay = computed(() => (props.task.due_date && props.task.due_date !== props.day ? dayLabel(props.task.due_date, today.value) : ''));
+const overdue = computed(() => isOverdue(props.task, today.value));
+const deadlineToday = computed(() => !done.value && props.task.deadline === today.value);
+const waiting = computed(() => !done.value && isWaiting(props.task, today.value));
+const back = computed(() => !done.value && isBack(props.task, today.value));
 const list = computed(() => (props.showList && props.task.list_id ? store.lists.get(props.task.list_id) : null));
 // Friends from Contacts: their first names
 const people = computed(() => (props.task.people || []).map((p) => p.name.split(/\s+/)[0]).join(', '));
+const hasMeta = computed(() => remindDay.value || props.task.due_time || props.task.deadline || waiting.value || back.value || props.task.repeat || props.task.note || list.value || people.value);
 const open = ref(false);
 
 function toggle() {
@@ -43,9 +52,11 @@ function toggle() {
     </button>
     <RouterLink :to="to" class="task-main" :aria-current="selected ? 'page' : undefined">
       <span class="task-title">{{ task.title || '…' }}</span>
-      <span v-if="(showDate && task.due_date) || task.due_time || task.repeat || task.note || list || people" class="task-meta">
-        <span v-if="showDate && task.due_date" :class="{ overdue }"><Icon name="calendar" />{{ dayLabel(task.due_date, today) }}</span>
-        <span v-if="task.due_time" :class="{ overdue: overdue && !showDate }"><Icon name="clock" />{{ timeLabel(task.due_time) }}</span>
+      <span v-if="hasMeta" class="task-meta">
+        <span v-if="back" class="back"><Icon name="hourglass" />{{ t('wait.back') }}</span>
+        <span v-else-if="waiting" :title="t('wait.until', { day: dayLabel(task.wait_until, today) })"><Icon name="hourglass" />{{ t('wait.untilShort', { day: dayLabel(task.wait_until, today) }) }}</span>
+        <span v-if="remindDay || task.due_time" :title="t('task.date')"><Icon name="bell" />{{ [remindDay, timeLabel(task.due_time)].filter(Boolean).join(' ') }}</span>
+        <span v-if="task.deadline" :class="{ overdue, soon: deadlineToday }" :title="t('deadline.label')"><Icon name="flag" />{{ t('deadline.by', { day: dayLabel(task.deadline, today) }) }}</span>
         <span v-if="task.repeat" :title="repeatLabel(task.repeat)"><Icon name="repeat" /><span class="desktop-only">{{ repeatLabel(task.repeat) }}</span></span>
         <span v-if="task.note" :title="t('task.hasNote')"><Icon name="note" /></span>
         <span v-if="people" class="people-names"><Icon name="person" />{{ people }}</span>

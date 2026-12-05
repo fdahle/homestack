@@ -2,8 +2,10 @@
 // a repeat are picked out of it and shown as chips (tap one to keep the words as text).
 // German and English both work, whatever the interface language:
 //
-//   "Milch kaufen morgen"         → due tomorrow
+//   "Milch kaufen morgen"         → remind tomorrow (due_date: the day you want to do it)
 //   "Zahnarzt Fr 14:30 !!"        → Friday 14:30, medium priority (! low, !! medium, !!! high)
+//   "Steuer bis 31.7."            → deadline 31 July ("bis", "bis zum", "spätestens", "Frist",
+//                                   "by", "due", "deadline" before any date below)
 //   "Müll rausbringen jeden Montag #Haushalt" → repeats weekly on Monday, in the list Haushalt
 //   "Report 24.12. um 9"          → 24 December 09:00
 //   "Geschenk für @Anna"          → about Anna (a friend from Contacts); the title keeps "Anna"
@@ -134,6 +136,19 @@ const RULES = [
   },
 ];
 
+// Deadlines: any date with "bis" or "by" before it ("bis Freitag", "by friday", "Frist 24.12.").
+// They come before the dates, so "bis morgen" isn't just "morgen", and one line can have both:
+// "Folien morgen bis Freitag".
+const DEADLINE_WORDS = '(?:bis zum|bis|spätestens|frist|by|due|deadline):?';
+RULES.splice(RULES.findIndex((r) => r.kind === 'date'), 0, ...RULES.filter((r) => r.kind === 'date').map((rule) => ({
+  kind: 'deadline',
+  re: re(`${B}${DEADLINE_WORDS} ${rule.re.source}`),
+  value: (m, ctx) => {
+    const v = rule.value(m, ctx);
+    return v?.due_date ? { deadline: v.due_date } : null;
+  },
+})));
+
 // "3:30pm", "9 am": hours 1 to 12
 function time12(h, min, half) {
   const hours = Number(h);
@@ -148,7 +163,7 @@ function time(h, min) {
   return { due_time: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}` };
 }
 
-// text → { title, fields: { due_date?, due_time?, priority?, list_id?, repeat?, people? }, chips: [{ kind, text, ...value }] }
+// text → { title, fields: { due_date?, due_time?, deadline?, priority?, list_id?, repeat?, people? }, chips: [{ kind, text, ...value }] }
 // skip: kinds to leave as text (chips the person tapped away). people: friends from Contacts.
 export function parseQuick(text, { today, lists = [], skip = [], people = [] } = {}) {
   const ctx = { today, lists };
@@ -170,10 +185,11 @@ export function parseQuick(text, { today, lists = [], skip = [], people = [] } =
     if (firstDate && !fields.due_date) fields.due_date = firstDate;
   }
 
-  // A repeat on a weekday without a date: its next one. A time without a date: today.
+  // A repeat on a weekday without a date: its next one. A time without a date: on the deadline's
+  // day ("bis Fr 14 Uhr"), else today.
   if (fields.repeat?.weekdays && !fields.due_date) fields.due_date = nextWeekday(today, fields.repeat.weekdays.find((d) => d >= weekday(today)) ?? fields.repeat.weekdays[0], true);
   if (fields.repeat && !fields.due_date) fields.due_date = today;
-  if (fields.due_time && !fields.due_date) fields.due_date = today;
+  if (fields.due_time && !fields.due_date) fields.due_date = fields.deadline || today;
 
   // "@Anna": a friend each (one chip per friend); the name stays in the title, without the @
   const named = new Map();
