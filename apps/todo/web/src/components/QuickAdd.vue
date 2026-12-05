@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../i18n.js';
-import { showToast, useShortcut } from '../util.js';
+import { showToast, useShortcut, wide } from '../util.js';
 import { addDays, nextWeekday } from '../lib/dates.js';
 import { dayLabel, repeatLabel, timeLabel } from '../lib/labels.js';
 import { parseQuick } from '../lib/quick.js';
@@ -13,11 +13,15 @@ import DropMenu from './DropMenu.vue';
 import PeopleMenu from './PeopleMenu.vue';
 
 // The one field to add a task: type, Enter, done, and the field is ready for the next one.
-// Dates, times, priority, list, repeats and friends can be typed into the text ("morgen 9 Uhr !! #Haushalt @Anna";
-// "@" offers your friends from Contacts, when it's linked)
-// or set with the three buttons. `defaults` come from the page (Today: today; a list: that list);
+// Dates, times, deadlines, priority, list, repeats and friends can be typed into the text
+// ("morgen 9 Uhr bis Freitag !! #Haushalt @Anna"; "@" offers your friends from Contacts, when
+// it's linked) or set with the buttons. A task gets no date unless you give it one.
+// `defaults` come from the page (a list: that list; a day picked in the month: that day);
 // with an area shown, a task goes to the area's first list unless the page names one.
 // `visible(task)`: whether the page shows the new task; if not, a toast says where it went.
+// On a computer the field sits at the top of the page. On the phone it's a + at the bottom
+// right that opens the field as a sheet on top of the keyboard; it stays open for the next
+// task until you close it (outside, Escape, or Enter on an empty field).
 const props = defineProps({
   defaults: { type: Object, default: () => ({}) },
   visible: { type: Function, default: () => true },
@@ -27,8 +31,8 @@ const emit = defineEmits(['added']);
 const text = ref('');
 const skip = ref([]);
 const manual = ref({}); // set with the buttons; wins over the text
+const form = ref(null);
 const input = ref(null);
-const dateInput = ref(null);
 
 const parsed = computed(() => parseQuick(text.value, { today: today.value, lists: lists.value, skip: skip.value, people: friendList.value }));
 const fields = computed(() => ({ ...(areaListId.value && { list_id: areaListId.value }), ...props.defaults, ...parsed.value.fields, ...manual.value }));
@@ -36,6 +40,45 @@ const fields = computed(() => ({ ...(areaListId.value && { list_id: areaListId.v
 watch(text, (value) => {
   if (!value.trim()) skip.value = [];
 });
+
+// --- the sheet on the phone ---
+
+const sheet = computed(() => !wide.value);
+const sheetOpen = ref(false);
+
+// Where the keyboard starts, from the bottom of the window (0 without one)
+function placeSheet() {
+  const vv = window.visualViewport;
+  if (!vv || !form.value) return;
+  const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  form.value.style.setProperty('--keyboard', `${covered}px`);
+}
+
+function openSheet() {
+  sheetOpen.value = true;
+  // Right away, inside the tap: a phone only brings up the keyboard for a focus it can tie to
+  // the tap (the sheet waits below the screen, so the field can take it before Vue shows it)
+  if (form.value) form.value.inert = false;
+  input.value?.focus();
+}
+
+function closeSheet() {
+  sheetOpen.value = false;
+  input.value?.blur();
+}
+
+watch(sheetOpen, (value) => {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const method = value ? 'addEventListener' : 'removeEventListener';
+  vv[method]('resize', placeSheet);
+  vv[method]('scroll', placeSheet);
+  if (value) placeSheet();
+});
+watch(sheet, (value) => {
+  if (!value) sheetOpen.value = false;
+});
+onBeforeUnmount(() => (sheetOpen.value = false));
 
 // --- "@An…": the friends to pick from, under the field ---
 
@@ -70,9 +113,19 @@ function onKey(event) {
   }
 }
 
+function onEscape(event) {
+  text.value = '';
+  if (sheet.value) closeSheet();
+  else event.target.blur();
+}
+
 function add() {
   const title = parsed.value.title;
-  if (!title) return;
+  if (!title) {
+    // Enter on an empty field closes the sheet
+    if (sheet.value && !text.value.trim()) closeSheet();
+    return;
+  }
   const task = addTask({ ...fields.value, title });
   emit('added', task);
   if (!props.visible(task)) {
@@ -91,8 +144,8 @@ function set(key, value, close) {
   input.value?.focus();
 }
 
-function pickDate(event, close) {
-  if (event.target.value) set('due_date', event.target.value, close);
+function pickDate(event, key, close) {
+  if (event.target.value) set(key, event.target.value, close);
 }
 
 function dismissChip(chip) {
@@ -107,23 +160,41 @@ const dateText = computed(() => {
   return [dayLabel(f.due_date, today.value), f.due_time && timeLabel(f.due_time)].filter(Boolean).join(' ');
 });
 const listName = computed(() => lists.value.find((l) => l.id === fields.value.list_id)?.name);
+const hasChip = (kind) => parsed.value.chips.some((c) => c.kind === kind);
 
 const CHIP_TEXT = {
   date: (c) => dayLabel(c.due_date, today.value),
   time: (c) => timeLabel(c.due_time),
+  deadline: (c) => t('deadline.by', { day: dayLabel(c.deadline, today.value) }),
   priority: (c) => t(`priority.${c.priority}`),
   list: (c) => c.listName,
   repeat: (c) => repeatLabel(c.repeat),
   person: (c) => c.person.name,
 };
-const CHIP_ICON = { date: 'calendar', time: 'clock', priority: 'priority', list: 'lists', repeat: 'repeat', person: 'person' };
+const CHIP_ICON = { date: 'bell', time: 'clock', deadline: 'flag', priority: 'priority', list: 'lists', repeat: 'repeat', person: 'person' };
 
-useShortcut('n', () => input.value?.focus());
-defineExpose({ focus: () => input.value?.focus() });
+const QUICK_DAYS = computed(() => [
+  { key: 'today', icon: 'sun', date: today.value },
+  { key: 'tomorrow', icon: 'forward', date: addDays(today.value, 1) },
+  { key: 'weekend', icon: 'calendar', date: nextWeekday(today.value, 6, true) },
+  { key: 'nextWeek', icon: 'calendar', date: nextWeekday(today.value, 1) },
+]);
+
+useShortcut('n', () => (sheet.value ? openSheet() : input.value?.focus()));
+defineExpose({ focus: () => (sheet.value ? openSheet() : input.value?.focus()) });
 </script>
 
 <template>
-  <form class="quick-add" :class="{ typing: text }" @submit.prevent="add">
+  <button v-if="sheet && !sheetOpen" type="button" class="fab" :aria-label="t('quick.open')" :title="t('quick.open')" @click="openSheet"><Icon name="plus" /></button>
+  <div v-if="sheet && sheetOpen" class="sheet-backdrop" @click="closeSheet"></div>
+
+  <form
+    ref="form"
+    class="quick-add"
+    :class="{ typing: text, sheet, open: sheetOpen }"
+    :inert="sheet && !sheetOpen"
+    @submit.prevent="add"
+  >
     <div class="quick-line">
       <Icon name="plus" class="quick-plus" />
       <input
@@ -135,15 +206,16 @@ defineExpose({ focus: () => input.value?.focus() });
         autocomplete="off"
         maxlength="500"
         @keydown="onKey"
-        @keydown.esc="text = ''; $event.target.blur()"
+        @keydown.esc="onEscape"
         @input="trackCaret"
         @keyup="trackCaret"
         @click="trackCaret"
         @blur="caret = -1"
         @focus="trackCaret"
       />
-      <kbd v-if="!text" class="desktop-only">N</kbd>
-      <button v-else class="btn small primary">{{ t('quick.add') }}</button>
+      <kbd v-if="!text && !sheet" class="desktop-only">N</kbd>
+      <button v-if="text" class="btn small primary">{{ t('quick.add') }}</button>
+      <button v-else-if="sheet" type="button" class="icon-btn" :aria-label="t('quick.close')" :title="t('quick.close')" @mousedown.prevent @click="closeSheet"><Icon name="close" /></button>
     </div>
 
     <PeopleMenu :people="suggestions" :active="active" @pick="pickPerson" />
@@ -162,26 +234,32 @@ defineExpose({ focus: () => input.value?.focus() });
         <Icon :name="CHIP_ICON[chip.kind]" />{{ CHIP_TEXT[chip.kind](chip) }}<Icon name="close" class="x" />
       </button>
 
-      <DropMenu v-if="!parsed.chips.some((c) => c.kind === 'date')" :label="t('quick.date')" :active="Boolean(fields.due_date)">
-        <template #button><Icon name="calendar" />{{ dateText || t('quick.date') }}</template>
+      <DropMenu v-if="!hasChip('date')" :label="t('quick.date')" :active="Boolean(fields.due_date)">
+        <template #button><Icon name="bell" />{{ dateText || t('quick.date') }}</template>
         <template #default="{ close }">
-          <button type="button" @click="set('due_date', today, close)"><Icon name="sun" />{{ t('when.today') }}</button>
-          <button type="button" @click="set('due_date', addDays(today, 1), close)"><Icon name="forward" />{{ t('when.tomorrow') }}</button>
-          <button type="button" @click="set('due_date', nextWeekday(today, 6, true), close)"><Icon name="calendar" />{{ t('when.weekend') }}</button>
-          <button type="button" @click="set('due_date', nextWeekday(today, 1), close)"><Icon name="calendar" />{{ t('when.nextWeek') }}</button>
-          <label class="menu-date"><span>{{ t('when.pick') }}</span><input ref="dateInput" type="date" :value="fields.due_date || ''" @change="pickDate($event, close)" /></label>
+          <button v-for="q in QUICK_DAYS" :key="q.key" type="button" @click="set('due_date', q.date, close)"><Icon :name="q.icon" />{{ t(`when.${q.key}`) }}</button>
+          <label class="menu-date"><span>{{ t('when.pick') }}</span><input type="date" :value="fields.due_date || ''" @change="pickDate($event, 'due_date', close)" /></label>
           <button type="button" @click="set('due_date', null, close)"><Icon name="close" />{{ t('when.none') }}</button>
         </template>
       </DropMenu>
 
-      <DropMenu v-if="!parsed.chips.some((c) => c.kind === 'priority')" :label="t('quick.priority')" :active="Boolean(fields.priority)">
+      <DropMenu v-if="!hasChip('deadline')" :label="t('quick.deadline')" :active="Boolean(fields.deadline)">
+        <template #button><Icon name="flag" />{{ fields.deadline ? t('deadline.by', { day: dayLabel(fields.deadline, today) }) : t('quick.deadline') }}</template>
+        <template #default="{ close }">
+          <button v-for="q in QUICK_DAYS" :key="q.key" type="button" @click="set('deadline', q.date, close)"><Icon :name="q.icon" />{{ t(`when.${q.key}`) }}</button>
+          <label class="menu-date"><span>{{ t('when.pick') }}</span><input type="date" :value="fields.deadline || ''" @change="pickDate($event, 'deadline', close)" /></label>
+          <button type="button" @click="set('deadline', null, close)"><Icon name="close" />{{ t('when.none') }}</button>
+        </template>
+      </DropMenu>
+
+      <DropMenu v-if="!hasChip('priority')" :label="t('quick.priority')" :active="Boolean(fields.priority)">
         <template #button><Icon name="priority" :class="`p${fields.priority || 0}`" />{{ fields.priority ? t(`priority.${fields.priority}`) : t('quick.priority') }}</template>
         <template #default="{ close }">
           <button v-for="p in [3, 2, 1, 0]" :key="p" type="button" @click="set('priority', p, close)"><Icon name="priority" :class="`p${p}`" />{{ t(`priority.${p}`) }}</button>
         </template>
       </DropMenu>
 
-      <DropMenu v-if="!parsed.chips.some((c) => c.kind === 'list')" :label="t('quick.list')" :active="Boolean(fields.list_id)">
+      <DropMenu v-if="!hasChip('list')" :label="t('quick.list')" :active="Boolean(fields.list_id)">
         <template #button><Icon name="lists" />{{ listName || t('lists.inbox') }}</template>
         <template #default="{ close }">
           <button type="button" @click="set('list_id', null, close)"><Icon name="inbox" />{{ t('lists.inbox') }}</button>

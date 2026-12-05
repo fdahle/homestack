@@ -7,10 +7,12 @@
 //   → { tasks: [{ id, title, due_date, due_time, priority, done_at, list }] } (open ones, then the last 5 done)
 //
 //   GET /api/link/today[?area=<name>]   (Start, its overview of the day)
-//   → { user: true, overdue, today, tasks: [{ id, title, due_date, due_time, priority, list, path }],
+//   → { user: true, overdue, today, tasks: [{ id, title, due_date, due_time, deadline, overdue, priority, list, path }],
 //       areas: [names], area: <name> | null, area_missing?: <name> }
-//   overdue and today count the open tasks due before today and today; tasks lists the first 8
-//   of them as Today shows them. path opens a task in To-do. Notes and subtasks stay here.
+//   The tasks on To-do's Today page (web/src/lib/when.js): reminder (due_date) or deadline today
+//   or earlier, or back from waiting. overdue counts those past their deadline, today the rest;
+//   tasks lists the first 8 as Today shows them, `overdue` on each one past its deadline. path
+//   opens a task in To-do. Notes and subtasks stay here.
 //   With an area (Start in work mode: "Arbeit"), only the tasks in its lists, like To-do itself
 //   shows them; an area that isn't there is named in area_missing, and all tasks come.
 //
@@ -21,8 +23,9 @@
 //   a done one. The note itself stays here.
 //
 //   GET /api/link/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD   (Calendar, the calendar; at most 120 days)
-//   → { events: [{ id, title, date, time, detail, path }] }: the open tasks due then (time: due time
-//     or null; detail: the list). With ?area= only that area's, as above.
+//   → { events: [{ id, title, date, time, detail, path }] }: the open tasks then, on their reminder's
+//     day or else their deadline (time: the reminder's or null; detail: the list). With ?area= only
+//     that area's, as above.
 //
 // Start also writes, each answering with the card above again (same `area` in the body):
 //   POST /api/link/task  { text, area?, due_date?, people? }  a task from one line, read like To-do's
@@ -42,7 +45,7 @@ import { isRealDate, UUID } from './tasks.js';
 import { search, searchQuery } from './search.js';
 // The same reading of a line and the same repeats as on the devices (the image copies web/src/lib)
 import { parseQuick } from '../web/src/lib/quick.js';
-import { anchored, nextDue } from '../web/src/lib/repeat.js';
+import { anchored, nextRound } from '../web/src/lib/repeat.js';
 
 // ?from=…&to=… for the calendar: real days, `to` not before `from`, at most 120 days apart
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -119,7 +122,7 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
     const lists = tasks.listNames();
     return {
       events: tasks.dueBetween(from, to).filter((x) => !area || area.members.includes(x.list_id)).map((x) => ({
-        id: x.id, title: x.title, date: x.due_date, time: x.due_time, detail: lists.get(x.list_id) || '', path: `/task/${x.id}`,
+        id: x.id, title: x.title, date: x.due_date, time: x.due_time ?? null, detail: lists.get(x.list_id) || '', path: `/task/${x.id}`,
       })),
     };
   }, { tokens });
@@ -168,7 +171,7 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
   }, { tokens });
 
   // Like completeTask on the devices (web/src/store/tasks.js): a repeating task leaves a done
-  // copy behind and moves to its next date with its subtasks open again
+  // copy behind and moves to its next date (its deadline as far) with its subtasks open again
   mountLinkAction(app, '/api/link/done', (req) => {
     const task = UUID.test(String(req.body.id)) ? tasks.liveTask(req.body.id) : null;
     if (!task || task.done_at) throw new BadRequest('bad_task');
@@ -179,9 +182,9 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
       const copy = randomUUID();
       tasks.write([
         { kind: 'task', id: copy, patch: { ...fields, repeat: null, remind: false, done_at: at, ...stamp() } },
-        { kind: 'task', id, patch: { due_date: nextDue(task.repeat, task.due_date, today()), subtasks: task.subtasks.map((s) => ({ ...s, done: false })), updated_at: at } },
+        { kind: 'task', id, patch: { ...nextRound(task, today()), updated_at: at } },
       ]);
-      undo = { id, copy, due_date: task.due_date, subtasks: task.subtasks };
+      undo = { id, copy, due_date: task.due_date, deadline: task.deadline, wait_until: task.wait_until, subtasks: task.subtasks };
     } else {
       tasks.write([{ kind: 'task', id: task.id, patch: { done_at: at, updated_at: at } }]);
       undo = { id: task.id };
@@ -200,7 +203,11 @@ export function mountLinkApi(app, { store, token = process.env.LINK_TOKEN || '',
       // Checked like a device's change (cleanTaskPatch): a wrong date or subtask is refused
       tasks.write([
         { kind: 'task', id: copy.id, patch: { deleted_at: at, updated_at: at } },
-        { kind: 'task', id: task.id, patch: { due_date: undo.due_date, subtasks: undo.subtasks, updated_at: at } },
+        {
+          kind: 'task',
+          id: task.id,
+          patch: { due_date: undo.due_date, deadline: undo.deadline ?? null, wait_until: undo.wait_until ?? null, subtasks: undo.subtasks, updated_at: at },
+        },
       ]);
     } else {
       tasks.write([{ kind: 'task', id: task.id, patch: { done_at: null, updated_at: at } }]);

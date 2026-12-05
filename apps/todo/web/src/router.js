@@ -6,6 +6,7 @@ import TodayView from './views/TodayView.vue';
 import UpcomingView from './views/UpcomingView.vue';
 import ListsView from './views/ListsView.vue';
 import ListView from './views/ListView.vue';
+import WaitingView from './views/WaitingView.vue';
 import TaskView from './views/TaskView.vue';
 import SettingsView from './views/SettingsView.vue';
 import NewTaskView from './views/NewTaskView.vue';
@@ -30,6 +31,8 @@ export const router = createRouter({
     withTasks('/upcoming', 'upcoming', UpcomingView),
     withTasks('/lists', 'lists', ListsView),
     withTasks('/list/:listId', 'list', ListView),
+    // Waiting for something: until their day, the tasks are here and nowhere else
+    withTasks('/waiting', 'waiting', WaitingView),
     // A task from what another homestack app handed over (Notizbuch's "Als Aufgabe")
     { path: '/new', name: 'new', component: NewTaskView },
     // The settings as a list, their bigger parts as pages beside it on a computer

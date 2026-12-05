@@ -1,4 +1,4 @@
-// Repeating tasks. A rule: { unit: 'day' | 'week' | 'month' | 'year', every: n,
+// Repeating tasks: they repeat on their reminder date (due_date). A rule: { unit: 'day' | 'week' | 'month' | 'year', every: n,
 // weekdays?: [1..7] (weeks only, Monday = 1), day?: 1..31 (months and years: the day of the
 // month it belongs on), from: 'due' | 'done' }.
 //
@@ -66,6 +66,19 @@ export function nextDue(rule, due, today) {
   let next = step(rule, rule.from === 'done' || !due ? today : due);
   for (let i = 0; next <= today && i < 1000; i++) next = step(rule, next);
   return next;
+}
+
+// What a repeating task becomes when it's ticked off on `today` (on a device or through Start):
+// its next reminder date, its deadline moved by as many days, no more waiting, and its
+// subtasks open again
+export function nextRound(task, today) {
+  const due = nextDue(task.repeat, task.due_date, today);
+  return {
+    due_date: due,
+    deadline: task.deadline ? addDays(task.deadline, daysBetween(task.due_date || today, due)) : null,
+    wait_until: null,
+    subtasks: task.subtasks.map((s) => ({ ...s, done: false })),
+  };
 }
 
 // The first date for a rule that was just set on a task without a date

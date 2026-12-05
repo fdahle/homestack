@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { t } from '../i18n.js';
 import { showToast, useShortcut } from '../util.js';
 import { LIST_COLORS } from '../lib/labels.js';
-import { byDone, byUrgency, deleteList, lists, liveTasks, moveList, store, updateList } from '../store/tasks.js';
+import { isWaiting } from '../lib/when.js';
+import { byDone, byUrgency, deleteList, lists, liveTasks, moveList, store, today, updateList } from '../store/tasks.js';
 import TopBar from '../kit/components/TopBar.vue';
 import Icon from '../kit/components/Icon.vue';
 import SplitView from '../kit/components/SplitView.vue';
@@ -12,7 +13,8 @@ import QuickAdd from '../components/QuickAdd.vue';
 import TaskRow from '../components/TaskRow.vue';
 import SyncState from '../components/SyncState.vue';
 
-// One list (or the inbox): its open tasks, most important first, and the done ones folded away
+// One list (or the inbox): its open tasks, most important first, and the waiting and the done
+// ones folded away
 const route = useRoute();
 const router = useRouter();
 useShortcut('/', () => router.push({ name: 'lists', query: { search: '' } }));
@@ -24,13 +26,15 @@ const missing = computed(() => store.ready && listId.value && (!list.value || li
 const name = computed(() => (listId.value ? list.value?.name ?? '' : t('lists.inbox')));
 
 const mine = computed(() => liveTasks.value.filter((x) => x.list_id === listId.value));
-const open = computed(() => mine.value.filter((x) => !x.done_at).sort(byUrgency));
+const open = computed(() => mine.value.filter((x) => !x.done_at && !isWaiting(x, today.value)).sort(byUrgency));
+const waiting = computed(() => mine.value.filter((x) => !x.done_at && isWaiting(x, today.value)).sort((a, b) => a.wait_until.localeCompare(b.wait_until)));
 const done = computed(() => mine.value.filter((x) => x.done_at).sort(byDone));
+const showWaiting = ref(false);
 const showDone = ref(false);
 const editing = ref(false);
 
 const link = (task) => ({ name: 'list-task', params: { listId: route.params.listId, id: task.id } });
-const visible = (task) => task.list_id === listId.value;
+const visible = (task) => task.list_id === listId.value && !isWaiting(task, today.value);
 
 function rename(event) {
   const value = event.target.value.trim();
@@ -87,6 +91,15 @@ function remove() {
             <TaskRow v-for="task in open" :key="task.id" :task="task" :to="link(task)" :selected="route.params.id === task.id" />
           </div>
           <p v-else class="empty">{{ t('lists.empty') }}</p>
+
+          <section v-if="waiting.length" class="task-section">
+            <button class="section done-toggle" :aria-expanded="showWaiting" @click="showWaiting = !showWaiting">
+              <Icon :name="showWaiting ? 'chevron-down' : 'chevron-right'" />{{ t('today.waiting', { n: waiting.length }) }}
+            </button>
+            <div v-if="showWaiting" class="tasks">
+              <TaskRow v-for="task in waiting" :key="task.id" :task="task" :to="link(task)" :selected="route.params.id === task.id" />
+            </div>
+          </section>
 
           <section v-if="done.length" class="task-section">
             <button class="section done-toggle" :aria-expanded="showDone" @click="showDone = !showDone">

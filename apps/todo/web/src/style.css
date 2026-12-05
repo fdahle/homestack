@@ -337,3 +337,63 @@ h2.section .section-link { display: inline-flex; align-items: center; gap: 4px; 
 .people-menu button.active, .people-menu button:hover { background: var(--accent-soft); }
 .people-menu .icon { width: 18px; height: 18px; color: var(--muted); }
 .quick-add { position: relative; }
+
+/* --- the reminder (bell), the deadline (flag) and waiting (hourglass) in a row and on a task --- */
+
+.task-meta .soon { color: var(--warn); font-weight: 600; }
+.task-meta .back { color: var(--accent); font-weight: 600; }
+.waiting-link { text-decoration: none; }
+.waiting-link .icon:last-child { margin-left: 2px; }
+.waiting-how { margin: 2px 2px 14px; }
+.empty .big-icon { width: 44px; height: 44px; margin-bottom: 6px; }
+.field-how { margin: 0; }
+.field > .icon.overdue-icon { color: var(--danger); }
+.date-row input.overdue { color: var(--danger); font-weight: 600; }
+.wait-state { margin: 0; font-weight: 600; color: var(--accent); }
+.field.wait-on > .icon { color: var(--accent); }
+
+/* --- the phone: a + at the bottom right opens the quick add as a sheet on the keyboard --- */
+
+.fab {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px);
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.18), 0 8px 22px rgb(0 0 0 / 0.16);
+  cursor: pointer;
+}
+.fab:active { transform: scale(0.96); }
+.fab .icon { width: 28px; height: 28px; stroke-width: 2.4; }
+
+.sheet-backdrop { position: fixed; inset: 0; z-index: 24; background: rgb(0 0 0 / 0.28); }
+.quick-add.sheet {
+  position: fixed;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  /* On the keyboard when it's up (--keyboard: QuickAdd.vue), else above the tabs */
+  bottom: max(calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px), calc(var(--keyboard, 0px) + 8px));
+  z-index: 25;
+  margin: 0;
+  box-shadow: 0 -4px 30px rgb(0 0 0 / 0.22);
+  /* Closed it waits below the screen, so the field can take the focus within the tap */
+  transform: translateY(calc(100% + var(--nav-h) + 80px));
+  transition: transform 0.16s ease-out;
+}
+.quick-add.sheet.open { transform: none; }
+.quick-add.sheet .drop-menu { top: auto; bottom: calc(100% + 6px); }
+.quick-add.sheet .people-menu { bottom: calc(100% + 4px); margin: 0; }
+@media (prefers-reduced-motion: reduce) { .quick-add.sheet { transition: none; } }
+
+@media (max-width: 1023px) {
+  /* Room under the last tasks for the +, and the toast above it */
+  .has-nav main { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 96px); }
+  .toast { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 88px); }
+}

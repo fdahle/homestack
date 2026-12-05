@@ -264,7 +264,7 @@ test('friends from Contacts on a task, and the tasks about one friend', () => {
   assert.throws(() => cleanTaskPatch({ people: 'Anna' }), /bad_people/);
 });
 
-test("Start's overview: overdue, then today, most important first; 8 listed, all counted", () => {
+test("Start's overview: Today's tasks, past their deadline first, then most important first; 8 listed, all counted", () => {
   const { store } = setup();
   const list = randomUUID();
   const ids = {};
@@ -279,23 +279,69 @@ test("Start's overview: overdue, then today, most important first; 8 listed, all
   add('today-9', { due_date: '2026-11-30', due_time: '09:00', list_id: list });
   add('today-no-time', { due_date: '2026-11-30' });
   add('today-high-18', { due_date: '2026-11-30', due_time: '18:00', priority: 3, subtasks: [{ id: 'a', title: 'Sub', done: false }] });
+  add('late-high', { deadline: '2026-11-28', priority: 3 });
+  add('late', { due_date: '2026-12-05', deadline: '2026-11-29' }); // reminder ahead, deadline gone
+  add('deadline-today', { deadline: '2026-11-30' });
+  add('back', { wait_until: '2026-11-30' });
+  add('waiting', { due_date: '2026-11-29', wait_until: '2026-12-02' });
+  add('deadline-ahead', { deadline: '2026-12-10' });
   add('tomorrow', { due_date: '2026-12-01' });
   add('no-date', {});
   add('done', { due_date: '2026-11-30', done_at: at });
   add('deleted', { due_date: '2026-11-30', deleted_at: at });
 
-  const r = store.tasks.dueBy('2026-11-30');
-  assert.equal(r.overdue, 3);
-  assert.equal(r.today, 3);
-  assert.deepEqual(r.tasks.map((x) => x.title), ['yesterday-high', 'old', 'yesterday', 'today-high-18', 'today-9', 'today-no-time']);
-  assert.deepEqual(r.tasks[4], { id: ids['today-9'], title: 'today-9', due_date: '2026-11-30', due_time: '09:00', priority: 0, list: 'Haushalt' });
+  const r = store.tasks.dueBy('2026-11-30', 20);
+  assert.equal(r.overdue, 2);
+  assert.equal(r.today, 8);
+  assert.deepEqual(r.tasks.map((x) => x.title), [
+    'late-high', 'late', // past their deadline
+    'yesterday-high', 'today-high-18', // then by priority, date and time
+    'old', 'yesterday', 'today-9', 'today-no-time', 'deadline-today', 'back',
+  ]);
+  assert.deepEqual(r.tasks.map((x) => x.overdue), [true, true, false, false, false, false, false, false, false, false]);
+  assert.deepEqual(r.tasks[6], { id: ids['today-9'], title: 'today-9', due_date: '2026-11-30', due_time: '09:00', deadline: null, overdue: false, priority: 0, list: 'Haushalt' });
   assert.equal(r.tasks[0].list, null);
 
   for (let i = 0; i < 10; i++) add(`more-${i}`, { due_date: '2026-11-30' });
   const many = store.tasks.dueBy('2026-11-30');
   assert.equal(many.tasks.length, 8);
-  assert.equal(many.overdue, 3);
-  assert.equal(many.today, 13);
+  assert.equal(many.overdue, 2);
+  assert.equal(many.today, 18);
+});
+
+test('deadline and waiting: days in the calendar; the morning overview has what Today has', () => {
+  assert.equal(cleanTaskPatch({ deadline: '2026-12-24', wait_until: null }).deadline, '2026-12-24');
+  assert.throws(() => cleanTaskPatch({ deadline: '2026-02-30' }), { code: 'bad_deadline' });
+  assert.throws(() => cleanTaskPatch({ wait_until: 'soon' }), { code: 'bad_wait_until' });
+
+  const { store } = setup();
+  const reminders = createReminders(store);
+  const now = new Date(2026, 10, 30, 9, 0);
+  const waiting = randomUUID();
+  store.tasks.sync({
+    changes: [
+      task(randomUUID(), { title: 'Steuer', deadline: '2026-11-20' }),
+      task(randomUUID(), { title: 'Anrufen', due_date: '2026-11-30' }),
+      task(randomUUID(), { title: 'Angebot', wait_until: '2026-11-30' }),
+      task(waiting, { title: 'Feedback', due_date: '2026-11-30', due_time: '08:30', wait_until: '2026-12-03' }),
+      task(randomUUID(), { title: 'Irgendwann' }),
+    ],
+  });
+  store.push.save({ endpoint: 'https://fcm.googleapis.com/x', p256dh: 'k', auth: 'a' });
+  const out = reminders.due(now);
+  // The waiting one stays quiet, its 8:30 too
+  assert.deepEqual(out.map((r) => r.key), ['digest:2026-11-30']);
+  assert.equal(out[0].message.title, 'Heute: 3 Aufgaben · 1 überfällig');
+  assert.equal(out[0].message.body, 'Steuer, Anrufen, Angebot');
+
+  // Synced like any other field
+  const r = store.tasks.sync({ since: 0, changes: [] });
+  assert.equal(r.items.task.find((x) => x.id === waiting).wait_until, '2026-12-03');
+});
+
+test('calendar feed: a task without a reminder is on its deadline', () => {
+  const ics = buildCalendar({ tasks: [{ id: 'a', title: 'Steuer', due_date: null, due_time: null, deadline: '2026-07-31', subtasks: [], priority: 0, note: '' }] });
+  assert.match(ics, /DTSTART;VALUE=DATE:20260731/);
 });
 
 test('due dates must be days in the calendar', () => {

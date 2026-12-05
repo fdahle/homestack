@@ -45,12 +45,14 @@ const BUILD = {
 
   todo(data, base, today) {
     const rows = list(data.tasks).map((x) => {
-      const overdue = Boolean(x.due_date && x.due_date < today);
+      // Past its deadline (To-do says so; an older To-do had only the due date)
+      const overdue = typeof x.overdue === 'boolean' ? x.overdue : Boolean(x.due_date && x.due_date < today);
+      const late = overdue ? x.deadline || x.due_date : x.due_date && x.due_date < today ? x.due_date : null;
       return {
         key: x.id,
         title: x.title,
         detail: x.list || '',
-        when: overdue ? day(x.due_date, today) : time(x.due_time) || t('today.noTime'),
+        when: late ? day(late, today) : time(x.due_time) || t('today.noTime'),
         overdue,
         prio: x.priority > 0 ? '!'.repeat(Math.min(3, x.priority)) : '',
         href: link(base, x.path),
